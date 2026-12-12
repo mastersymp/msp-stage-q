@@ -72,7 +72,11 @@ export const STAGE_GRID = 40;   // grid cells across / down when snapping
 const GUIDE_PX = 6;
 
 export class StageView {
-  constructor(canvas, { editable = false, onSelect, onMove, onAim, onTruss, onTrussMove } = {}) {
+  constructor(canvas, { editable = false, onSelect, onMove, onAim, onTruss, onTrussMove, onLabel, onLabelMove } = {}) {
+    this.onLabel = onLabel;         // (labelId | null) when a text label is clicked
+    this.onLabelMove = onLabelMove; // ({ label, start }) after dragging one
+    this.labelSel = null;
+    this.labelBoxes = [];           // [{ id, x0, y0, x1, y1 }] in canvas px, from the last draw
     this.onTruss = onTruss;         // (trussId | null) when a truss is clicked
     this.onTrussMove = onTrussMove; // ({ truss, start, fixtures: [{ fx, start }] }) after dragging one
     this.trussSel = null;
@@ -126,6 +130,16 @@ export class StageView {
     const c = [(a[0] + b[0]) / 2, a[1], (a[2] + b[2]) / 2];
     const p = (q) => [cx + ((q[0] - c[0]) / S.w) * W, cy + depthPx(q[2] - c[2])];
     return { a: p(a), b: p(b) };
+  }
+
+  hitLabel(p) {
+    const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+    const x = p.x * W, y = p.y * H;
+    for (let i = this.labelBoxes.length - 1; i >= 0; i--) {
+      const b = this.labelBoxes[i];
+      if (x >= b.x0 - 4 && x <= b.x1 + 4 && y >= b.y0 - 4 && y <= b.y1 + 4) return ((this.stage && this.stage.labels) || []).find((l) => l.id === b.id) || null;
+    }
+    return null;
   }
 
   hitTruss(p) {
@@ -190,6 +204,16 @@ export class StageView {
     }
     if (!this.editable) return;
     const fx = this.hit(p);
+    const lab = !fx && this.hitLabel(p);
+    if (lab) {
+      this.select([]);
+      if (this.trussSel) { this.trussSel = null; }
+      this.labelSel = lab.id;
+      this.onLabel && this.onLabel(lab.id);
+      this.labelDrag = { l: lab, px: p.x, py: p.y, start: { ...lab }, moved: false };
+      return;
+    }
+    if (this.labelSel) { this.labelSel = null; this.onLabel && this.onLabel(null); }
     if (!fx) {
       const t = this.hitTruss(p);
       this.select([]);
@@ -219,6 +243,14 @@ export class StageView {
   }
 
   move(e) {
+    if (this.labelDrag) {
+      const p = this.pos(e), d = this.labelDrag;
+      let nx = d.start.x + (p.x - d.px), ny = d.start.y + (p.y - d.py);
+      if (this.snap !== e.shiftKey) { nx = Math.round(nx * STAGE_GRID) / STAGE_GRID; ny = Math.round(ny * STAGE_GRID) / STAGE_GRID; }
+      d.l.x = Math.max(0, Math.min(1, nx)); d.l.y = Math.max(0.02, Math.min(1, ny));
+      d.moved = true;
+      return;
+    }
     if (this.aimDrag) {
       const p = this.pos(e);
       this.onAim(this.aimDrag.fx, this.toWorld({ x: Math.max(0, Math.min(1, p.x)), y: Math.max(0, Math.min(1, p.y)) }), 'move');
@@ -294,6 +326,11 @@ export class StageView {
   }
 
   up() {
+    if (this.labelDrag) {
+      const d = this.labelDrag; this.labelDrag = null;
+      if (d.moved && this.onLabelMove) this.onLabelMove({ label: d.l, start: d.start });
+      return;
+    }
     if (this.trussDrag) {
       const d = this.trussDrag; this.trussDrag = null;
       if (d.moved && this.onTrussMove) this.onTrussMove({ truss: d.t, start: d.start, fixtures: d.fixtures, towers: d.towers });
@@ -355,6 +392,16 @@ export class StageView {
         g.lineTo(ex + nx * half, ey + ny * half); g.lineTo(ex - nx * half, ey - ny * half);
         g.closePath(); g.fill();
       }
+      // beam edges: two fine lines so the beam reads as a shape, with or without haze
+      {
+        const eg = g.createLinearGradient(x, y, ex, ey);
+        eg.addColorStop(0, col(0.5 * L.intensity)); eg.addColorStop(1, col(0.12 * L.intensity));
+        g.strokeStyle = eg; g.lineWidth = 1.1;
+        g.beginPath();
+        g.moveTo(x - nx * 3, y - ny * 3); g.lineTo(ex - nx * half, ey - ny * half);
+        g.moveTo(x + nx * 3, y + ny * 3); g.lineTo(ex + nx * half, ey + ny * half);
+        g.stroke(); g.lineWidth = 1;
+      }
       // floor / wall pool
       if (surface !== 'air') {
         const rx = Math.max(10, half * 1.1), ry = surface === 'wall' ? rx * 0.9 : Math.max(4, rx * 0.22);
@@ -391,6 +438,7 @@ export class StageView {
         g.fillText(fx.name, x, top - 4);
       }
     }
+    this.drawLabels(g, stage, W, H);
     this.drawAimMarkers(g);
     g.textAlign = 'left';
     // snap grid + lining-up guides (editor only)
@@ -443,6 +491,36 @@ function beamGeometry(fx, L, W, H, floorY, stage) {
   return { x, y, ex, ey, len, spread, half: len * Math.tan(spread), nx: uy, ny: -ux, shape: s.shape || 'par', surface: hit.surface, dir, hit };
 }
 
+// Text labels placed on the stage ("DJ", "Stage left", "Choir"…). Size is a share of the view's
+// height so they scale with the window.
+StageView.prototype.drawLabels = function drawLabels(g, stage, W, H) {
+  this.labelBoxes = [];
+  const list = stage.labels || [];
+  if (!list.length) return;
+  g.save();
+  g.globalCompositeOperation = 'source-over';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const l of list) {
+    const text = String(l.text || '').trim(); if (!text) continue;
+    const px = Math.max(8, Math.round((l.size || 0.045) * H));
+    g.font = `${l.bold === false ? 500 : 700} ${px}px Figtree, system-ui, sans-serif`;
+    const x = l.x * W, y = l.y * H;
+    const w = g.measureText(text).width;
+    g.shadowColor = 'rgba(0,0,0,0.75)'; g.shadowBlur = Math.max(2, px * 0.15);
+    g.fillStyle = l.color || '#f2f2ee';
+    g.fillText(text, x, y);
+    g.shadowBlur = 0;
+    const box = { id: l.id, x0: x - w / 2, y0: y - px * 0.6, x1: x + w / 2, y1: y + px * 0.6 };
+    this.labelBoxes.push(box);
+    if (this.editable && this.labelSel === l.id) {
+      g.strokeStyle = '#d4a800'; g.setLineDash([4, 3]); g.lineWidth = 1.5;
+      g.strokeRect(box.x0 - 5, box.y0 - 3, box.x1 - box.x0 + 10, box.y1 - box.y0 + 6);
+      g.setLineDash([]);
+    }
+  }
+  g.restore();
+};
+
 // Moving heads: a target ring where each one is pointing (even when it's dark) and a
 // short line showing which way the head faces. Drag either to aim it (in the previews).
 StageView.prototype.drawAimMarkers = function drawAimMarkers(g) {
@@ -486,8 +564,8 @@ StageView.prototype.drawAimMarkers = function drawAimMarkers(g) {
 };
 
 StageView.prototype.lightSet = function lightSet(g, lights, stage, W, H, floorY, unit) {
-  // 1. Light map (quarter resolution: upscaling softens it like real spill).
-  const q = 0.25;
+  // 1. Light map (half resolution: soft spill, but beam edges stay defined).
+  const q = 0.5;
   const lw = Math.max(8, Math.round(W * q)), lh = Math.max(8, Math.round(H * q));
   const lm = this._lm || (this._lm = mkCanvas());
   if (lm.width !== lw || lm.height !== lh) { lm.width = lw; lm.height = lh; }
@@ -498,24 +576,39 @@ StageView.prototype.lightSet = function lightSet(g, lights, stage, W, H, floorY,
   m.fillStyle = `rgb(${amb},${amb},${amb})`; m.fillRect(0, 0, lw, lh);
   m.setTransform(q, 0, 0, q, 0, 0);
   m.globalCompositeOperation = 'lighter';
-  m.filter = `blur(${Math.max(1, Math.round(unit * q * 0.012))}px)`; // spill has soft edges
+  // The beam's own shape on the backdrop: a clear edge (only a slight blur), like a real beam's.
+  m.filter = `blur(${Math.max(0.5, unit * q * 0.002)}px)`;
+  for (const { L, x, y, ex, ey, half, nx, ny } of lights) {
+    const I = L.intensity;
+    const col = (a) => `rgba(${L.rgb[0] | 0},${L.rgb[1] | 0},${L.rgb[2] | 0},${Math.max(0, Math.min(1, a))})`;
+    // Where the beam lands the set shows its own colour under that light (set colour x light):
+    // brightest near the fixture, falling off with distance, with a brighter centre.
+    const cone = m.createLinearGradient(x, y, ex, ey);
+    cone.addColorStop(0, col(0.95 * I)); cone.addColorStop(0.5, col(0.7 * I)); cone.addColorStop(1, col(0.45 * I));
+    m.fillStyle = cone;
+    m.beginPath();
+    m.moveTo(x - nx * 3, y - ny * 3); m.lineTo(x + nx * 3, y + ny * 3);
+    m.lineTo(ex + nx * half, ey + ny * half); m.lineTo(ex - nx * half, ey - ny * half);
+    m.closePath(); m.fill();
+  }
+  m.filter = `blur(${Math.max(1, Math.round(unit * q * 0.012))}px)`; // spill around it is soft
   for (const { L, x, y, ex, ey, half, nx, ny, len, shape, surface } of lights) {
     const I = L.intensity;
     const col = (a) => `rgba(${L.rgb[0] | 0},${L.rgb[1] | 0},${L.rgb[2] | 0},${Math.max(0, Math.min(1, a))})`;
     const wide = shape === 'blinder' || shape === 'bar' || shape === 'par';
-    // the beam's spill on the backdrop behind it
-    const cone = m.createLinearGradient(x, y, ex, ey);
-    cone.addColorStop(0, col(0.55 * I)); cone.addColorStop(1, col(0.25 * I));
-    m.fillStyle = cone;
+    // brighter centre of the beam (soft)
+    const core = m.createLinearGradient(x, y, ex, ey);
+    core.addColorStop(0, col(0.3 * I)); core.addColorStop(1, col(0.1 * I));
+    m.fillStyle = core;
     m.beginPath();
-    m.moveTo(x - nx * 6, y - ny * 6); m.lineTo(x + nx * 6, y + ny * 6);
-    m.lineTo(ex + nx * half * 1.25, ey + ny * half * 1.25); m.lineTo(ex - nx * half * 1.25, ey - ny * half * 1.25);
+    m.moveTo(x, y); m.lineTo(ex + nx * half * 0.5, ey + ny * half * 0.5); m.lineTo(ex - nx * half * 0.5, ey - ny * half * 0.5);
     m.closePath(); m.fill();
+    // soft spill around the beam
     // soft wash around the beam (wider for washes and blinders)
     const mx = (x + ex) / 2, my = (y + ey) / 2;
     const wr = Math.max(half * 1.6, len * (wide ? 0.55 : 0.3));
     const wash = m.createRadialGradient(mx, my, 0, mx, my, wr);
-    wash.addColorStop(0, col((wide ? 0.45 : 0.25) * I)); wash.addColorStop(1, col(0));
+    wash.addColorStop(0, col((wide ? 0.3 : 0.18) * I)); wash.addColorStop(1, col(0));
     m.fillStyle = wash; m.beginPath(); m.arc(mx, my, wr, 0, Math.PI * 2); m.fill();
     // glow on the set around the lens
     const gr = unit * (wide ? 0.16 : 0.1);
