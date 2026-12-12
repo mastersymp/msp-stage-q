@@ -564,6 +564,32 @@ app.whenReady().then(async () => {
       return { hidden, inspVisible, inspBottom, back: getComputedStyle(document.querySelector('#timeline-panel')).display !== 'none' };
     })()`);
     check('Panels menu hides and shows a panel (cue info stays visible, full width along the bottom)', pn.hidden && pn.inspVisible && pn.inspBottom && pn.back, JSON.stringify(pn));
+    // Resizable panels: drag the divider between the cue list and the right column, and the one above the timeline.
+    const divAt = (key) => js(`(() => { const d = document.querySelector('.divider[data-split="${key}"]'); if (!d || d.style.display === 'none') return null; const r = d.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const drag = async (p, dx, dy) => {
+      const wc = win.webContents;
+      wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y });
+      wc.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: 1 });
+      for (let i = 1; i <= 6; i++) { wc.sendInputEvent({ type: 'mouseMove', x: p.x + Math.round((dx * i) / 6), y: p.y + Math.round((dy * i) / 6), button: 'left' }); await sleep(30); }
+      wc.sendInputEvent({ type: 'mouseUp', x: p.x + dx, y: p.y + dy, button: 'left', clickCount: 1 });
+      await sleep(250);
+    };
+    await js(`document.querySelector('#tabs button[data-tab="show"]').click()`);
+    await sleep(200);
+    const rz0 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height })`);
+    const dR = await divAt('show-right'), dT = await divAt('show-timeline');
+    if (dR) await drag(dR, -120, 0);
+    if (dT) await drag(dT, 0, -80);
+    const rz1 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height, saved: window.__msp.prefs.panelSizes || {} })`);
+    check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 60 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/resized.png', img.toPNG()));
+    const others = await js(`(() => { const out = {}; for (const t of ['live', 'scenes', 'stage']) { document.querySelector('#tabs button[data-tab="' + t + '"]').click(); out[t] = [...document.querySelectorAll('#tab-' + t + ' .divider')].filter((d) => d.style.display !== 'none' && d.getBoundingClientRect().width > 0).length; } document.querySelector('#tabs button[data-tab="show"]').click(); return out; })()`);
+    check('every page has dividers between its panels', others.live >= 2 && others.scenes >= 3 && others.stage >= 1, JSON.stringify(others));
+    await js(`document.querySelector('.divider[data-split="show-right"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    const rz2 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, saved: window.__msp.prefs.panelSizes || {} })`);
+    check('double-clicking a divider puts the panel back to its usual size', Math.abs(rz2.right - rz0.right) < 3 && !rz2.saved['show-right'], JSON.stringify({ rz0, rz2 }));
+    await js(`(() => { window.__msp.prefs.panelSizes = {}; localStorage.setItem('msp-prefs', JSON.stringify(window.__msp.prefs)); })()`);
+    await js(`document.querySelector('#panels-btn').click(); document.querySelector('#panels-menu [data-act="sizes"]').click(); document.body.click();`);
     // DMX status: a USB interface that isn't plugged in shows red with its name, and the status opens a device menu.
     const dm = await js(`(async () => {
       const m = window.__msp, S = m.S, keep = JSON.parse(JSON.stringify(S.show.settings.output));

@@ -443,3 +443,18 @@ canvas.stage3d:active { cursor: grabbing; }
 #bug-dlg .bug-inc { display: flex; gap: 8px; align-items: center; }
 #bug-preview { margin: 0; max-height: 220px; overflow: auto; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: 11px/1.45 'IBM Plex Mono', monospace; white-space: pre-wrap; word-break: break-word; }
 #bug-dlg .bug-acts { display: flex; gap: 8px; align-items: center; }
+
+/* resizable panels: drag the dividers between them */
+.divider { flex: none; position: relative; z-index: 3; align-self: stretch; touch-action: none; }
+.divider-x { cursor: col-resize; }
+.divider-y { cursor: row-resize; }
+.divider::after { content: ''; position: absolute; border-radius: 2px; background: transparent; transition: background-color .12s; }
+.divider-x::after { left: 50%; top: 20%; bottom: 20%; width: 3px; margin-left: -1.5px; }
+.divider-y::after { top: 50%; left: 20%; right: 20%; height: 3px; margin-top: -1.5px; }
+.divider:hover::after, .divider.active::after { background: var(--acc); }
+body.resizing-x, body.resizing-x * { cursor: col-resize !important; user-select: none; }
+body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select: none; }
+/* cue info, when given a size along the bottom or under the waveform, fills it */
+#insp-slot-bottom.sized, #insp-slot-under.sized { display: flex; flex-direction: column; min-height: 0; }
+#insp-slot-bottom.sized #inspector, #insp-slot-under.sized #inspector { flex: 1; max-height: none; min-height: 0; }
+#fx-stage-panel.sized { max-height: none; }
