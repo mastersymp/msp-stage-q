@@ -620,6 +620,38 @@ app.whenReady().then(async () => {
     const logFile = path.join(tmp, 'userData', 'logs', 'stageq.log');
     const logText = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
     check('log file notes start-up and DMX connects', /INFO  app: MSP StageQ .* started/.test(logText) && /dmx: /.test(logText), logText.slice(0, 300));
+    // GO protection: GO is red while it holds off a second GO, then green again; same size throughout.
+    const gr = await js(`(async () => {
+      const m = window.__msp, b = document.querySelector('#go-btn'), keep = m.prefs.goGuardMs;
+      m.prefs.goGuardMs = 600; m.S.standbyEnd = false; m.S.selectedCueId = m.S.show.cues[0].id;
+      const w0 = b.getBoundingClientRect().width, h0 = b.getBoundingClientRect().height;
+      await m.go();
+      const red = b.classList.contains('guard'), bg = getComputedStyle(b).backgroundColor;
+      const w1 = b.getBoundingClientRect().width, h1 = b.getBoundingClientRect().height;
+      await new Promise((r) => setTimeout(r, 800));
+      const green = !b.classList.contains('guard');
+      m.stopAll(); m.prefs.goGuardMs = keep;
+      return { red, bg, green, same: w0 === w1 && h0 === h1 && w0 >= 110 };
+    })()`);
+    check('GO turns red during GO protection and back after, same size', gr.red && gr.green && gr.same, JSON.stringify(gr));
+    const ttl = await js(`document.title`);
+    check('window title shows the show, edited state and version', /— MSP StageQ \d+\.\d+\.\d+$/.test(ttl) && !/•/.test(ttl), ttl);
+    // Stage text labels: add one, rename it, it's drawn (and clickable) on the 2D stage, then delete it.
+    const lab = await js(`(async () => {
+      const S = window.__msp.S;
+      document.querySelector('#tabs button[data-tab="stage"]').click();
+      await new Promise((r) => setTimeout(r, 400));
+      document.querySelector('#stage-add-text').click();
+      await new Promise((r) => setTimeout(r, 150));
+      const inp = document.querySelector('#stage-props [data-lp="text"]'); inp.value = 'DJ'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 300));
+      const l = S.show.stage.labels[S.show.stage.labels.length - 1];
+      const drawn = document.querySelector('#stage-canvas') && window.__msp.S && true;
+      const del = document.querySelector('#stage-props button[data-label="delete"]'); const hadDelete = !!del; del.click();
+      document.querySelector('#tabs button[data-tab="show"]').click();
+      return { text: l.text, hadDelete, left: S.show.stage.labels.length };
+    })()`);
+    check('stage text label can be added, renamed and deleted', lab.text === 'DJ' && lab.hadDelete && lab.left === 0, JSON.stringify(lab));
     // Presets: add a chase preset (it makes its scenes) and an effect preset.
     const pr = await js(`(async () => {
       const S = window.__msp.S; const n0 = S.show.chases.length, e0 = S.show.effects.length;

@@ -235,7 +235,8 @@ function redo() {
 
 function updateTitle() {
   const name = S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show';
-  document.title = `${name}${S.dirty ? ' •' : ''} — MSP StageQ`;
+  // e.g. "test (edited) — MSP StageQ 0.13.1"
+  document.title = `${name}${S.dirty ? ' (edited)' : ''} — MSP StageQ${window.msp.version ? ` ${window.msp.version}` : ''}`;
   $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
 }
 
@@ -382,12 +383,22 @@ async function loadCachedWaveforms() {
 // ---------------------------------------------------------------- playback
 
 let lastGo = 0;
+// GO turns red for the GO protection time after each GO, then green again when it can be pressed.
+function showGoGuard() {
+  const b = $('#go-btn');
+  clearTimeout(showGoGuard.t);
+  if (!(prefs.goGuardMs > 0)) { b.classList.remove('guard'); return; }
+  b.classList.add('guard');
+  b.title = 'GO protection: wait a moment';
+  showGoGuard.t = setTimeout(() => { b.classList.remove('guard'); b.title = 'GO (Space)'; }, prefs.goGuardMs);
+}
 async function go() {
   const c = selectedCue();
   if (!c || S.standbyEnd) return;
   const now = performance.now();
   if (prefs.goGuardMs > 0 && now - lastGo < prefs.goGuardMs) { toast('GO ignored (GO protection)'); return; }
   lastGo = now;
+  showGoGuard();
   const i = cueIndex(c.id);
   const next = cues()[i + 1];
   if (next) S.selectedCueId = next.id;
@@ -2531,7 +2542,7 @@ function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
   stopAll(0);
   const base = newShow();
-  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
+  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [], labels: Array.isArray(data.stage?.labels) ? data.stage.labels : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
   // Shows from before the button grid: every button touched its neighbours, so don't make them take turns.
   if (data.live && data.live.touchExclusive === undefined && (data.live.buttons || []).length > 1) S.show.live.touchExclusive = false;
   layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
@@ -3378,6 +3389,29 @@ function renderStage() {
   renderStageProps();
 }
 
+function selectedLabel() {
+  const id = stageView && stageView.labelSel;
+  return id ? (S.show.stage.labels || []).find((l) => l.id === id) || null : null;
+}
+function selectLabel(id) {
+  if (!stageView) return;
+  stageView.labelSel = id;
+  if (id) { stageSelected = null; stageView.trussSel = null; stageView.select([]); stageView.labelSel = id; if (stageDual && stageDual.mode === '3d') stageDual.set('2d'); }
+  renderStageProps();
+}
+function renderLabelProps(el, l) {
+  el.innerHTML = `
+    <h3 style="margin-top:0">Text label</h3>
+    <div class="grid col">
+      <label>Text <input data-lp="text" value="${esc(l.text || '')}" maxlength="60" /></label>
+      <label>Size <input data-lp="size" type="range" min="2" max="15" value="${Math.round((l.size || 0.045) * 100)}" /></label>
+      <label>Colour <input data-lp="color" type="color" value="${esc(l.color || '#f2f2ee')}" /></label>
+      <label><input data-lp="bold" type="checkbox" ${l.bold === false ? '' : 'checked'} /> Bold</label>
+    </div>
+    <div class="row" style="gap:8px;margin-top:10px"><button data-label="dup">Duplicate</button><button data-label="delete" class="danger">Delete text</button></div>
+    <p class="muted small">Drag the text in the 2D view to move it. Labels show in the 2D stage views (not in 3D).</p>`;
+}
+
 function selectedTruss() {
   const id = stageView && stageView.trussSel;
   return id ? (S.show.stage.trusses || []).find((t) => t.id === id) || null : null;
@@ -3414,6 +3448,8 @@ function renderTrussProps(el, t) {
 
 function renderStageProps() {
   const el = $('#stage-props');
+  const lsel = !stageSelected && selectedLabel();
+  if (lsel) { renderLabelProps(el, lsel); return; }
   const tsel = !stageSelected && selectedTruss();
   if (tsel) { renderTrussProps(el, tsel); return; }
   const fx = S.show.fixtures.find((f) => f.id === stageSelected);
@@ -3551,7 +3587,13 @@ function wireStage() {
   stageView = new StageView($('#stage-canvas'), {
     editable: true,
     onSelect: (id) => { stageSelected = id; renderStageProps(); },
-    onTruss: () => { stageSelected = null; renderStageProps(); },
+    onTruss: () => { stageSelected = null; if (stageView) stageView.labelSel = null; renderStageProps(); },
+    onLabel: () => { stageSelected = null; renderStageProps(); },
+    onLabelMove: ({ label, start }) => {
+      const end = { x: label.x, y: label.y };
+      Object.assign(label, { x: start.x, y: start.y });
+      mutate(() => { const l = (S.show.stage.labels || []).find((x) => x.id === label.id); if (l) Object.assign(l, end); }, { render: false });
+    },
     onTrussMove: ({ truss, start, fixtures, towers = [] }) => {
       const end = { ...truss }, ends = fixtures.map(({ fx }) => ({ ...fx.stage }));
       const towerEnds = towers.map((x) => ({ ...x.t }));
@@ -3639,6 +3681,12 @@ function wireStage() {
   $('#stage-arrange').addEventListener('click', () => {
     mutate(() => { for (const f of S.show.fixtures) delete f.stage; defaultPlacement(S.show.fixtures); }, { render: false });
   });
+  $('#stage-add-text').addEventListener('click', () => {
+    const l = { id: `lbl${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, text: 'Text', x: 0.5, y: 0.5, size: 0.045, color: '#f2f2ee' };
+    mutate(() => { S.show.stage.labels = [...(S.show.stage.labels || []), l]; }, { render: false });
+    selectLabel(l.id);
+    setTimeout(() => { const i = $('#stage-props [data-lp="text"]'); if (i) { i.focus(); i.select(); } }, 30);
+  });
   $('#stage-add-truss').addEventListener('change', (e) => {
     const type = e.target.value; e.target.value = '';
     if (!type) return;
@@ -3648,6 +3696,13 @@ function wireStage() {
     selectTruss(add[add.length - 1].id);
   });
   $('#stage-props').addEventListener('click', (e) => {
+    const lb = e.target.closest('button[data-label]');
+    if (lb) {
+      const l = selectedLabel(); if (!l) return;
+      if (lb.dataset.label === 'delete') { mutate(() => { S.show.stage.labels = S.show.stage.labels.filter((x) => x.id !== l.id); }, { render: false }); selectLabel(null); }
+      else { const copy = { ...l, id: `lbl${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, y: Math.min(0.98, l.y + 0.08) }; mutate(() => { S.show.stage.labels.push(copy); }, { render: false }); selectLabel(copy.id); }
+      return;
+    }
     const b = e.target.closest('button[data-truss]'); if (!b) return;
     const t = selectedTruss(); if (!t) return;
     if (b.dataset.truss === 'delete') {
@@ -3664,6 +3719,16 @@ function wireStage() {
     }
   });
   $('#stage-props').addEventListener('input', (e) => {
+    const lk = e.target.dataset.lp;
+    if (lk) {
+      const l = selectedLabel(); if (!l) return;
+      if (lk === 'text') l.text = e.target.value.slice(0, 60);
+      if (lk === 'size') l.size = Number(e.target.value) / 100;
+      if (lk === 'color') l.color = e.target.value;
+      if (lk === 'bold') l.bold = e.target.checked;
+      markDirty();
+      return;
+    }
     const tk = e.target.dataset.tp;
     if (tk) {
       const t = selectedTruss(); if (!t) return;
