@@ -590,6 +590,32 @@ app.whenReady().then(async () => {
     check('double-clicking a divider puts the panel back to its usual size', Math.abs(rz2.right - rz0.right) < 3 && !rz2.saved['show-right'], JSON.stringify({ rz0, rz2 }));
     await js(`(() => { window.__msp.prefs.panelSizes = {}; localStorage.setItem('msp-prefs', JSON.stringify(window.__msp.prefs)); })()`);
     await js(`document.querySelector('#panels-btn').click(); document.querySelector('#panels-menu [data-act="sizes"]').click(); document.body.click();`);
+    // Exact values: click a slider's number, type, Enter; double-click a slider resets it.
+    const typeInto = async (sel, txt) => {
+      await js(`document.querySelector('${sel}').click()`);
+      await sleep(100);
+      const ok = await js(`(() => { const b = document.querySelector('input.rv-edit'); if (!b) return false; b.value = '${txt}'; b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+      await sleep(100);
+      return ok;
+    };
+    const gmTyped = await typeInto('#gm-val', '40');
+    const gm1 = await js(`({ v: document.querySelector('#gm').value, txt: document.querySelector('#gm-val').textContent })`);
+    await js(`document.querySelector('#gm').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await sleep(100);
+    const gm2 = await js(`({ v: document.querySelector('#gm').value, txt: document.querySelector('#gm-val').textContent })`);
+    check('typing a value into a slider\'s number sets it, double-click resets it', gmTyped && gm1.v === '40' && gm1.txt === '40%' && gm2.v === '100' && gm2.txt === '100%', JSON.stringify({ gm1, gm2 }));
+    await js(`document.querySelector('#tabs button[data-tab="stage"]').click()`);
+    await sleep(200);
+    const hazeAuto = await js(`(() => { const r = document.querySelector('#stage-haze'); const o = r.nextElementSibling; return { has: !!o && o.classList.contains('rv-auto'), txt: o && o.textContent }; })()`);
+    const hazeTyped = await typeInto('#stage-haze + .rv', '25');
+    const haze1 = await js(`({ v: document.querySelector('#stage-haze').value, txt: document.querySelector('#stage-haze').nextElementSibling.textContent, saved: window.__msp.S.show.stage.haze })`);
+    await js(`document.querySelector('#stage-haze').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await sleep(100);
+    const haze2 = await js(`window.__msp.S.show.stage.haze`);
+    check('sliders without a number get one you can type into', hazeAuto.has && hazeTyped && haze1.v === '25' && haze1.txt === '25%' && Math.abs(haze1.saved - 0.25) < 1e-6 && Math.abs(haze2 - 0.5) < 1e-6, JSON.stringify({ hazeAuto, haze1, haze2 }));
+    const escKept = await js(`(async () => { document.querySelector('#stage-haze + .rv').click(); await new Promise((r) => setTimeout(r, 50)); const b = document.querySelector('input.rv-edit'); b.value = '3'; b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return document.querySelector('#stage-haze').value; })()`);
+    check('Esc cancels typing a value', escKept === '50', escKept);
+    await js(`document.querySelector('#tabs button[data-tab="show"]').click()`);
     // DMX status: a USB interface that isn't plugged in shows red with its name, and the status opens a device menu.
     const dm = await js(`(async () => {
       const m = window.__msp, S = m.S, keep = JSON.parse(JSON.stringify(S.show.settings.output));

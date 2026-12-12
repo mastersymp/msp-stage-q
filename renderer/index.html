@@ -31,8 +31,8 @@
       <div id="clock-sub"><span id="clock-remain">-0:00</span> <span id="clock-tc" title="SMPTE timecode being sent">--:--:--:--</span></div>
     </div>
     <div id="master">
-      <label>GM <input type="range" id="gm" min="0" max="100" value="100" /></label>
-      <span id="gm-val">100%</span>
+      <label>GM <input type="range" id="gm" min="0" max="100" value="100" data-default="100" /></label>
+      <span id="gm-val" data-for="gm">100%</span>
       <button id="blackout-btn" title="Blackout (B)">Blackout</button>
       <button id="house-btn" title="House lights: a working light that overrides everything (H)">House</button>
     </div>
@@ -135,7 +135,7 @@
           <button id="back-to-show" class="primary" title="Let go of every Live button and hand-aimed mover, and fade back to what the show is doing (⇧X)">⟲ Back to show</button>
           <label title="How long Back to show takes to fade">in <input id="back-fade" type="number" min="0" max="30" step="0.5" class="num" /> s</label>
           <button id="release-all" title="Release all live buttons (X)">Release all</button>
-          <label>Live master <input type="range" id="live-master" min="0" max="100" value="100" /></label>
+          <label>Live master <input type="range" id="live-master" min="0" max="100" value="100" data-default="100" data-unit="%" /></label>
           <div class="spacer"></div>
           <label>Columns <select id="live-cols"></select></label>
           <label title="Buttons that touch each other take turns: turning one on turns the others it touches off (leave a gap to let them stack)"><input type="checkbox" id="live-touch" /> Touching buttons take turns</label>
@@ -199,8 +199,8 @@
             <option value="tower">Tower</option><option value="circle">Circle truss</option><option value="goalpost">Goalpost (2 towers + truss)</option>
           </select>
           <label>Background <input type="color" id="stage-bg" /></label>
-          <label>Floor <input type="range" id="stage-floor" min="50" max="98" /></label>
-          <label>Haze <input type="range" id="stage-haze" min="0" max="100" /></label>
+          <label>Floor <input type="range" id="stage-floor" min="50" max="98" data-default="86" data-unit="%" /></label>
+          <label>Haze <input type="range" id="stage-haze" min="0" max="100" data-default="50" data-unit="%" /></label>
           <label><input type="checkbox" id="stage-labels" /> Labels</label>
           <label title="The backdrop and floor show the light the fixtures throw on them, with colours mixing where beams overlap"><input type="checkbox" id="stage-real" /> Light the set</label>
           <label title="What colour the backdrop is under white light">Set <input type="color" id="stage-wall" /></label>
