@@ -4,7 +4,8 @@ import { fixtureChannels, channelRanges } from './engine.js';
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
 
-export const SHAPES = { par: 'Par / wash', spot: 'Spot (narrow)', bar: 'LED bar', mover: 'Moving head', blinder: 'Blinder / flood' };
+import { SHAPES, guessType, lookKind, drawGobo, goboIndex, rayAngles, DERBY_COLOURS, LASER_COLOURS } from './looks.js';
+export { SHAPES };
 
 // realistic: light the set (backdrop + floor reflect what the fixtures throw at them).
 // wall / floorTone: what colour the set is under white light. backdrop: optional image (data URL).
@@ -23,10 +24,11 @@ const mkCanvas = () => document.createElement('canvas');
 export function fixtureLight(fx, frame) {
   const chs = fixtureChannels(fx);
   const get = (re) => { const i = chs.findIndex((n) => re.test(n)); return i < 0 ? null : frame[fx.address - 1 + i] ?? 0; };
-  let r = get(/^red$/i), g = get(/^green$/i), b = get(/^blue$/i);
+  let r = get(/^red( ?1)?$/i), g = get(/^green( ?1)?$/i), b = get(/^blue( ?1)?$/i);
   const w = get(/^(white|warm ?white|cool ?white)$/i), a = get(/^amber$/i), uv = get(/^uv$/i);
   const dim = get(/^(dimmer|intensity|master)$/i);
   const hasColour = r !== null || g !== null || b !== null || w !== null || a !== null;
+  const plain = !hasColour;
   if (!hasColour) { r = g = b = 255; } // plain dimmer: warm white
   r = r || 0; g = g || 0; b = b || 0;
   if (w) { r += w; g += w; b += w * 0.92; }
@@ -34,23 +36,53 @@ export function fixtureLight(fx, frame) {
   if (uv) { r += uv * 0.35; b += uv * 0.8; }
   const max = Math.max(r, g, b, 1);
   let level = Math.min(1, max / 255);
-  if (!hasColour) { level = 1; r = 255; g = 214; b = 170; }
+  if (!hasColour) {
+    level = 1; r = 255; g = 214; b = 170;
+    if (dim === null) {
+      // nothing we know how bright it is from (lasers, hazers, effects): on when it's being sent anything
+      const fog = get(/fog|haze|smoke|output|pump|volume/i);
+      const skip = /^(pan|tilt)|speed|reset|fan|focus|zoom|(^|\s)fine$/i;
+      let hi = 0;
+      chs.forEach((n, i) => { if (!skip.test(n)) hi = Math.max(hi, frame[fx.address - 1 + i] ?? 0); });
+      level = fog !== null ? fog / 255 : chs.length === 1 ? hi / 255 : hi > 0 ? 1 : 0;
+    }
+  }
+  const idx = (re) => chs.map((n, i) => (re.test(String(n).trim()) ? i : -1)).filter((i) => i >= 0);
+  const rs = idx(/^red( ?\d+)?$/i), gs = idx(/^green( ?\d+)?$/i), bs = idx(/^blue( ?\d+)?$/i);
+  let cells = null;
+  if (rs.length > 1) {
+    const at = (i) => (i == null ? 0 : frame[fx.address - 1 + i] ?? 0);
+    cells = rs.map((ri, k) => [at(ri), at(gs[k]), at(bs[k])]);
+  }
+  const { pan, tilt } = readPanTilt(fx, frame);
+  if (cells) level = Math.max(level, ...cells.map((c) => Math.max(c[0], c[1], c[2]) / 255));
   const norm = 255 / max;
-  let intensity = level * (dim === null ? 1 : dim / 255);
+  let master = dim === null ? 1 : dim / 255;
+  let intensity = level * master;
   const strobe = get(/^(strobe|shutter)$/i);
   const si = chs.findIndex((n) => /^(strobe|shutter)$/i.test(n));
   const sr = si >= 0 ? channelRanges(fx, si) : null;
   const strobeFrom = sr ? (sr.find(([, , l]) => /strobe|flash/i.test(l) && !/no /i.test(l)) || [11])[0] : 11;
   if (strobe && strobe >= strobeFrom) {
     const hz = 1 + (strobe / 255) * 19;
-    if (Math.floor(performance.now() / (500 / hz)) % 2) intensity = 0;
+    if (Math.floor(performance.now() / (500 / hz)) % 2) { intensity = 0; master = 0; }
   }
-  const { pan, tilt } = readPanTilt(fx, frame);
+  // gobo in, its spin, a prism, and the colour of each cell on pixel bars
+  const gi = chs.findIndex((n) => /^gobo( ?wheel)?( ?1)?$/i.test(String(n).trim()));
+  const gobo = gi < 0 ? 0 : goboIndex(frame[fx.address - 1 + gi] ?? 0, channelRanges(fx, gi));
+  const gobRot = get(/^gobo ?(1 ?)?rot/i);
+  const prism = get(/^prism$/i);
   return {
     rgb: [Math.min(255, r * norm), Math.min(255, g * norm), Math.min(255, b * norm)],
     intensity,
     pan,
     tilt,
+    plain,
+    master,
+    gobo,
+    goboSpin: gobRot ? (gobRot / 255) * 2 : 0,
+    prism: !!(prism && prism >= 8),
+    cells,
   };
 }
 
@@ -63,9 +95,7 @@ export function defaultPlacement(fixtures) {
 }
 
 function guessShape(fx) {
-  if (fx.profile === 'mover' || isMover(fx)) return 'mover';
-  if (fx.profile === 'dimmer') return 'blinder';
-  return 'par';
+  return guessType(fx);
 }
 
 export const STAGE_GRID = 40;   // grid cells across / down when snapping
@@ -372,52 +402,18 @@ export class StageView {
       const mover = L.pan !== null || L.tilt !== null;
       if (L.intensity <= 0.01 && !mover) continue;
       const geo = { fx, L, ...beamGeometry(fx, L, W, H, floorY, stage) };
+      geo.kind = lookKind(geo.shape, L);
+      geo.t = performance.now() / 1000;
       if (mover) this.markers.push(geo);
       if (L.intensity > 0.01) lights.push(geo);
     }
     if (realistic) this.lightSet(g, lights, stage, W, H, floorY, unit);
     this.drawTrusses(g, stage);
 
-    // beams (additive)
+    // beams, haze, glows (additive)
     g.globalCompositeOperation = 'lighter';
-    for (const { L, x, y, ex, ey, half, nx, ny, surface } of lights) {
-      const col = (a) => `rgba(${L.rgb[0] | 0},${L.rgb[1] | 0},${L.rgb[2] | 0},${a})`;
-      if (haze > 0) {
-        const grad = g.createLinearGradient(x, y, ex, ey);
-        grad.addColorStop(0, col(0.55 * L.intensity * haze));
-        grad.addColorStop(1, col(0.05 * L.intensity * haze));
-        g.fillStyle = grad;
-        g.beginPath();
-        g.moveTo(x - nx * 4, y - ny * 4); g.lineTo(x + nx * 4, y + ny * 4);
-        g.lineTo(ex + nx * half, ey + ny * half); g.lineTo(ex - nx * half, ey - ny * half);
-        g.closePath(); g.fill();
-      }
-      // beam edges: two fine lines so the beam reads as a shape, with or without haze
-      {
-        const eg = g.createLinearGradient(x, y, ex, ey);
-        eg.addColorStop(0, col(0.5 * L.intensity)); eg.addColorStop(1, col(0.12 * L.intensity));
-        g.strokeStyle = eg; g.lineWidth = 1.1;
-        g.beginPath();
-        g.moveTo(x - nx * 3, y - ny * 3); g.lineTo(ex - nx * half, ey - ny * half);
-        g.moveTo(x + nx * 3, y + ny * 3); g.lineTo(ex + nx * half, ey + ny * half);
-        g.stroke(); g.lineWidth = 1;
-      }
-      // floor / wall pool
-      if (surface !== 'air') {
-        const rx = Math.max(10, half * 1.1), ry = surface === 'wall' ? rx * 0.9 : Math.max(4, rx * 0.22);
-        g.save(); g.translate(ex, ey); g.scale(1, ry / rx);
-        const pool = g.createRadialGradient(0, 0, 0, 0, 0, rx);
-        pool.addColorStop(0, col((realistic ? 0.3 : 0.75) * L.intensity));
-        pool.addColorStop(1, col(0));
-        g.fillStyle = pool;
-        g.beginPath(); g.arc(0, 0, rx, 0, Math.PI * 2); g.fill(); g.restore();
-      }
-      // glow at the lens
-      const glow = g.createRadialGradient(x, y, 0, x, y, unit * 0.06);
-      glow.addColorStop(0, col(0.9 * L.intensity));
-      glow.addColorStop(1, col(0));
-      g.fillStyle = glow; g.beginPath(); g.arc(x, y, unit * 0.06, 0, Math.PI * 2); g.fill();
-    }
+    for (const lt of lights) paintInAir(g, lt, { haze, realistic, unit, W, H });
+    g.filter = 'none';
 
     // fixture bodies + labels
     g.globalCompositeOperation = 'source-over';
@@ -431,7 +427,7 @@ export class StageView {
       const lit = `rgb(${(L.rgb[0] * L.intensity + 25 * (1 - L.intensity)) | 0},${(L.rgb[1] * L.intensity + 25 * (1 - L.intensity)) | 0},${(L.rgb[2] * L.intensity + 28 * (1 - L.intensity)) | 0})`;
       const isSel = fx.id === this.selectedId || this.selected.has(fx.id);
       const edge = fx.id === this.selectedId ? '#ffffff' : isSel ? '#d4a800' : '#6a717e';
-      const top = drawFixtureIcon(g, s.shape || 'par', x, y, lit, edge, isSel ? 2 : 1, mountOf(s, stage) === 'floor');
+      const top = drawFixtureIcon(g, s.shape || 'par', x, y, lit, edge, isSel ? 2 : 1, mountOf(s, stage) === 'floor', L);
       g.lineWidth = 1;
       if (stage.showLabels !== false) {
         g.fillStyle = '#9aa3b2';
@@ -564,7 +560,7 @@ StageView.prototype.drawAimMarkers = function drawAimMarkers(g) {
 };
 
 StageView.prototype.lightSet = function lightSet(g, lights, stage, W, H, floorY, unit) {
-  // 1. Light map (half resolution: soft spill, but beam edges stay defined).
+  // 1. Light map (half resolution). Each type paints its own light on the set: see paintOnSet.
   const q = 0.5;
   const lw = Math.max(8, Math.round(W * q)), lh = Math.max(8, Math.round(H * q));
   const lm = this._lm || (this._lm = mkCanvas());
@@ -576,64 +572,7 @@ StageView.prototype.lightSet = function lightSet(g, lights, stage, W, H, floorY,
   m.fillStyle = `rgb(${amb},${amb},${amb})`; m.fillRect(0, 0, lw, lh);
   m.setTransform(q, 0, 0, q, 0, 0);
   m.globalCompositeOperation = 'lighter';
-  // The beam's own shape on the backdrop: a clear edge (only a slight blur), like a real beam's.
-  m.filter = `blur(${Math.max(0.5, unit * q * 0.002)}px)`;
-  for (const { L, x, y, ex, ey, half, nx, ny } of lights) {
-    const I = L.intensity;
-    const col = (a) => `rgba(${L.rgb[0] | 0},${L.rgb[1] | 0},${L.rgb[2] | 0},${Math.max(0, Math.min(1, a))})`;
-    // Where the beam lands the set shows its own colour under that light (set colour x light):
-    // brightest near the fixture, falling off with distance, with a brighter centre.
-    const cone = m.createLinearGradient(x, y, ex, ey);
-    cone.addColorStop(0, col(0.95 * I)); cone.addColorStop(0.5, col(0.7 * I)); cone.addColorStop(1, col(0.45 * I));
-    m.fillStyle = cone;
-    m.beginPath();
-    m.moveTo(x - nx * 3, y - ny * 3); m.lineTo(x + nx * 3, y + ny * 3);
-    m.lineTo(ex + nx * half, ey + ny * half); m.lineTo(ex - nx * half, ey - ny * half);
-    m.closePath(); m.fill();
-  }
-  m.filter = `blur(${Math.max(1, Math.round(unit * q * 0.012))}px)`; // spill around it is soft
-  for (const { L, x, y, ex, ey, half, nx, ny, len, shape, surface } of lights) {
-    const I = L.intensity;
-    const col = (a) => `rgba(${L.rgb[0] | 0},${L.rgb[1] | 0},${L.rgb[2] | 0},${Math.max(0, Math.min(1, a))})`;
-    const wide = shape === 'blinder' || shape === 'bar' || shape === 'par';
-    // brighter centre of the beam (soft)
-    const core = m.createLinearGradient(x, y, ex, ey);
-    core.addColorStop(0, col(0.3 * I)); core.addColorStop(1, col(0.1 * I));
-    m.fillStyle = core;
-    m.beginPath();
-    m.moveTo(x, y); m.lineTo(ex + nx * half * 0.5, ey + ny * half * 0.5); m.lineTo(ex - nx * half * 0.5, ey - ny * half * 0.5);
-    m.closePath(); m.fill();
-    // soft spill around the beam
-    // soft wash around the beam (wider for washes and blinders)
-    const mx = (x + ex) / 2, my = (y + ey) / 2;
-    const wr = Math.max(half * 1.6, len * (wide ? 0.55 : 0.3));
-    const wash = m.createRadialGradient(mx, my, 0, mx, my, wr);
-    wash.addColorStop(0, col((wide ? 0.3 : 0.18) * I)); wash.addColorStop(1, col(0));
-    m.fillStyle = wash; m.beginPath(); m.arc(mx, my, wr, 0, Math.PI * 2); m.fill();
-    // glow on the set around the lens
-    const gr = unit * (wide ? 0.16 : 0.1);
-    const lg = m.createRadialGradient(x, y, 0, x, y, gr);
-    lg.addColorStop(0, col(0.5 * I)); lg.addColorStop(1, col(0));
-    m.fillStyle = lg; m.beginPath(); m.arc(x, y, gr, 0, Math.PI * 2); m.fill();
-    if (surface === 'wall') {
-      const rx = Math.max(14, half * 1.35);
-      const spot = m.createRadialGradient(ex, ey, 0, ex, ey, rx);
-      spot.addColorStop(0, col(1.1 * I)); spot.addColorStop(1, col(0));
-      m.fillStyle = spot; m.beginPath(); m.arc(ex, ey, rx, 0, Math.PI * 2); m.fill();
-    }
-    if (surface === 'floor' || surface === 'audience') {
-      // pool on the floor, and the bounce it throws up the backdrop
-      const rx = Math.max(14, half * 1.35);
-      m.save(); m.translate(ex, ey + 2); m.scale(1, Math.max(0.18, 0.3));
-      const pool = m.createRadialGradient(0, 0, 0, 0, 0, rx);
-      pool.addColorStop(0, col(1.2 * I)); pool.addColorStop(0.6, col(0.6 * I)); pool.addColorStop(1, col(0));
-      m.fillStyle = pool; m.beginPath(); m.arc(0, 0, rx, 0, Math.PI * 2); m.fill(); m.restore();
-      const br = rx * 1.7;
-      const bounce = m.createRadialGradient(ex, floorY, 0, ex, floorY, br);
-      bounce.addColorStop(0, col(0.4 * I)); bounce.addColorStop(1, col(0));
-      m.fillStyle = bounce; m.beginPath(); m.arc(ex, floorY, br, 0, Math.PI * 2); m.fill();
-    }
-  }
+  for (const lt of lights) paintOnSet(m, lt, unit, q, floorY);
   m.filter = 'none';
   // 2. The set as it looks under white light (cached until size / colours / image change).
   const img = backdropImage(stage.backdrop);
@@ -674,6 +613,243 @@ StageView.prototype.lightSet = function lightSet(g, lights, stage, W, H, floorY,
   g.drawImage(lit, 0, 0, W, H);
   g.restore();
 };
+
+// ---- How each type of light looks --------------------------------------------------------
+const rgba = (rgb, a) => `rgba(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0},${Math.max(0, Math.min(1, a))})`;
+function fillCone(c, x, y, ex, ey, nx, ny, w0, w1, stops, rgb) {
+  const gr = c.createLinearGradient(x, y, ex, ey);
+  for (const [t, a] of stops) gr.addColorStop(t, rgba(rgb, a));
+  c.fillStyle = gr;
+  c.beginPath();
+  c.moveTo(x - nx * w0, y - ny * w0); c.lineTo(x + nx * w0, y + ny * w0);
+  c.lineTo(ex + nx * w1, ey + ny * w1); c.lineTo(ex - nx * w1, ey - ny * w1);
+  c.closePath(); c.fill();
+}
+function radial(c, x, y, r, stops, rgb, sy = 1) {
+  if (!(r > 0)) return;
+  c.save(); c.translate(x, y); c.scale(1, sy);
+  const gr = c.createRadialGradient(0, 0, 0, 0, 0, r);
+  for (const [t, a] of stops) gr.addColorStop(t, rgba(rgb, a));
+  c.fillStyle = gr; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill(); c.restore();
+}
+function edgeLines(c, lt, w0, a0, a1) {
+  const { x, y, ex, ey, half, nx, ny, L } = lt;
+  const gr = c.createLinearGradient(x, y, ex, ey);
+  gr.addColorStop(0, rgba(L.rgb, a0)); gr.addColorStop(1, rgba(L.rgb, a1));
+  c.strokeStyle = gr; c.lineWidth = 1.1;
+  c.beginPath();
+  c.moveTo(x - nx * w0, y - ny * w0); c.lineTo(ex - nx * half, ey - ny * half);
+  c.moveTo(x + nx * w0, y + ny * w0); c.lineTo(ex + nx * half, ey + ny * half);
+  c.stroke(); c.lineWidth = 1;
+}
+// Rays of a laser or a derby / moonflower: where each one lands, fanned around the aim.
+function rays(lt, n) {
+  const { x, y, len, nx, ny, spread, kind, t, fx } = lt;
+  const ux = -ny, uy = nx;
+  return rayAngles(kind, n, Math.min(1.2, spread), t, (fx.address || 0) * 0.37).map((a, i) => {
+    const c = Math.cos(a), s = Math.sin(a);
+    const d = len / Math.max(0.35, c);
+    return [x + (ux * c - uy * s) * d, y + (ux * s + uy * c) * d, i];
+  });
+}
+const rayColour = (lt, i) => (lt.L.plain ? (lt.kind === 'laser' ? LASER_COLOURS : DERBY_COLOURS)[i % (lt.kind === 'laser' ? LASER_COLOURS.length : DERBY_COLOURS.length)] : lt.L.rgb);
+// Pixel bars: each cell's colour and brightness, spread across the bar.
+function pixelCells(lt) {
+  const { L } = lt;
+  const list = L.cells || Array.from({ length: 8 }, () => null);
+  const n = list.length;
+  return list.map((c, i) => {
+    const o = n > 1 ? ((i / (n - 1)) * 2 - 1) * 21 : 0;
+    if (!c) return { o, rgb: L.rgb, I: L.intensity };
+    const mx = Math.max(c[0], c[1], c[2], 1);
+    return { o, rgb: [c[0] * 255 / mx, c[1] * 255 / mx, c[2] * 255 / mx], I: (L.master ?? 1) * (Math.max(c[0], c[1], c[2]) / 255) };
+  });
+}
+const goboCopies = (L) => (L.prism ? [[-0.55, 0.25], [0.55, 0.25], [0, -0.5]] : [[0, 0]]);
+
+// The light a fixture throws onto the set (backdrop + floor), painted into the light map.
+function paintOnSet(m, lt, unit, q, floorY) {
+  const { L, x, y, ex, ey, half, nx, ny, len, surface, kind, t } = lt;
+  const I = L.intensity, rgb = L.rgb;
+  const B = (k) => `blur(${Math.max(0.5, unit * q * k)}px)`;
+  const sy = surface === 'wall' ? 1 : kind === 'gobo' ? 0.42 : 0.3;
+  const onSurf = surface !== 'air';
+  switch (kind) {
+    case 'wash': { // soft and washed out: no edges at all, blooming onto the set
+      m.filter = B(0.045);
+      fillCone(m, x, y, ex, ey, nx, ny, Math.max(6, half * 0.12), half * 1.3, [[0, 0.9 * I], [0.45, 0.5 * I], [1, 0.18 * I]], rgb);
+      m.filter = B(0.03);
+      radial(m, (x + ex) / 2, (y + ey) / 2, Math.max(half * 1.9, len * 0.62), [[0, 0.3 * I], [1, 0]], rgb);
+      radial(m, x, y, unit * 0.2, [[0, 0.6 * I], [1, 0]], rgb);
+      if (onSurf) radial(m, ex, ey, Math.max(16, half * 1.7), [[0, 0.85 * I], [0.5, 0.4 * I], [1, 0]], rgb, sy);
+      break;
+    }
+    case 'flood': { // blinders and strobes: a big flat flood of light
+      m.filter = B(0.045);
+      radial(m, x, y, unit * 0.55, [[0, 1.0 * I], [0.4, 0.45 * I], [1, 0]], rgb);
+      fillCone(m, x, y, ex, ey, nx, ny, 10, half * 1.2, [[0, 0.7 * I], [1, 0.2 * I]], rgb);
+      if (onSurf) radial(m, ex, ey, Math.max(30, half * 1.6), [[0, 0.8 * I], [1, 0]], rgb, sy);
+      break;
+    }
+    case 'spot': case 'gobo': { // defined cone and a hard-edged pool (or the gobo's pattern)
+      m.filter = B(0.003);
+      fillCone(m, x, y, ex, ey, nx, ny, 3, half, kind === 'gobo' ? [[0, 0.3 * I], [1, 0.12 * I]] : [[0, 0.6 * I], [1, 0.38 * I]], rgb);
+      if (onSurf) {
+        const r = Math.max(kind === 'gobo' ? 16 : 10, half * (kind === 'gobo' ? 1.2 : 1));
+        if (kind === 'gobo') {
+          const cp = goboCopies(L);
+          for (const [ox, oy] of cp) drawGobo(m, L.gobo || 1, ex + ox * r * 1.5, ey + oy * r * 1.5 * sy, r, sy, t * (L.goboSpin || 0), rgba(rgb, (1.2 * I) / Math.sqrt(cp.length)));
+        } else radial(m, ex, ey, r, [[0, 1.15 * I], [0.82, 1.0 * I], [1, 0]], rgb, sy);
+      }
+      m.filter = B(0.025);
+      radial(m, x, y, unit * 0.07, [[0, 0.3 * I], [1, 0]], rgb);
+      break;
+    }
+    case 'beam': { // a tight, intense shaft with a small hot spot where it lands
+      m.filter = B(0.002);
+      fillCone(m, x, y, ex, ey, nx, ny, 2, Math.max(2, half), [[0, 1.0 * I], [1, 0.65 * I]], rgb);
+      if (onSurf) radial(m, ex, ey, Math.max(5, half * 1.3), [[0, 1.4 * I], [0.7, 1.1 * I], [1, 0]], rgb, sy);
+      m.filter = B(0.02);
+      radial(m, x, y, unit * 0.05, [[0, 0.35 * I], [1, 0]], rgb);
+      break;
+    }
+    case 'pixel': { // one narrow beam per cell, each its own colour
+      m.filter = B(0.012);
+      for (const c of pixelCells(lt)) {
+        if (c.I <= 0.01) continue;
+        fillCone(m, x + c.o, y, ex + c.o, ey, nx, ny, 2, half * 0.55, [[0, 0.45 * c.I], [1, 0.12 * c.I]], c.rgb);
+        if (onSurf) radial(m, ex + c.o, ey, Math.max(8, half * 0.7), [[0, 0.45 * c.I], [1, 0]], c.rgb, sy);
+      }
+      break;
+    }
+    case 'laser': { // pin-sharp dots where the lines land
+      if (!onSurf) break;
+      m.filter = B(0.0015);
+      for (const [px, py, i] of rays(lt, 9)) radial(m, px, py, Math.max(2.5, unit * 0.006), [[0, 1.6 * I], [1, 0]], rayColour(lt, i));
+      break;
+    }
+    case 'flower': { // lots of small coloured spots, moving
+      if (!onSurf) break;
+      m.filter = B(0.006);
+      for (const [px, py, i] of rays(lt, 14)) radial(m, px, py, Math.max(6, unit * 0.02), [[0, 1.1 * I], [0.6, 0.6 * I], [1, 0]], rayColour(lt, i), sy);
+      break;
+    }
+    default: break; // hazers and fans don't light the set
+  }
+  // light hitting the floor bounces a little up the bottom of the backdrop
+  if ((surface === 'floor' || surface === 'audience') && /^(wash|flood|spot|gobo|beam)$/.test(kind)) {
+    m.filter = B(0.03);
+    const br = Math.max(14, half * 1.35) * 1.7;
+    radial(m, ex, floorY, br, [[0, 0.35 * I], [1, 0]], rgb);
+  }
+  m.filter = 'none';
+}
+
+// What you see in the air: haze shafts, laser lines, derby rays, fog, the glow at the lens.
+function paintInAir(g, lt, { haze, realistic, unit, W, H }) {
+  const { L, x, y, ex, ey, half, nx, ny, surface, kind, shape, t } = lt;
+  const I = L.intensity, rgb = L.rgb;
+  const sy = surface === 'wall' ? 1 : kind === 'gobo' ? 0.42 : 0.3;
+  const onSurf = surface !== 'air';
+  const glow = (r, a) => radial(g, x, y, r, [[0, a], [1, 0]], rgb);
+  switch (kind) {
+    case 'wash': {
+      if (haze > 0) {
+        g.filter = `blur(${Math.max(2, unit * 0.025)}px)`;
+        fillCone(g, x, y, ex, ey, nx, ny, Math.max(6, half * 0.12), half * 1.2, [[0, 0.5 * I * haze], [0.5, 0.2 * I * haze], [1, 0.03 * I * haze]], rgb);
+        g.filter = 'none';
+      }
+      if (!realistic && onSurf) radial(g, ex, ey, Math.max(16, half * 1.6), [[0, 0.6 * I], [1, 0]], rgb, sy);
+      glow(unit * 0.08, 0.9 * I);
+      break;
+    }
+    case 'flood': {
+      const col = shape === 'strobe' && L.plain ? [235, 240, 255] : rgb;
+      if (haze > 0) {
+        g.filter = `blur(${Math.max(2, unit * 0.03)}px)`;
+        fillCone(g, x, y, ex, ey, nx, ny, 10, half * 1.2, [[0, 0.45 * I * haze], [1, 0.03 * I * haze]], col);
+        g.filter = 'none';
+      }
+      if (!realistic && onSurf) radial(g, ex, ey, Math.max(30, half * 1.6), [[0, 0.6 * I], [1, 0]], col, sy);
+      radial(g, x, y, unit * 0.13, [[0, 1.0 * I], [0.3, 0.55 * I], [1, 0]], col);
+      if (shape === 'strobe' && I > 0.01) { g.fillStyle = rgba(col, 0.06 * I); g.fillRect(0, 0, W, H); } // the flash lights the room
+      break;
+    }
+    case 'spot': case 'gobo': {
+      if (haze > 0) {
+        fillCone(g, x, y, ex, ey, nx, ny, 3, half, [[0, 0.4 * I * haze], [1, 0.06 * I * haze]], rgb);
+        edgeLines(g, lt, 3, 0.3 * I * haze, 0.06 * I * haze);
+      }
+      const r = Math.max(kind === 'gobo' ? 16 : 10, half * (kind === 'gobo' ? 1.2 : 1));
+      if (kind === 'gobo') {
+        const cp = goboCopies(L);
+        for (const [ox, oy] of cp) {
+          const cx = ex + ox * r * 1.5, cy = ey + oy * r * 1.5 * sy;
+          const holes = drawGobo(g, L.gobo || 1, cx, cy, r, sy, t * (L.goboSpin || 0), rgba(rgb, realistic || !onSurf ? 0 : 0.8 * I));
+          if (haze > 0) for (const [hx, hy] of holes) fillCone(g, x, y, hx, hy, nx, ny, 0.8, Math.max(1.5, r * 0.1), [[0, 0.25 * I * haze], [1, 0.08 * I * haze]], rgb);
+        }
+      } else if (!realistic && onSurf) radial(g, ex, ey, r, [[0, 0.8 * I], [0.82, 0.7 * I], [1, 0]], rgb, sy);
+      glow(unit * 0.045, 0.9 * I);
+      break;
+    }
+    case 'beam': {
+      const a = I * (0.35 + 0.65 * haze);
+      fillCone(g, x, y, ex, ey, nx, ny, 2, Math.max(2, half), [[0, 0.9 * a], [1, 0.3 * a]], rgb);
+      edgeLines(g, lt, 2, 0.6 * a, 0.15 * a);
+      const core = g.createLinearGradient(x, y, ex, ey);
+      core.addColorStop(0, rgba(rgb, a)); core.addColorStop(1, rgba(rgb, 0.3 * a));
+      g.strokeStyle = core; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke(); g.lineWidth = 1;
+      if (!realistic && onSurf) radial(g, ex, ey, Math.max(5, half * 1.3), [[0, 1.0 * I], [1, 0]], rgb, sy);
+      radial(g, x, y, unit * 0.05, [[0, 1.0 * I], [0.25, 0.7 * I], [1, 0]], rgb);
+      break;
+    }
+    case 'pixel': {
+      for (const c of pixelCells(lt)) {
+        if (c.I <= 0.01) continue;
+        if (haze > 0) fillCone(g, x + c.o, y, ex + c.o, ey, nx, ny, 1.5, half * 0.55, [[0, 0.3 * c.I * haze], [1, 0.03 * c.I * haze]], c.rgb);
+        if (!realistic && onSurf) radial(g, ex + c.o, ey, Math.max(8, half * 0.7), [[0, 0.5 * c.I], [1, 0]], c.rgb, sy);
+        radial(g, x + c.o, y, 9, [[0, 0.9 * c.I], [1, 0]], c.rgb);
+      }
+      break;
+    }
+    case 'laser': {
+      const a = I * (0.4 + 0.6 * haze);
+      for (const [px, py, i] of rays(lt, 9)) {
+        const col = rayColour(lt, i);
+        g.strokeStyle = rgba(col, 0.2 * a); g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke();
+        g.strokeStyle = rgba(col, 0.95 * a); g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke();
+        if (!realistic && onSurf) radial(g, px, py, 4, [[0, I], [1, 0]], col);
+      }
+      radial(g, x, y, 8, [[0, I], [1, 0]], rayColour(lt, 0));
+      break;
+    }
+    case 'flower': {
+      const a = I * (0.25 + 0.6 * haze);
+      const w1 = Math.max(3, unit * 0.008);
+      for (const [px, py, i] of rays(lt, 14)) {
+        const col = rayColour(lt, i);
+        const ux = px - x, uy = py - y, d = Math.hypot(ux, uy) || 1;
+        fillCone(g, x, y, px, py, uy / d, -ux / d, 1.5, w1, [[0, 0.8 * a], [1, 0.15 * a]], col);
+        if (!realistic && onSurf) radial(g, px, py, w1 * 1.5, [[0, 0.9 * I], [1, 0]], col, sy);
+      }
+      glow(unit * 0.05, 0.8 * I);
+      break;
+    }
+    case 'haze': { // puffs of haze drifting out of the nozzle
+      if (I <= 0.01) break;
+      const ux = -ny, uy = nx;
+      for (let k = 0; k < 6; k++) {
+        const p = (t * 0.22 + k / 6) % 1;
+        const d = unit * (0.04 + p * 0.34);
+        const wob = Math.sin(t * 0.7 + k * 1.9) * unit * 0.04 * p;
+        const cx = x + ux * d + nx * wob, cy = y + uy * d + ny * wob;
+        radial(g, cx, cy, unit * (0.04 + 0.18 * p), [[0, 0.22 * I * Math.min(1, p * 5) * (1 - p)], [1, 0]], [215, 218, 226]);
+      }
+      break;
+    }
+    default: break;
+  }
+}
 
 function shade(hex, amt) {
   const n = parseInt((hex || '#000000').slice(1), 16);
@@ -742,39 +918,77 @@ StageView.prototype.drawTrusses = function drawTrusses(g, stage) {
 };
 
 // Fixture icons in the 2D view, one look per type. Returns the top of the icon (for the label).
-function drawFixtureIcon(g, shape, x, y, lit, edge, lw, floor) {
+function drawFixtureIcon(g, shape, x, y, lit, edge, lw, floor, L) {
   const body = '#2b2f38';
   g.lineWidth = lw; g.strokeStyle = edge; g.fillStyle = body;
   const up = floor ? -1 : 1; // which way the lens faces (down when hung)
   const rr = (x0, y0, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x0, y0, w, h, r) : g.rect(x0, y0, w, h); };
-  if (shape === 'bar') {
+  const dot = (dx, dy, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x + dx, y + dy, r, 0, Math.PI * 2); g.fill(); };
+  if (shape === 'bar' || shape === 'pixel') {
     rr(x - 24, y - 5, 48, 10, 2); g.fill(); g.stroke();
-    g.fillStyle = lit;
-    for (let i = 0; i < 6; i++) g.fillRect(x - 21 + i * 7.2, y - 2.5, 5.2, 5);
+    const n = shape === 'pixel' ? 8 : 6, cw = 42 / n;
+    const cells = shape === 'pixel' && L && L.cells && L.cells.length === n ? L.cells : null;
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = cells ? `rgb(${(cells[i][0] * 0.9 + 25) | 0},${(cells[i][1] * 0.9 + 25) | 0},${(cells[i][2] * 0.9 + 28) | 0})` : lit;
+      g.fillRect(x - 21 + i * cw, y - 2.5, cw - (shape === 'pixel' ? 1.2 : 2), 5);
+    }
     return y - 6;
   }
   if (shape === 'blinder') {
     rr(x - 11, y - 11, 22, 22, 3); g.fill(); g.stroke();
-    g.fillStyle = lit;
-    for (const [dx, dy] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) { g.beginPath(); g.arc(x + dx, y + dy, 3.6, 0, Math.PI * 2); g.fill(); }
+    for (const [dx, dy] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) dot(dx, dy, 3.6, lit);
     return y - 12;
   }
-  if (shape === 'mover') {
+  if (shape === 'strobe') {
+    rr(x - 16, y - 7, 32, 14, 2); g.fill(); g.stroke();
+    g.fillStyle = lit; g.fillRect(x - 13, y - 2, 26, 4);
+    return y - 8;
+  }
+  if (shape === 'laser') {
+    rr(x - 10, y - 6, 20, 12, 2); g.fill(); g.stroke();
+    dot(0, up * 6, 2.2, lit);
+    return y - 7;
+  }
+  if (shape === 'hazer') {
+    rr(x - 13, y - 7, 26, 14, 3); g.fill(); g.stroke();
+    g.fillStyle = body; rr(x + 13, y - 2.5, 5, 5, 1); g.fill(); g.stroke();
+    return y - 8;
+  }
+  if (shape === 'fan') {
+    g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = '#6a717e';
+    for (let i = 0; i < 3; i++) { const a0 = (i / 3) * Math.PI * 2; g.beginPath(); g.moveTo(x, y); g.arc(x, y, 7, a0, a0 + 0.8); g.closePath(); g.fill(); }
+    return y - 10;
+  }
+  if (shape === 'flower') {
+    g.beginPath(); g.arc(x, y, 9, up > 0 ? 0 : Math.PI, up > 0 ? Math.PI : Math.PI * 2); g.closePath(); g.fill(); g.stroke();
+    const on = L && L.intensity > 0.01;
+    [[-4.5, 2.5], [0, 5], [4.5, 2.5], [0, 1.5]].forEach(([dx, dy], i) => dot(dx, up * dy, 1.6, on ? `rgb(${DERBY_COLOURS[i].join(',')})` : lit));
+    return y - 10;
+  }
+  if (shape === 'scanner') {
+    rr(x - 13, y - 5, 22, 10, 2); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(x + 9, y - 5); g.lineTo(x + 15, y + up * 6); g.stroke(); // mirror
+    dot(9, 0, 2.4, lit);
+    return y - 6;
+  }
+  if (shape === 'mover' || shape === 'moverwash' || shape === 'moverbeam') {
     // base, yoke and head
     const by = y - up * 11;
     rr(x - 10, by - 3, 20, 6, 2); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(x - 8, by + up * 3); g.lineTo(x - 8, y + up * 2); g.moveTo(x + 8, by + up * 3); g.lineTo(x + 8, y + up * 2); g.stroke();
     g.fillStyle = body; g.beginPath(); g.arc(x, y + up * 2, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = lit; g.beginPath(); g.arc(x, y + up * 2, 3.6, 0, Math.PI * 2); g.fill();
+    dot(0, up * 2, shape === 'moverwash' ? 5 : shape === 'moverbeam' ? 2.3 : 3.6, lit);
     return Math.min(by - 3, y - 5);
   }
   // par (a can) and spot (a longer, narrower can), lens facing the way it points
-  const w = shape === 'spot' ? 9 : 14, h = shape === 'spot' ? 18 : 12;
+  const long = shape === 'spot' || shape === 'gobo';
+  const w = long ? 9 : shape === 'beam' ? 10 : 14, h = long ? 18 : shape === 'beam' ? 14 : 12;
   g.beginPath();
   g.moveTo(x - w / 2 + 1.5, y - up * h / 2); g.lineTo(x + w / 2 - 1.5, y - up * h / 2);
   g.lineTo(x + w / 2, y + up * h / 2); g.lineTo(x - w / 2, y + up * h / 2); g.closePath();
   g.fill(); g.stroke();
   g.strokeStyle = edge; g.beginPath(); g.moveTo(x, y - up * h / 2); g.lineTo(x, y - up * (h / 2 + 4)); g.stroke(); // clamp / stand
-  g.fillStyle = lit; g.beginPath(); g.ellipse(x, y + up * h / 2, w / 2 - 1, 2.6, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = lit; g.beginPath(); g.ellipse(x, y + up * h / 2, shape === 'beam' ? 2.4 : w / 2 - 1, shape === 'beam' ? 2 : 2.6, 0, 0, Math.PI * 2); g.fill();
   return y - h / 2 - 4;
 }

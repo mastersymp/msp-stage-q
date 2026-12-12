@@ -12,6 +12,7 @@ import { LTC_RATES, parseTimecode, tcAtPosition, formatTc, LtcReader, tcToSecond
 import { parseMidi, midiKey, describeMidiKey, mscForUs } from './midi.js';
 import { importFixtureFile } from './fixture-import.js';
 import { StageView, SHAPES, DEFAULT_STAGE, defaultPlacement, STAGE_GRID } from './stage.js';
+import { guessType } from './looks.js';
 import { Stage3D } from './stage3d.js';
 import { TRUSS_TYPES, newTruss, goalpost } from './truss.js';
 import { isMover, panTiltChannels, panTiltValues, readPanTilt, aimAt, panTiltDegrees, panRange, tiltRange, stageSize, mountOf, depthOf, onFloor } from './aim.js';
@@ -3220,7 +3221,7 @@ function wireEvents() {
           const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
           for (let i = 0; i < count; i++) {
             const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile: 'library', universe: 1, address: addr, channels: [...pick.m.c],
-              model: { manufacturer: pick.f.m, name: pick.f.n, mode: pick.m.s || pick.m.n, key: pick.f.k } };
+              model: { manufacturer: pick.f.m, name: pick.f.n, mode: pick.m.s || pick.m.n, key: pick.f.k, ...(pick.f.cat ? { cat: [...pick.f.cat] } : {}) } };
             if (pick.m.d) fx.defaults = { ...pick.m.d };
             if (pick.m.r && pick.f.rt) fx.ranges = libRanges(pick.f, pick.m);
             if (pick.f.pt) fx.pt = [...pick.f.pt];
@@ -3350,7 +3351,7 @@ function defaultPlacementAppend() {
   if (!placed.length) { defaultPlacement(S.show.fixtures); return; }
   const fresh = S.show.fixtures.filter((f) => !f.stage);
   fresh.forEach((f, i) => {
-    f.stage = { x: Math.min(0.97, 0.06 + ((i + 1) / (fresh.length + 1)) * 0.88), y: 0.3, shape: f.profile === 'mover' || isMover(f) ? 'mover' : f.profile === 'dimmer' ? 'blinder' : 'par', angle: 0, beam: 1 };
+    f.stage = { x: Math.min(0.97, 0.06 + ((i + 1) / (fresh.length + 1)) * 0.88), y: 0.3, shape: guessType(f), angle: 0, beam: 1 };
   });
 }
 
@@ -3474,7 +3475,7 @@ function renderStageProps() {
     <h3 style="margin-top:0">${esc(fx.name)}</h3>
     <div class="muted small">DMX ${fx.address}, ${esc(PROFILES[fx.profile]?.name || fx.profile)}${fx.model ? ` · ${esc(fx.model.name)}` : ''}</div>
     <div class="grid col">
-      <label>Drawn as <select data-sp="shape">${Object.entries(SHAPES).map(([k, n]) => `<option value="${k}" ${s.shape === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label title="What kind of light it is. Each type looks like itself on the stage: washes soft, beams tight, gobos show their pattern…">Type <select data-sp="shape">${Object.entries(SHAPES).map(([k, n]) => `<option value="${k}" ${s.shape === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>Mounted <select data-sp="mount">
         <option value="" ${!mount && !onFloor(s, S.show.stage) ? 'selected' : ''}>Automatic (${mountOf(s, S.show.stage) === 'hang' ? 'hung' : 'on the floor'})</option>
         <option value="hang" ${mount === 'hang' ? 'selected' : ''}>Hung from the truss</option>

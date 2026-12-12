@@ -5,6 +5,7 @@
 // z from the back wall (0) towards the audience (stage depth = front edge).
 import { fixtureChannels } from './engine.js';
 import { trussDepthAt } from './truss.js';
+import { typeOf } from './looks.js';
 
 export const DEFAULT_SIZE = { w: 12, d: 8, h: 6 };
 export const DEFAULT_PAN = 540;
@@ -145,7 +146,7 @@ export function beamHit(pos, dir, stage) {
 // Beam half-angle in radians.
 export function beamHalfAngle(fx) {
   const s = fx.stage || {};
-  const base = fx.beamDeg ? (fx.beamDeg / 2) * D2R : { spot: 0.06, mover: 0.08, par: 0.22, bar: 0.3, blinder: 0.5 }[s.shape || 'par'] || 0.22;
+  const base = fx.beamDeg ? (fx.beamDeg / 2) * D2R : typeOf(s.shape).half;
   return clamp(base * (s.beam || 1), 0.01, 1.2);
 }
 
