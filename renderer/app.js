@@ -18,6 +18,8 @@ import { TRUSS_TYPES, newTruss, goalpost } from './truss.js';
 import { isMover, panTiltChannels, panTiltValues, readPanTilt, aimAt, panTiltDegrees, panRange, tiltRange, stageSize, mountOf, depthOf, onFloor } from './aim.js';
 import { ACTIONS, WORKS_WHILE_TYPING, mergeKeymap, defaultKeymap, comboFromEvent, findAction, formatCombo } from './keymap.js';
 import { HELP_SECTIONS } from './help.js';
+import { PanelResizer } from './resize.js';
+let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 
@@ -3963,7 +3965,7 @@ function applyInspectorPos() {
   $('#insp-pos').value = chosen;
   if ($('#pref-inspectorPos')) $('#pref-inspectorPos').value = chosen;
   $('#tl-view').classList.toggle('hidden', pos !== 'swap');
-  setTlView(pos === 'swap' ? tlView : 'wave');
+  setTlView(pos === 'swap' ? tlView : 'wave');  if (resizer) resizer.apply();
 }
 function setTlView(v) {
   tlView = v;
@@ -3998,6 +4000,7 @@ function applyPanels() {
   if ($('#show-stage-toggle')) $('#show-stage-toggle').checked = prefs.showStage !== false;
   if ($('#pref-showStage')) $('#pref-showStage').checked = prefs.showStage !== false;
   if (!$('#panels-menu').classList.contains('hidden')) renderPanelsMenu();
+  if (resizer) resizer.apply();
   window.dispatchEvent(new Event('resize'));
 }
 const currentTab = () => ($('#tabs button.active[data-tab]') || {}).dataset?.tab || 'show';
@@ -4005,7 +4008,9 @@ function renderPanelsMenu() {
   const list = PANELS[currentTab()];
   $('#panels-menu').innerHTML = list
     ? `<div class="pm-title">Panels on this page</div>${list.map(([id, name]) => `<label><input type="checkbox" data-panel="${id}" ${panelHidden(id) ? '' : 'checked'}/> ${esc(name)}</label>`).join('')}
-       <button class="link" data-act="all">Show all</button>`
+       <button class="link" data-act="all">Show all</button>
+       <button class="link" data-act="sizes" title="Put every panel back to its usual size">Reset panel sizes</button>
+       <div class="muted small">Drag the gaps between panels to resize them.</div>`
     : '<div class="muted small">This page has just one panel.</div>';
 }
 function wirePanels() {
@@ -4018,12 +4023,14 @@ function wirePanels() {
   menu.addEventListener('click', (e) => e.stopPropagation());
   menu.addEventListener('change', (e) => { const id = e.target.dataset.panel; if (id) setPanelHidden(id, !e.target.checked); });
   menu.addEventListener('click', (e) => {
+    if (e.target.dataset.act === 'sizes') { prefs.panelSizes = {}; savePrefs(); applyPanels(); return; }
     if (e.target.dataset.act !== 'all') return;
     for (const [id] of PANELS[currentTab()] || []) if (panelHidden(id)) { if (id === 'mini-stage-panel') prefs.showStage = true; else prefs.hiddenPanels = (prefs.hiddenPanels || []).filter((x) => x !== id); }
     savePrefs(); applyPanels();
   });
   document.addEventListener('click', () => menu.classList.add('hidden'));
-  $$('#tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => menu.classList.add('hidden')));
+  $$('#tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => { menu.classList.add('hidden'); requestAnimationFrame(() => resizer && resizer.apply()); }));
+  resizer = new PanelResizer({ get: () => prefs.panelSizes || {}, set: (z) => { prefs.panelSizes = z; savePrefs(); } });
   applyPanels();
 }
 
