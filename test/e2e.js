@@ -620,6 +620,20 @@ app.whenReady().then(async () => {
     const logFile = path.join(tmp, 'userData', 'logs', 'stageq.log');
     const logText = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
     check('log file notes start-up and DMX connects', /INFO  app: MSP StageQ .* started/.test(logText) && /dmx: /.test(logText), logText.slice(0, 300));
+    // GO protection: GO is red while it holds off a second GO, then green again; same size throughout.
+    const gr = await js(`(async () => {
+      const m = window.__msp, b = document.querySelector('#go-btn'), keep = m.prefs.goGuardMs;
+      m.prefs.goGuardMs = 600; m.S.standbyEnd = false; m.S.selectedCueId = m.S.show.cues[0].id;
+      const w0 = b.getBoundingClientRect().width, h0 = b.getBoundingClientRect().height;
+      await m.go();
+      const red = b.classList.contains('guard'), bg = getComputedStyle(b).backgroundColor;
+      const w1 = b.getBoundingClientRect().width, h1 = b.getBoundingClientRect().height;
+      await new Promise((r) => setTimeout(r, 800));
+      const green = !b.classList.contains('guard');
+      m.stopAll(); m.prefs.goGuardMs = keep;
+      return { red, bg, green, same: w0 === w1 && h0 === h1 && w0 >= 110 };
+    })()`);
+    check('GO turns red during GO protection and back after, same size', gr.red && gr.green && gr.same, JSON.stringify(gr));
     // Presets: add a chase preset (it makes its scenes) and an effect preset.
     const pr = await js(`(async () => {
       const S = window.__msp.S; const n0 = S.show.chases.length, e0 = S.show.effects.length;

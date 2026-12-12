@@ -382,12 +382,22 @@ async function loadCachedWaveforms() {
 // ---------------------------------------------------------------- playback
 
 let lastGo = 0;
+// GO turns red for the GO protection time after each GO, then green again when it can be pressed.
+function showGoGuard() {
+  const b = $('#go-btn');
+  clearTimeout(showGoGuard.t);
+  if (!(prefs.goGuardMs > 0)) { b.classList.remove('guard'); return; }
+  b.classList.add('guard');
+  b.title = 'GO protection: wait a moment';
+  showGoGuard.t = setTimeout(() => { b.classList.remove('guard'); b.title = 'GO (Space)'; }, prefs.goGuardMs);
+}
 async function go() {
   const c = selectedCue();
   if (!c || S.standbyEnd) return;
   const now = performance.now();
   if (prefs.goGuardMs > 0 && now - lastGo < prefs.goGuardMs) { toast('GO ignored (GO protection)'); return; }
   lastGo = now;
+  showGoGuard();
   const i = cueIndex(c.id);
   const next = cues()[i + 1];
   if (next) S.selectedCueId = next.id;
