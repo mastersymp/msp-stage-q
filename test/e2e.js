@@ -634,6 +634,8 @@ app.whenReady().then(async () => {
       return { red, bg, green, same: w0 === w1 && h0 === h1 && w0 >= 110 };
     })()`);
     check('GO turns red during GO protection and back after, same size', gr.red && gr.green && gr.same, JSON.stringify(gr));
+    const ttl = await js(`document.title`);
+    check('window title shows the show, edited state and version', /— MSP StageQ \d+\.\d+\.\d+$/.test(ttl) && !/•/.test(ttl), ttl);
     // Presets: add a chase preset (it makes its scenes) and an effect preset.
     const pr = await js(`(async () => {
       const S = window.__msp.S; const n0 = S.show.chases.length, e0 = S.show.effects.length;

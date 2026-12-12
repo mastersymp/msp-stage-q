@@ -235,7 +235,8 @@ function redo() {
 
 function updateTitle() {
   const name = S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show';
-  document.title = `${name}${S.dirty ? ' •' : ''} — MSP StageQ`;
+  // e.g. "test (edited) — MSP StageQ 0.13.1"
+  document.title = `${name}${S.dirty ? ' (edited)' : ''} — MSP StageQ${window.msp.version ? ` ${window.msp.version}` : ''}`;
   $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
 }
 
