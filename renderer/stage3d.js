@@ -7,10 +7,26 @@ import * as T from './vendor/three.min.js';
 import { fixtureLight, DEFAULT_STAGE } from './stage.js';
 import { trussEnds, trussCentre } from './truss.js';
 import { fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, mountOf, panTiltDegrees, isMover } from './aim.js';
+import { typeOf, lookKind, isMoverType, drawGobo, rayAngles, DERBY_COLOURS, LASER_COLOURS } from './looks.js';
 
 const MAX_SPOTS = 12;   // real spotlights (the rest get a painted pool)
 const LIGHT_GAIN = 10;
 const UP = new T.Vector3(0, 1, 0), DOWN = new T.Vector3(0, -1, 0);
+// How each look renders in 3D: haze-cone edge softness (higher = softer) and brightness,
+// and the real spotlight's penumbra (1 = soft edge) and angle (x the beam's half-angle).
+const LOOK3D = {
+  wash:   { soft: 2.6, gain: 0.8, pen: 1, ang: 1.6 },
+  flood:  { soft: 2.2, gain: 1, pen: 1, ang: 1.5 },
+  pixel:  { soft: 1.6, gain: 0.9, pen: 0.8, ang: 1.3 },
+  spot:   { soft: 1, gain: 0.8, pen: 0.15, ang: 1.1 },
+  gobo:   { soft: 1, gain: 0.5, pen: 0.15, ang: 1.1, gobo: true },
+  beam:   { soft: 0.35, gain: 2.2, pen: 0.1, ang: 1.2, minHaze: 0.35 },
+  laser:  { rays: 9 },
+  flower: { rays: 14 },
+  haze:   { puffs: true },
+  none:   {},
+};
+const MAX_RAYS = 14;
 
 const BEAM_VERT = `
 varying float vAlong; varying vec3 vN; varying vec3 vV;
@@ -22,12 +38,12 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 const BEAM_FRAG = `
-uniform vec3 uColor; uniform float uI; uniform float uHaze;
+uniform vec3 uColor; uniform float uI; uniform float uHaze; uniform float uSoft; uniform float uGain;
 varying float vAlong; varying vec3 vN; varying vec3 vV;
 void main() {
-  float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.4);
+  float edge = pow(abs(dot(normalize(vN), normalize(vV))), uSoft);
   float fall = 1.0 - clamp(vAlong, 0.0, 1.0);
-  float a = uI * uHaze * (0.1 + 0.85 * pow(fall, 1.6)) * edge;
+  float a = uI * uHaze * uGain * (0.1 + 0.85 * pow(fall, 1.6)) * edge;
   gl_FragColor = vec4(uColor * a, 1.0);
 }`;
 
@@ -129,6 +145,7 @@ export class Stage3D {
     }
     this.glowTex = radialTexture();
     this.poolTex = radialTexture('rgba(255,255,255,0.9)');
+    this.goboTexs = new Map();
     this.setGroup = new T.Group(); this.scene.add(this.setGroup);
     this.fxGroup = new T.Group(); this.scene.add(this.fxGroup);
     this.bodyMat = new T.MeshStandardMaterial({ color: 0x24262b, roughness: 0.55, metalness: 0.35 });
@@ -286,21 +303,29 @@ export class Stage3D {
     const mesh = (geo, mat) => { geos.push(geo); const m = new T.Mesh(geo, mat); m.userData.fx = fx; return m; };
     const lensMat = new T.MeshBasicMaterial({ color: 0x222222 });
     let lens;
-    if (shape === 'bar') {
+    if (shape === 'bar' || shape === 'pixel') {
       head.add(mesh(new T.BoxGeometry(1.0, 0.12, 0.12), this.bodyMat));
       lens = mesh(new T.BoxGeometry(0.92, 0.02, 0.07), lensMat); lens.position.y = -0.065;
     } else if (shape === 'blinder') {
       head.add(mesh(new T.BoxGeometry(0.45, 0.18, 0.45), this.bodyMat));
       lens = mesh(new T.BoxGeometry(0.38, 0.02, 0.38), lensMat); lens.position.y = -0.1;
+    } else if (shape === 'strobe' || shape === 'laser' || shape === 'hazer' || shape === 'fan') {
+      const [bw, bh, bd, lw, ld] = { strobe: [0.5, 0.16, 0.2, 0.44, 0.08], laser: [0.24, 0.16, 0.3, 0.05, 0.05], hazer: [0.45, 0.26, 0.3, 0.08, 0.08], fan: [0.45, 0.1, 0.45, 0.36, 0.36] }[shape];
+      head.add(mesh(new T.BoxGeometry(bw, bh, bd), this.bodyMat));
+      lens = mesh(new T.BoxGeometry(lw, 0.02, ld), lensMat); lens.position.y = -bh / 2 - 0.01;
+    } else if (shape === 'flower') {
+      head.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.1, 18), this.bodyMat));
+      lens = mesh(new T.SphereGeometry(0.17, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lensMat); lens.position.y = -0.05;
     } else {
-      const r = shape === 'spot' ? 0.1 : shape === 'mover' ? 0.13 : 0.14, h = shape === 'spot' ? 0.42 : 0.32;
+      const long = shape === 'spot' || shape === 'gobo';
+      const r = long ? 0.1 : shape === 'beam' ? 0.09 : isMoverType(shape) ? 0.13 : 0.14, h = long ? 0.42 : 0.32;
       const body = mesh(new T.CylinderGeometry(r, r * 0.9, h, 18), this.bodyMat);
       head.add(body);
       lens = mesh(new T.CylinderGeometry(r * 0.85, r * 0.85, 0.02, 18), lensMat); lens.position.y = -h / 2 - 0.005;
     }
     head.add(lens);
     let base = null, yoke = null;
-    if (shape === 'mover') {
+    if (isMoverType(shape) && shape !== 'scanner') {
       base = mesh(new T.BoxGeometry(0.4, 0.14, 0.3), this.bodyMat); root.add(base);
       yoke = new T.Group();
       for (const sx of [-1, 1]) { const arm = mesh(new T.BoxGeometry(0.04, 0.28, 0.12), this.bodyMat); arm.position.set(sx * 0.17, 0, 0); yoke.add(arm); }
@@ -308,7 +333,7 @@ export class Stage3D {
     }
     // haze cone
     const beamGeo = new T.CylinderGeometry(0.05, 1, 1, 28, 1, true); beamGeo.translate(0, -0.5, 0); geos.push(beamGeo);
-    const beamMat = new T.ShaderMaterial({ vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, uniforms: { uColor: { value: new T.Color(1, 1, 1) }, uI: { value: 0 }, uHaze: { value: 0.5 } },
+    const beamMat = new T.ShaderMaterial({ vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, uniforms: { uColor: { value: new T.Color(1, 1, 1) }, uI: { value: 0 }, uHaze: { value: 0.5 }, uSoft: { value: 1.4 }, uGain: { value: 1 } },
       transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
     const beam = new T.Mesh(beamGeo, beamMat); beam.renderOrder = 2; root.add(beam);
     const glow = new T.Sprite(new T.SpriteMaterial({ map: this.glowTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true }));
@@ -317,6 +342,24 @@ export class Stage3D {
     const poolGeo = new T.PlaneGeometry(1, 1); geos.push(poolGeo);
     const pool = new T.Mesh(poolGeo, new T.MeshBasicMaterial({ map: this.poolTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true }));
     pool.renderOrder = 1; root.add(pool);
+    // laser lines / derby rays, and puffs of haze, for the types that have them
+    let rays = null, puffs = null;
+    const kind = typeOf(shape).kind;
+    if (kind === 'laser' || kind === 'flower') {
+      rays = Array.from({ length: MAX_RAYS }, () => {
+        const rg = new T.BufferGeometry(); geos.push(rg);
+        rg.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(6), 3));
+        rg.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(6), 3));
+        const ln = new T.Line(rg, new T.LineBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false }));
+        ln.renderOrder = 2; ln.frustumCulled = false; root.add(ln); return ln;
+      });
+    }
+    if (kind === 'haze') {
+      puffs = Array.from({ length: 6 }, () => {
+        const sp = new T.Sprite(new T.SpriteMaterial({ map: this.glowTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true }));
+        sp.renderOrder = 2; root.add(sp); return sp;
+      });
+    }
     // target ring for movers
     let ring = null, line = null;
     if (isMover(fx)) {
@@ -336,8 +379,8 @@ export class Stage3D {
     const pickables = [];
     root.traverse((o) => { if (o.userData.fx && o.isMesh) pickables.push(o); });
     return {
-      fx, root, head, base, yoke, lens, lensMat, beam, beamMat, glow, pool, ring, line, label, pickables,
-      dispose() { geos.forEach((g) => g.dispose()); lensMat.dispose(); beamMat.dispose(); glow.material.dispose(); pool.material.dispose(); ring?.material.dispose(); ring?.children[0]?.material.dispose(); line?.material.dispose(); if (label) { label.material.map.dispose(); label.material.dispose(); } },
+      fx, root, head, base, yoke, lens, lensMat, beam, beamMat, glow, pool, ring, line, label, pickables, rays, puffs,
+      dispose() { geos.forEach((g) => g.dispose()); rays?.forEach((r) => r.material.dispose()); puffs?.forEach((p) => p.material.dispose()); lensMat.dispose(); beamMat.dispose(); glow.material.dispose(); pool.material.dispose(); ring?.material.dispose(); ring?.children[0]?.material.dispose(); line?.material.dispose(); if (label) { label.material.map.dispose(); label.material.dispose(); } },
     };
   }
 
@@ -386,14 +429,21 @@ export class Stage3D {
       const half = beamHalfAngle(fx);
       const len = Math.min(hit.length, 40);
       const rad = Math.max(0.05, len * Math.tan(half));
-      it.beam.visible = I > 0.01 && haze > 0;
+      const kind = lookKind(fx.stage.shape, L);
+      const lk = LOOK3D[kind] || LOOK3D.wash;
+      const cone = lk.soft != null;
+      it.beam.visible = I > 0.01 && cone && (haze > 0 || !!lk.minHaze);
       it.beam.position.copy(P).addScaledVector(dir, 0.16);
       it.beam.quaternion.setFromUnitVectors(DOWN, dir);
       it.beam.scale.set(rad, len, rad);
       it.beamMat.uniforms.uColor.value.copy(col);
       it.beamMat.uniforms.uI.value = I;
-      it.beamMat.uniforms.uHaze.value = haze;
-      it.glow.visible = I > 0.01;
+      it.beamMat.uniforms.uHaze.value = Math.max(haze, lk.minHaze || 0);
+      it.beamMat.uniforms.uSoft.value = lk.soft ?? 1.4;
+      it.beamMat.uniforms.uGain.value = lk.gain ?? 1;
+      it.glow.visible = I > 0.01 && kind !== 'haze' && kind !== 'none';
+      this.drawRays(it, kind, lk, L, I, P, dir, pos, stage, haze);
+      this.drawPuffs(it, I, P, dir);
       it.glow.position.copy(P).addScaledVector(dir, 0.2);
       it.glow.material.color.copy(col).multiplyScalar(I);
       const E = new T.Vector3(...hit.point);
@@ -404,8 +454,11 @@ export class Stage3D {
       const cosI = Math.max(0.25, Math.abs(dir.dot(normal)));
       it.pool.scale.set(rad * 2.6, (rad * 2.6) / cosI, 1); // stretched along the throw
       if (normal === UP) it.pool.rotateZ(-Math.atan2(dir.x, dir.z));
-      it.pool.material.color.copy(col).multiplyScalar(I * 0.8);
-      if (I > 0.01) lit.push({ it, I, col, P, E, half, rad, dir: d, surface: hit.surface, air: hit.surface === 'air' });
+      it.pool.material.color.copy(col).multiplyScalar(I * (lk.gobo ? 1.3 : 0.8));
+      it.pool.material.map = lk.gobo ? this.goboTex(L.gobo || 1) : this.poolTex;
+      if (lk.gobo) it.pool.rotateZ((performance.now() / 1000) * (L.goboSpin || 0));
+      if (lk.gobo && I > 0.01 && hit.surface !== 'air') it.pool.visible = true;
+      if (I > 0.01 && cone) lit.push({ it, I, col, P, E, half, rad, dir: d, surface: hit.surface, air: hit.surface === 'air', kind, pen: lk.pen, ang: lk.ang, noSpot: !!lk.gobo });
       if (it.ring) {
         const onSurface = hit.surface !== 'air';
         it.ring.visible = true;
@@ -424,19 +477,77 @@ export class Stage3D {
     }
     this.paintWall(stage, lit);
     // real spotlights for the brightest beams, painted pools for the rest
-    lit.sort((a, b) => b.I - a.I);
+    const spotted = lit.filter((l) => !l.noSpot).sort((a, b) => b.I - a.I);
     this.spots.forEach((s, i) => {
-      const l = lit[i];
+      const l = spotted[i];
       if (!l) { s.intensity = 0; return; }
       s.position.copy(l.P); s.target.position.copy(l.E); s.target.updateMatrixWorld();
-      s.angle = Math.min(1.45, l.half * 1.45); s.penumbra = 0.9;
+      s.angle = Math.min(1.45, l.half * (l.ang || 1.45)); s.penumbra = l.pen ?? 0.9;
       const dist = Math.max(1, l.P.distanceTo(l.E));
       s.color.copy(l.col); s.intensity = l.I * LIGHT_GAIN * 2.2 * Math.pow(dist, 1.3) / 4;
     });
-    for (let i = MAX_SPOTS; i < lit.length; i++) lit[i].it.pool.visible = !lit[i].air;
+    for (let i = MAX_SPOTS; i < spotted.length; i++) spotted[i].it.pool.visible = !spotted[i].air;
     this.applyCam();
     this.renderer.render(this.scene, this.camera);
     this.drawReadout();
+  }
+
+  // A gobo's pattern as a texture for the pool where it lands.
+  goboTex(idx) {
+    let t = this.goboTexs.get(idx);
+    if (t) return t;
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.filter = 'blur(1px)';
+    drawGobo(g, idx, 64, 64, 60, 1, 0, '#ffffff');
+    t = new T.CanvasTexture(c);
+    this.goboTexs.set(idx, t);
+    return t;
+  }
+
+  // Laser lines and derby rays: fanned around the aim, each to where it lands.
+  drawRays(it, kind, lk, L, I, P, dir, pos, stage, haze) {
+    if (!it.rays) return;
+    const n = lk.rays || 0;
+    const on = I > 0.01 && n > 0;
+    it.rays.forEach((r, i) => { r.visible = on && i < n; });
+    if (!on) return;
+    const t = performance.now() / 1000;
+    let u = new T.Vector3().crossVectors(dir, UP);
+    if (u.lengthSq() < 1e-4) u = new T.Vector3(1, 0, 0);
+    u.normalize();
+    const v = new T.Vector3().crossVectors(u, dir).normalize();
+    const angles = rayAngles(kind, n, Math.min(1.2, beamHalfAngle(it.fx)), t, (it.fx.address || 0) * 0.37);
+    const pal = kind === 'laser' ? LASER_COLOURS : DERBY_COLOURS;
+    const k = I * (kind === 'laser' ? 0.5 + 0.5 * haze : 0.3 + 0.6 * haze);
+    for (let i = 0; i < n; i++) {
+      const pa = it.rays[i].geometry.attributes.position, ca = it.rays[i].geometry.attributes.color;
+      const axis = kind === 'laser' ? v : u.clone().multiplyScalar(Math.cos(i * 2.4 + t * 0.5)).addScaledVector(v, Math.sin(i * 2.4 + t * 0.5));
+      const rd = dir.clone().applyAxisAngle(axis, angles[i]);
+      const h = beamHit(pos, [rd.x, rd.y, rd.z], stage);
+      const len = Math.min(h.length, 40);
+      pa.setXYZ(0, P.x, P.y, P.z);
+      pa.setXYZ(1, P.x + rd.x * len, P.y + rd.y * len, P.z + rd.z * len);
+      const c = L.plain ? pal[i % pal.length] : L.rgb;
+      ca.setXYZ(0, (c[0] / 255) * k, (c[1] / 255) * k, (c[2] / 255) * k);
+      ca.setXYZ(1, (c[0] / 255) * k * 0.6, (c[1] / 255) * k * 0.6, (c[2] / 255) * k * 0.6);
+      pa.needsUpdate = true; ca.needsUpdate = true;
+    }
+  }
+
+  // Hazers: puffs of haze drifting out of the nozzle.
+  drawPuffs(it, I, P, dir) {
+    if (!it.puffs) return;
+    const t = performance.now() / 1000;
+    it.puffs.forEach((sp, k) => {
+      sp.visible = I > 0.01;
+      if (!sp.visible) return;
+      const p = (t * 0.22 + k / 6) % 1;
+      sp.position.copy(P).addScaledVector(dir, 0.3 + p * 2.6);
+      sp.position.y += Math.sin(t * 0.7 + k * 1.9) * 0.3 * p;
+      const sc = 0.6 + p * 2.8; sp.scale.set(sc, sc, 1);
+      sp.material.color.setRGB(0.85, 0.86, 0.9).multiplyScalar(0.3 * I * Math.min(1, p * 5) * (1 - p));
+    });
   }
 
   // The backdrop's light map: each lit fixture's beam spills a soft glow on the wall behind
@@ -474,7 +585,7 @@ export class Stage3D {
         // soft wash around it
         const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, wr = Math.max(hw * 1.8, len * 0.6);
         const wash = g.createRadialGradient(mx, my, 0, mx, my, wr);
-        wash.addColorStop(0, c0(0.4 * I)); wash.addColorStop(1, c0(0));
+        wash.addColorStop(0, c0((l.kind === 'beam' ? 0.1 : l.kind === 'spot' || l.kind === 'gobo' ? 0.2 : 0.4) * I)); wash.addColorStop(1, c0(0));
         g.fillStyle = wash; g.beginPath(); g.arc(mx, my, wr, 0, Math.PI * 2); g.fill();
         // glow around the lens
         const gr = R(1.3);
