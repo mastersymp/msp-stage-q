@@ -19,6 +19,7 @@ import { isMover, panTiltChannels, panTiltValues, readPanTilt, aimAt, panTiltDeg
 import { ACTIONS, WORKS_WHILE_TYPING, mergeKeymap, defaultKeymap, comboFromEvent, findAction, formatCombo } from './keymap.js';
 import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
+import { wireValueEditing, editNumber } from './valueedit.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -1197,7 +1198,7 @@ function renderChaseEditor() {
       <label title="Follow the tap tempo on the Live page"><input id="ch-tempo" type="checkbox" ${ch.useTempo ? 'checked' : ''}/> Follow tap tempo (${liveBpm()} BPM)</label>
       <label title="Its own speed, on top of the BPM or tap tempo: drag up or down, double-click for 1×">Speed knob <span class="knob-row">${knobHtml(`data-knob="ch" data-id="${ch.id}"`, speedOf(ch))}<span class="muted small knob-bpm" data-bpm="${ch.useTempo ? liveBpm() : ch.bpm}">${Math.round((ch.useTempo ? liveBpm() : ch.bpm) * speedOf(ch) * 10) / 10} BPM</span></span></label>
       <label>Beats per step <select id="ch-beats">${[0.25, 0.5, 1, 2, 4, 8].map((v) => `<option value="${v}" ${Number(ch.beatsPerStep) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label>Crossfade <input id="ch-fade" type="range" min="0" max="100" value="${Math.round((ch.fade || 0) * 100)}" /> <span>${Math.round((ch.fade || 0) * 100)}%</span></label>
+      <label>Crossfade <input id="ch-fade" type="range" min="0" max="100" data-default="0" value="${Math.round((ch.fade || 0) * 100)}" /> <span>${Math.round((ch.fade || 0) * 100)}%</span></label>
       <label>Order <select id="ch-mode">${[['loop', 'Loop'], ['bounce', 'Bounce'], ['random', 'Random']].map(([v, n]) => `<option value="${v}" ${ch.mode === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     </div>
     <h3>Steps</h3>
@@ -1242,9 +1243,9 @@ function renderEffectEditor() {
       <label>One cycle every <select id="ef-beats">${[0.25, 0.5, 1, 2, 4, 8, 16].map((v) => `<option value="${v}" ${Number(ef.beats) === v ? 'selected' : ''}>${v}</option>`).join('')}</select> beats</label>
     </div>
     <div class="grid">
-      ${colourType ? '' : `<label>Depth <input id="ef-depth" type="range" min="0" max="100" value="${Math.round((ef.depth ?? 1) * 100)}" /> <span>${Math.round((ef.depth ?? 1) * 100)}%</span></label>`}
-      ${ef.type === 'strobe' ? `<label>On time <input id="ef-duty" type="range" min="5" max="95" value="${Math.round((ef.duty ?? 0.5) * 100)}" /> <span>${Math.round((ef.duty ?? 0.5) * 100)}%</span></label>` : ''}
-      ${ef.type !== 'strobe' && ef.type !== 'sweep' ? `<label title="0% = all fixtures together, 100% = spread evenly across fixtures">Spread <input id="ef-spread" type="range" min="0" max="100" value="${Math.round((ef.spread ?? 1) * 100)}" /> <span>${Math.round((ef.spread ?? 1) * 100)}%</span></label>` : ''}
+      ${colourType ? '' : `<label>Depth <input id="ef-depth" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.depth ?? 1) * 100)}" /> <span>${Math.round((ef.depth ?? 1) * 100)}%</span></label>`}
+      ${ef.type === 'strobe' ? `<label>On time <input id="ef-duty" type="range" min="5" max="95" data-default="50" value="${Math.round((ef.duty ?? 0.5) * 100)}" /> <span>${Math.round((ef.duty ?? 0.5) * 100)}%</span></label>` : ''}
+      ${ef.type !== 'strobe' && ef.type !== 'sweep' ? `<label title="0% = all fixtures together, 100% = spread evenly across fixtures">Spread <input id="ef-spread" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.spread ?? 1) * 100)}" /> <span>${Math.round((ef.spread ?? 1) * 100)}%</span></label>` : ''}
       ${colourType ? `<label><input id="ef-dimfull" type="checkbox" ${ef.dimmerFull !== false ? 'checked' : ''}/> Bring dimmers to full</label>` : ''}
     </div>
     ${ef.type === 'colorfade' ? `<h3>Colours</h3><div class="colors-row">
@@ -1377,10 +1378,10 @@ function renderSceneEditor() {
       <label><input type="checkbox" id="fx-all" ${allSel ? 'checked' : ''}/> Select all</label>
       <span class="muted">Selected fixtures:</span>
       ${quick.map(([n, c]) => `<button class="qc" data-color="${c}" title="${n}" style="background:${c}"></button>`).join('')}
-      <label>Intensity <input type="range" id="sel-int" min="0" max="255" value="255" /></label>
+      <label>Intensity <input type="range" id="sel-int" min="0" max="255" value="255" data-default="255" /></label>
       <button id="sel-full">Full</button><button id="sel-off">Off</button><button id="sel-release">Remove from look</button>
     </div>
-    <div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look, so those channels keep their previous level. Click a value to remove it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>
+    <div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look, so those channels keep their previous level. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look). Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>
     <div id="fixture-cards">
       ${S.show.fixtures.map((fx) => fixtureCard(fx, sc)).join('')}
     </div>`;
@@ -1406,8 +1407,8 @@ function fixtureCard(fx, sc) {
         const rg = channelRanges(fx, i);
         const cur = inc ? rangeAt(rg, vals[i]) : -1;
         return `<div class="fader ${inc ? 'inc' : ''} ${rg ? 'ranged' : ''}">
-          <span class="fval" data-ch="${i}" title="${inc ? 'Click to remove from look' : 'Not in look'}">${inc ? vals[i] : '–'}</span>
-          <input type="range" orient="vertical" min="0" max="255" value="${vals[i] ?? 0}" data-ch="${i}" ${rg ? `title="${esc(rg.map(([a, b, l]) => `${a}-${b} ${l}`).join('\n'))}"` : ''} />
+          <span class="fval" data-ch="${i}" title="Click to type a value (0-255). Leave it empty, or Alt-click, to take it out of the look">${inc ? vals[i] : '–'}</span>
+          <input type="range" orient="vertical" min="0" max="255" value="${vals[i] ?? 0}" data-ch="${i}" data-default="${(fx.defaults && fx.defaults[i]) ?? 0}" ${rg ? `title="${esc(rg.map(([a, b, l]) => `${a}-${b} ${l}`).join('\n'))}"` : ''} />
           <span class="fname" title="${esc(n)}">${esc(n)}</span>
           ${rg ? `<select class="frange" data-ch="${i}" title="What this channel does at each value">
             <option value="" ${cur < 0 ? 'selected' : ''}>${inc ? 'Other value' : 'Choose…'}</option>
@@ -1525,6 +1526,7 @@ function knobTarget(el) {
   if (el.dataset.knob === 'ef') return (S.show.effects || []).find((c) => c.id === id);
   return null;
 }
+let knobMovedAt = 0;
 function setKnob(el, v) {
   const tmp = document.createElement('span');
   tmp.innerHTML = knobHtml('', v, el.classList.contains('small') ? 'small' : '');
@@ -1535,6 +1537,7 @@ function setKnob(el, v) {
 function wireKnobs() {
   let drag = null;
   document.addEventListener('mousedown', (e) => {
+    if (e.target.closest('input.rv-edit')) return;
     const el = e.target.closest('.knob[data-knob]'); if (!el || e.button !== 0) return;
     const t = knobTarget(el); if (!t) return;
     e.preventDefault(); e.stopPropagation();
@@ -1552,10 +1555,20 @@ function wireKnobs() {
     if (!drag) return;
     const d = drag; drag = null;
     if (!d.moved) return;
+    knobMovedAt = Date.now();
     const v = d.t.speed; d.t.speed = d.v0;
     mutate(() => { d.t.speed = v; }, { render: false });
   });
+  // click the knob's number to type a speed
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.knob[data-knob] b'); if (!b || Date.now() - (knobMovedAt || 0) < 300) return;
+    const el = b.closest('.knob'); const t = knobTarget(el); if (!t) return;
+    e.stopPropagation(); e.preventDefault();
+    editNumber(b, { value: speedOf(t), min: SPEED_MIN, max: SPEED_MAX, step: 0.01, width: 58,
+      onSet: (v) => { mutate(() => { t.speed = Math.round(v * 100) / 100; }, { render: false }); setKnob(el, t.speed); } });
+  }, true);
   document.addEventListener('dblclick', (e) => {
+    if (e.target.closest('input.rv-edit')) return;
     const el = e.target.closest('.knob[data-knob]'); if (!el) return;
     const t = knobTarget(el); if (!t) return;
     e.stopPropagation();
@@ -2032,7 +2045,7 @@ async function renderSettings() {
           <option value="scene" ${S.show.settings.house?.mode === 'scene' ? 'selected' : ''}>A scene</option>
         </select></label>
         ${S.show.settings.house?.mode === 'scene' ? `<label>Scene <select id="house-scene">${sceneOptions(S.show.settings.house?.sceneId || '', false)}</select></label>`
-          : `<label>Level <input id="house-level" type="range" min="5" max="100" value="${S.show.settings.house?.level ?? 70}" /> <span>${S.show.settings.house?.level ?? 70}%</span></label>`}
+          : `<label>Level <input id="house-level" type="range" min="5" max="100" data-default="70" value="${S.show.settings.house?.level ?? 70}" /> <span>${S.show.settings.house?.level ?? 70}%</span></label>`}
         <label>Fade <input id="house-fade" type="number" min="0" step="0.1" value="${S.show.settings.house?.fade ?? 1}" class="num" /> s</label>
         <p class="muted small">House lights (H, or the House button at the top) override everything, including Blackout and the GM, so you always have light to work by.</p>
       </div>`, 'Saved with the show.')}
@@ -3165,9 +3178,15 @@ function wireEvents() {
       mutate(() => selList.forEach((f) => { if (sc.values) delete sc.values[f.id]; }), { render: false }); renderSceneEditor();
     } else if (t.id === 'scene-clear') {
       mutate(() => { sc.values = {}; }, { render: false }); renderSceneEditor();
-    } else if (t.classList.contains('fval')) {
+    } else if (t.classList.contains('fval') && !t.classList.contains('rv-editing')) {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
-      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), null, { only: true }), { render: false }); renderSceneEditor();
+      const ch = Number(t.dataset.ch);
+      const remove = () => { mutate(() => setSceneChannel(sc, fx, ch, null, { only: true }), { render: false }); renderSceneEditor(); };
+      if (e.altKey) { remove(); return; } // Alt-click: take it out of the look
+      const cur = sc.values && sc.values[fx.id] && sc.values[fx.id][ch];
+      editNumber(t, { value: cur ?? Number($('input[type=range]', t.closest('.fader')).value), min: 0, max: 255, step: 1, width: 46,
+        onSet: (v) => { mutate(() => setSceneChannel(sc, fx, ch, Math.round(v)), { render: false }); renderSceneEditor(); },
+        onEmpty: remove });
     }
   });
 
@@ -3407,7 +3426,7 @@ function renderLabelProps(el, l) {
     <h3 style="margin-top:0">Text label</h3>
     <div class="grid col">
       <label>Text <input data-lp="text" value="${esc(l.text || '')}" maxlength="60" /></label>
-      <label>Size <input data-lp="size" type="range" min="2" max="15" value="${Math.round((l.size || 0.045) * 100)}" /></label>
+      <label>Size <input data-lp="size" type="range" min="2" max="15" data-default="5" value="${Math.round((l.size || 0.045) * 100)}" /></label>
       <label>Colour <input data-lp="color" type="color" value="${esc(l.color || '#f2f2ee')}" /></label>
       <label><input data-lp="bold" type="checkbox" ${l.bold === false ? '' : 'checked'} /> Bold</label>
     </div>
@@ -3441,8 +3460,8 @@ function renderTrussProps(el, t) {
       : `
       <label>${t.type === 'circle' ? 'Diameter' : 'Length'} <span><input data-tp="len" type="number" min="0.5" max="40" step="0.5" value="${t.len}" class="num" /> m</span></label>
       <label>Height above the floor <span><input data-tp="height" type="number" min="0" max="${size.h}" step="0.1" value="${height}" class="num" /> m</span></label>`}
-      <label title="How far it is from the back wall (left) to the front edge of the stage (right)">Downstage <input data-tp="z" type="range" min="0" max="100" value="${Math.round(t.z * 100)}" /> <span>${Math.round(t.z * size.d * 10) / 10} m</span></label>
-      ${t.type === 'tower' || t.type === 'circle' ? '' : `<label title="0° runs across the stage; 90° runs from the back wall to the front">Turn <input data-tp="rot" type="range" min="-90" max="90" value="${t.rot || 0}" /> <span>${t.rot || 0}°</span></label>`}
+      <label title="How far it is from the back wall (left) to the front edge of the stage (right)">Downstage <input data-tp="z" type="range" min="0" max="100" value="${Math.round(t.z * 100)}" data-scale="${size.d / 100}" /> <span>${Math.round(t.z * size.d * 10) / 10} m</span></label>
+      ${t.type === 'tower' || t.type === 'circle' ? '' : `<label title="0° runs across the stage; 90° runs from the back wall to the front">Turn <input data-tp="rot" type="range" min="-90" max="90" data-default="0" value="${t.rot || 0}" /> <span>${t.rot || 0}°</span></label>`}
       ${t.type === 'pipe' ? '' : `<label>Truss size <select data-tp="size">${[[20, '20 cm'], [30, '30 cm'], [40, '40 cm'], [52, '52 cm']].map(([v, n]) => `<option value="${v}" ${Math.round((t.size || 0.3) * 100) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
     </div>
     <div class="row" style="gap:8px;margin-top:10px"><button data-truss="dup">Duplicate</button><button data-truss="delete" class="danger">Delete truss</button></div>
@@ -3482,7 +3501,7 @@ function renderStageProps() {
         <option value="" ${!mount && !onFloor(s, S.show.stage) ? 'selected' : ''}>Automatic (${mountOf(s, S.show.stage) === 'hang' ? 'hung' : 'on the floor'})</option>
         <option value="hang" ${mount === 'hang' ? 'selected' : ''}>Hung from the truss</option>
         <option value="floor" ${mount === 'floor' || onFloor(s, S.show.stage) ? 'selected' : ''}>On the floor</option></select></label>
-      <label title="How far it is from the back wall (left) to the front edge of the stage (right)">Downstage <input data-sp="z" type="range" min="0" max="100" value="${Math.round(depthOf(s, S.show.stage) * 100)}" /> <span>${Math.round(depthOf(s, S.show.stage) * size.d * 10) / 10} m</span></label>
+      <label title="How far it is from the back wall (left) to the front edge of the stage (right)">Downstage <input data-sp="z" type="range" min="0" max="100" value="${Math.round(depthOf(s, S.show.stage) * 100)}" data-scale="${size.d / 100}" data-default="${mountOf(s, S.show.stage) === 'hang' ? 45 : 20}" /> <span>${Math.round(depthOf(s, S.show.stage) * size.d * 10) / 10} m</span></label>
       ${mover ? `
       <label title="Which way the beam goes with Pan at its centre value">Pan centre faces <select data-sp="rot">
         ${[[0, 'The audience'], [180, 'The back wall'], [-90, 'Stage left (audience view)'], [90, 'Stage right (audience view)']].map(([v, n]) => `<option value="${v}" ${Number(s.rot || 0) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -3491,9 +3510,9 @@ function renderStageProps() {
       <label><input type="checkbox" data-sp="invPan" ${s.invPan ? 'checked' : ''} /> Invert pan</label>
       <label><input type="checkbox" data-sp="invTilt" ${s.invTilt ? 'checked' : ''} /> Invert tilt</label>`
       : `
-      <label>Lean left / right <input data-sp="angle" type="range" min="-70" max="70" value="${s.angle || 0}" /> <span>${s.angle || 0}°</span></label>
-      <label>Tilt toward audience <input data-sp="pitch" type="range" min="-60" max="80" value="${s.pitch || 0}" /> <span>${s.pitch || 0}°</span></label>`}
-      <label>Beam width <input data-sp="beam" type="range" min="20" max="250" value="${Math.round((s.beam || 1) * 100)}" /></label>
+      <label>Lean left / right <input data-sp="angle" type="range" min="-70" max="70" data-default="0" value="${s.angle || 0}" /> <span>${s.angle || 0}°</span></label>
+      <label>Tilt toward audience <input data-sp="pitch" type="range" min="-60" max="80" data-default="0" value="${s.pitch || 0}" /> <span>${s.pitch || 0}°</span></label>`}
+      <label>Beam width <input data-sp="beam" type="range" min="20" max="250" data-default="100" data-unit="%" value="${Math.round((s.beam || 1) * 100)}" /></label>
     </div>
     <p class="muted small">${mover ? 'Moving heads aim with their Pan and Tilt channels. If one moves the wrong way on the real rig, tick Invert or change which way it faces. Aim them by dragging them (or their target ring) in the Scenes & FX preview or on the Live page.' : 'Fixed fixtures point straight down (or up, on the floor) until you lean or tilt them.'}</p>`;
 }
@@ -4119,6 +4138,7 @@ async function boot() {
   if (window.msp.onUpdateProgress) window.msp.onUpdateProgress(onUpdateProgress);
   wireKnobs();
   wirePanels();
+  wireValueEditing();
   wireDmxMenu();
   wireBugReport();
   let restored = false;
