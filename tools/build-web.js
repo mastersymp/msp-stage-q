@@ -1,4 +1,4 @@
-// Builds StageQ for tablets (the home-screen web app) into dist-web/.
+// Builds StageQ Go (the home-screen web app) into dist-web/.
 //   node tools/build-web.js
 // The app is the same renderer/ code as the computer app, run with web-platform.js in place
 // of Electron. dist-web/ is published to the download site under /app/.
@@ -39,7 +39,7 @@ fs.copyFileSync(path.join(root, 'build', 'icon.png'), path.join(out, 'icon-512.p
 fs.copyFileSync(path.join(src, 'brand', 'icon-256.png'), path.join(out, 'icon-256.png'));
 files.push('icon-512.png', 'icon-256.png');
 fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify({
-  name: 'MSP StageQ', short_name: 'StageQ', description: 'Audio cue playback for shows, and a remote for StageQ on your computer.',
+  name: 'MSP StageQ Go', short_name: 'StageQ Go', description: 'Audio cue playback for shows on a tablet, and a Remote for StageQ on your computer.',
   start_url: './', scope: './', display: 'standalone', orientation: 'any', background_color: '#0e0e0b', theme_color: '#0e0e0b',
   icons: [{ src: 'icon-256.png', sizes: '256x256', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
 }, null, 1));
@@ -51,12 +51,16 @@ html = html.replace('<title>MSP StageQ</title>', `<title>MSP StageQ</title>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="StageQ" />
+  <meta name="apple-mobile-web-app-title" content="StageQ Go" />
   <meta name="theme-color" content="#0e0e0b" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icon-256.png" />
   <link rel="icon" href="icon-256.png" />`);
 // Web pages may reach the computer's remote page and service worker; Electron's stricter policy stays in the desktop app.
+// Branding: StageQ Go (no lighting, so no "Lighting" in the tagline).
+html = html.replace('<b>STAGE<em>Q</em></b><span>PLAYBACK · LIGHTING · TIMECODE</span>', '<b>STAGE<em>Q</em> GO</b><span>PLAYBACK · REMOTE</span>');
+html = html.split('<span class="mword">STAGE<em>Q</em></span>').join('<span class="mword">STAGE<em>Q</em><span class="go-tag">GO</span></span>');
+html = html.replace('title="MSP StageQ"', 'title="MSP StageQ Go"');
 html = html.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*" \/>/, `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'" />`);
 fs.writeFileSync(path.join(out, 'index.html'), html);
 
@@ -74,4 +78,4 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
 });
 `);
-console.log(`Built StageQ for tablets ${version} into dist-web/ (${files.length} files, cache ${cacheName})`);
+console.log(`Built StageQ Go ${version} into dist-web/ (${files.length} files, cache ${cacheName})`);
