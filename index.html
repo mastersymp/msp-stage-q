@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Download MSP StageQ</title>
-<meta name="description" content="MSP StageQ: audio cue playback, DMX lighting and SMPTE timecode for Mac and Windows." />
+<meta name="description" content="MSP StageQ: audio cue playback, DMX lighting and SMPTE timecode for Mac and Windows, with a tablet and phone remote." />
 <link rel="icon" href="assets/icon-256.png" />
 <style>
 @font-face { font-family: 'Figtree'; font-weight: 300 900; font-display: swap; src: url(assets/Figtree-latin.woff2) format('woff2'); }
@@ -86,7 +86,22 @@ kbd { font: 600 12px 'IBM Plex Mono', monospace; background: var(--panel2); bord
 #support .dl { margin-top: 0; flex-direction: row; flex-wrap: wrap; }
 #support .dl .btn { flex: 1 1 260px; }
 footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40px; color: var(--muted); font-size: 13px; display: flex; gap: 16px; flex-wrap: wrap; }
-@media (max-width: 820px) { .hero, .cards { grid-template-columns: 1fr; } h1 { font-size: 34px; } header nav { display: none; } }
+.tablet { display: grid; grid-template-columns: 1.25fr 1fr; gap: 34px; align-items: center; }
+.tablet .shots { position: relative; }
+.tablet .shots .pad { width: 100%; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 20px 60px #0006; display: block; }
+.tablet .shots .ph { position: absolute; right: -14px; bottom: -22px; width: 26%; border-radius: 16px; border: 3px solid var(--line); box-shadow: 0 14px 40px #0008; }
+.tablet h3 { font-size: 26px; line-height: 1.15; margin: 0 0 10px; font-weight: 900; }
+.tablet p { color: var(--muted); margin: 0 0 12px; }
+.tablet ul { color: var(--muted); margin: 0 0 14px; padding-left: 18px; font-size: 15px; }
+.tablet li { margin: 3px 0; }
+.pill { display: inline-block; font: 700 10px Figtree; letter-spacing: 1.5px; text-transform: uppercase; border-radius: 4px; padding: 2px 6px; vertical-align: 3px; margin-left: 6px; }
+.pill.new { background: var(--acc); color: #fff; }
+.pill.soon { background: #d4a800; color: #151510; }
+.tablet .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.tablet .modes .card { padding: 14px 16px; }
+.tablet .modes .card h4 { margin: 0 0 4px; font-size: 15px; }
+.tablet .modes .card p { margin: 0; font-size: 13.5px; }
+@media (max-width: 820px) { .hero, .cards, .tablet, .tablet .modes { grid-template-columns: 1fr; } .tablet .shots .ph { display: none; } h1 { font-size: 34px; } header nav { display: none; } }
 </style>
 </head>
 <body>
@@ -95,7 +110,7 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
   <header>
     <div class="brand"><img src="assets/msp-logo.png" alt="MSP" /><i></i><span class="mword">STAGE<em>Q</em></span></div>
     <div class="tag">Playback · Lighting · Timecode</div>
-    <nav><a href="#install">Install</a><a href="#versions">All versions</a><a href="#support">Support</a><a href="https://github.com/mastersymp/msp-stage-q">GitHub</a></nav>
+    <nav><a href="#tablet">Tablet</a><a href="#install">Install</a><a href="#versions">All versions</a><a href="#support">Support</a><a href="https://github.com/mastersymp/msp-stage-q">GitHub</a></nav>
   </header>
 
   <div class="hero">
@@ -118,6 +133,31 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
     </div>
     <img class="shot" src="assets/screenshot.png" alt="MSP StageQ showing a song timeline with lighting looks and a chase block" />
   </div>
+
+  <section id="tablet">
+    <h2>Tablet &amp; phone</h2>
+    <div class="tablet">
+      <div class="shots">
+        <img class="pad" src="assets/remote-ipad.png" alt="StageQ Remote on an iPad: cue list with countdowns, big GO button, standby, stop, pause, house, blackout and panic" loading="lazy" />
+        <img class="ph" src="assets/remote-phone.png" alt="StageQ Remote on a phone" loading="lazy" />
+      </div>
+      <div>
+        <h3>Run the show from an iPad, Android tablet or phone.</h3>
+        <p><b>StageQ Remote</b><span class="pill new">New in 1.2</span>: turn it on in <b>Settings → Remote control</b>, scan the QR code with the tablet's camera, and you're running cues over WiFi or LAN. Nothing to install on the tablet.</p>
+        <ul>
+          <li>Cue list with live countdowns, and a big GO with the same GO protection</li>
+          <li>Standby up and down, Stop one, Fade all, Pause, House, Blackout and Panic</li>
+          <li>Your Live page buttons, with flash buttons held while you touch them</li>
+          <li>A pairing code keeps everyone else on the network out</li>
+          <li>Bluetooth MIDI works too: pair a tablet MIDI app and map it, or send MIDI Show Control GO</li>
+        </ul>
+        <div class="modes">
+          <div class="card"><h4>StageQ for tablets<span class="pill soon">Coming soon</span></h4><p>Run a whole show on the tablet itself (audio cues, timeline, show files), without the lighting.</p></div>
+          <div class="card"><h4>One app, two jobs</h4><p>The tablet app also has the Remote built in, so the same app runs StageQ on your Mac or PC.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <section id="install">
     <h2>Install</h2>
