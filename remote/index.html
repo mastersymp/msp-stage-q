@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="StageQ Remote" />
+  <meta name="theme-color" content="#0e0e0b" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="icon" href="icon.png" />
+  <link rel="stylesheet" href="remote.css" />
+  <title>StageQ Remote</title>
+</head>
+<body>
+  <div class="strip"></div>
+  <header>
+    <div class="brand"><b>STAGE<span>Q</span></b> <span class="muted">Remote</span></div>
+    <div id="show-title" class="title"></div>
+    <div class="right">
+      <span id="clock" class="mono"></span>
+      <span id="conn" class="conn"><span class="dot"></span><span id="conn-text">Connecting…</span></span>
+    </div>
+  </header>
+
+  <main id="main" class="hidden">
+    <section class="list-pane">
+      <nav class="tabs">
+        <button data-tab="cues" class="on">Cues</button>
+        <button data-tab="live" id="tab-live-btn">Live</button>
+      </nav>
+      <div id="pane-cues" class="pane"><ol id="cues"></ol><p id="empty" class="muted hidden">This show has no cues yet.</p></div>
+      <div id="pane-live" class="pane hidden"><div id="live-grid"></div><p id="live-empty" class="muted hidden">No live buttons in this show.</p></div>
+    </section>
+
+    <section class="ctl-pane">
+      <div id="playing" class="playing"></div>
+      <div class="standby">
+        <div class="lbl">Standby</div>
+        <div id="standby-name" class="sb-name">—</div>
+        <div class="sb-move">
+          <button data-cmd="standbyUp" aria-label="Standby up">▲</button>
+          <button data-cmd="standbyDown" aria-label="Standby down">▼</button>
+        </div>
+      </div>
+      <button id="go" class="go" data-cmd="go">GO</button>
+      <div class="row3">
+        <button data-cmd="stopCue">Stop one</button>
+        <button data-cmd="stopAll">Fade all</button>
+        <button data-cmd="pause" id="pause-btn">Pause</button>
+      </div>
+      <div class="row3 light-only">
+        <button data-cmd="house" id="house-btn">House</button>
+        <button data-cmd="blackout" id="blackout-btn">Blackout</button>
+        <button data-cmd="releaseLive">Release live</button>
+      </div>
+      <button class="panic" data-cmd="panic">PANIC</button>
+    </section>
+  </main>
+
+  <div id="pair" class="pair hidden">
+    <form id="pair-form">
+      <h1>Pair with StageQ</h1>
+      <p class="muted">Type the pairing code shown in StageQ under Settings, Remote control.</p>
+      <input id="pair-pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="Code" />
+      <input id="pair-name" maxlength="40" placeholder="Name for this device" />
+      <p id="pair-err" class="err"></p>
+      <button type="submit" class="go small">Connect</button>
+    </form>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="remote.js"></script>
+</body>
+</html>

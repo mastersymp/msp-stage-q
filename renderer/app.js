@@ -20,13 +20,14 @@ import { ACTIONS, WORKS_WHILE_TYPING, mergeKeymap, defaultKeymap, comboFromEvent
 import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
+import { buildRemoteState } from './remote-state.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 
 // ---------------------------------------------------------------- per-computer preferences
 
-const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1 };
+const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '' };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
 function savePrefs() { localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 let keymap = mergeKeymap(JSON.parse(localStorage.getItem('msp-keymap') || 'null'));
@@ -1985,7 +1986,7 @@ async function renderSettings() {
   el.innerHTML = `
     <div class="settings-layout">
     <nav class="set-nav">
-      ${[['dmx', 'DMX output'], ['audio', 'Audio & timecode'], ['midi', 'MIDI'], ['show', 'Show defaults'], ['backups', 'Autosave & backups'], ['live', 'Live show'], ['appearance', 'Appearance'], ['keys', 'Keyboard shortcuts'], ['about', 'About']]
+      ${[['dmx', 'DMX output'], ['audio', 'Audio & timecode'], ['midi', 'MIDI'], ['remote', 'Remote control'], ['show', 'Show defaults'], ['backups', 'Autosave & backups'], ['live', 'Live show'], ['appearance', 'Appearance'], ['keys', 'Keyboard shortcuts'], ['about', 'About']]
         .map(([id, n]) => `<button data-sec="${id}">${n}</button>`).join('')}
     </nav>
     <div class="set-body">
@@ -2033,6 +2034,7 @@ async function renderSettings() {
       </div>
       ${chaseHtml}`)}
     ${sec('midi', 'MIDI', `<div class="midi-body">${renderMidiSection()}</div>`, 'Notes, CCs and program changes can fire GO, cues, live buttons and more. MIDI Show Control (MSC) GO / STOP / RESUME works with no setup. The input choice is saved on this computer; mappings are saved with the show.')}
+    ${sec('remote', 'Remote control', `<div class="remote-body">${renderRemoteSection()}</div>`, 'Run the show from a tablet or phone over WiFi or LAN. Saved on this computer.')}
     ${sec('show', 'Show defaults', `
       <div class="grid col">
         <label>New look fade <input id="def-fade" type="number" min="0" step="0.1" value="${S.show.settings.defaultFade}" class="num" /> s</label>
@@ -2358,6 +2360,105 @@ function renderMidiSection() {
 function refreshMidiSection() {
   const body = $('#set-midi .midi-body');
   if (body) body.innerHTML = renderMidiSection();
+}
+
+// ---------------------------------------------------------------- remote control (tablet / phone)
+// StageQ serves a remote page over WiFi / LAN (src/remote-server.js). Here we send it the
+// cue list and what's playing, and run the commands it sends back.
+
+const remote = { status: null, clients: [] };
+
+async function startRemote() {
+  if (!/^\d{4}$/.test(prefs.remotePin || '')) { prefs.remotePin = String(Math.floor(1000 + Math.random() * 9000)); savePrefs(); }
+  remote.status = await window.msp.remoteStart({ port: Number(prefs.remotePort) || 8640, pin: prefs.remotePin });
+  remote.clients = remote.status.clients || [];
+  lastRemoteJson = '';
+  if (remote.status.error) toast(`Remote control: ${remote.status.error}`, 'error');
+}
+async function stopRemote() {
+  remote.status = await window.msp.remoteStop();
+  remote.clients = [];
+}
+
+function remoteStateJson() {
+  const runs = [...S.runs.values()].map((r) => ({ cueId: r.cueId, pos: audio.position(r), end: r.end, paused: !!r.paused }));
+  const ws = [];
+  for (const c of cues()) for (const kind of ['pre', 'post']) { const left = waitLeft(c.id, kind); if (left != null) ws.push({ cueId: c.id, kind, left }); }
+  return JSON.stringify(buildRemoteState({
+    show: S.show, standbyId: S.selectedCueId, standbyEnd: S.standbyEnd, runs, waits: ws,
+    liveOn: new Set(liveButtons().filter((b) => isLiveOn(b.id)).map((b) => b.id)),
+    labelOf: buttonLabel, colorOf: buttonColor,
+    extra: {
+      title: S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show',
+      version: window.msp.version || '',
+      house: !!S.house, blackout: !!S.blackout, guardMs: Number(prefs.goGuardMs) || 0,
+      lighting: true,
+    },
+  }));
+}
+let lastRemoteJson = '';
+function pushRemoteState() {
+  if (!remote.status || !remote.status.running) return;
+  const json = remoteStateJson();
+  if (json === lastRemoteJson) return;
+  lastRemoteJson = json;
+  window.msp.remoteState(json);
+}
+
+function onRemoteCommand(c, from) {
+  const cue = c.id ? cueById(c.id) : null;
+  switch (c.cmd) {
+    case 'go': go(); break;
+    case 'stopAll': stopAll(S.show.settings.stopFade); break;
+    case 'stopCue': stopOneCue(); break;
+    case 'pause': togglePauseAll(); break;
+    case 'panic': panic(); break;
+    case 'house': setHouse(!S.house); break;
+    case 'blackout': setBlackout(!S.blackout); break;
+    case 'releaseLive': releaseAllLive(); break;
+    case 'standbyUp': case 'standbyDown': {
+      const i = (S.standbyEnd ? cues().length : cueIndex(S.selectedCueId)) + (c.cmd === 'standbyUp' ? -1 : 1);
+      if (cues()[i]) { S.selectedCueId = cues()[i].id; S.standbyEnd = false; S.selectedEventId = null; renderAll(); }
+      break;
+    }
+    case 'standby': if (cue) { S.selectedCueId = cue.id; S.standbyEnd = false; S.selectedEventId = null; renderAll(); } break;
+    case 'fire': if (cue) fireCue(cue); break;
+    case 'stop': if (cue) stopCue(cue); break;
+    case 'livePress': pressLive(c.id); break;
+    case 'liveRelease': unpressLive(c.id); break;
+    default: return;
+  }
+  window.msp.log('info', 'remote', `${c.cmd}${cue ? ` ${cue.number} ${cue.name}` : ''} from ${from || 'remote'}`);
+  pushRemoteState();
+}
+
+function renderRemoteSection() {
+  const st = remote.status || {};
+  const on = !!prefs.remoteOn;
+  const url = (st.urls || [])[0];
+  return `
+    <div class="grid col">
+      <label><input type="checkbox" id="remote-on" ${on ? 'checked' : ''}/> Let tablets and phones on this network control the show</label>
+      ${on && st.running ? `
+        <div class="remote-pair">
+          ${st.qr ? `<img class="remote-qr" src="${st.qr}" alt="QR code for the remote" />` : ''}
+          <div>
+            <p>Scan the code with the tablet's camera, or open this in its browser:</p>
+            <p class="mono remote-url">${url ? esc(url) : 'No network found. Connect this computer to WiFi or a network cable.'}</p>
+            ${(st.urls || []).length > 1 ? `<p class="muted small">Other addresses: ${st.urls.slice(1).map(esc).join(', ')}</p>` : ''}
+            <p>Pairing code: <b class="mono remote-pin">${esc(st.pin)}</b> <button id="remote-newpin" class="link">new code</button></p>
+            <p class="small">${remote.clients.length ? `Connected: ${remote.clients.map((c) => esc(c.name)).join(', ')}` : '<span class="muted">No remotes connected</span>'}</p>
+          </div>
+        </div>` : ''}
+      ${on && st.error ? `<p class="warn">${esc(st.error)}</p>` : ''}
+      <label>Port <input id="remote-port" type="number" min="1024" max="65535" value="${Number(prefs.remotePort) || 8640}" class="num" /></label>
+      <p class="muted small">The tablet and this computer must be on the same network. The first time, your computer may ask whether MSP StageQ can accept incoming connections: allow it. A new code signs out every remote.</p>
+      <p class="muted small">Bluetooth MIDI: pair the tablet with this computer (Mac: Audio MIDI Setup, then Window, Show MIDI Studio, then the Bluetooth button), then map its notes under MIDI above, or send MIDI Show Control GO.</p>
+    </div>`;
+}
+function refreshRemoteSection() {
+  const body = $('#set-remote .remote-body');
+  if (body) body.innerHTML = renderRemoteSection();
 }
 
 // ---------------------------------------------------------------- incoming timecode (LTC chase)
@@ -3327,6 +3428,8 @@ function wireEvents() {
       if (t.id !== 'pref-ltcFreewheel') startChase();
     }
     else if (t.id === 'chase-mode') { mutate(() => { S.show.settings.chase = { ...(S.show.settings.chase || {}), mode: t.value }; }, { render: false }); if (S.lightSource.type === 'chase') S.lightSource = { type: 'static' }; }
+    else if (t.id === 'remote-on') { prefs.remoteOn = t.checked; savePrefs(); await (t.checked ? startRemote() : stopRemote()); refreshRemoteSection(); }
+    else if (t.id === 'remote-port') { prefs.remotePort = Math.max(1024, Math.min(65535, Number(t.value) || 8640)); savePrefs(); if (prefs.remoteOn) { await startRemote(); refreshRemoteSection(); } }
     else if (t.id === 'midi-msc') mutate(() => { midiMap().mscDevice = Math.max(0, Math.min(127, Number(t.value) || 0)); }, { render: false });
     else if (t.id === 'midi-learn-action') { if (midi.learn) { midi.learn = t.value; } }
     else if (t.id && t.id.startsWith('pref-')) {
@@ -3348,6 +3451,7 @@ function wireEvents() {
     if (t.id === 'out-connect') connectOutput();
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
+    if (t.id === 'remote-newpin') { prefs.remotePin = ''; savePrefs(); await startRemote(); refreshRemoteSection(); toast('New pairing code. Remotes need to pair again.'); }
     if (t.id === 'bk-restore') onMenu('restore-backup');
     if (t.id === 'bk-reveal') window.msp.revealBackups();
     if (t.id === 'check-updates') checkForUpdates(true);
@@ -4164,6 +4268,15 @@ async function boot() {
   setInterval(lightingTick, 1000 / 60);
   startMidi();
   startChase();
+  window.msp.onRemoteCmd(onRemoteCommand);
+  window.msp.onRemoteClients((clients, change) => {
+    remote.clients = clients || [];
+    if (change && change.joined) toast(`Remote connected: ${change.joined}`);
+    if (change && change.left) toast(`Remote disconnected: ${change.left}`);
+    refreshRemoteSection();
+  });
+  if (prefs.remoteOn) startRemote();
+  setInterval(pushRemoteState, 125);
   setInterval(() => { if ($('#tab-settings').classList.contains('active')) refreshChaseStatus(); }, 250);
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
@@ -4184,4 +4297,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, remoteStateJson, onRemoteCommand, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
