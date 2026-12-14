@@ -41,12 +41,14 @@
   </header>
 
   <nav id="tabs">
+    <button id="file-btn" class="web-only" title="New, open, save and export shows">File ▾</button>
     <button data-tab="show" class="active">Show</button>
     <button data-tab="live">Live</button>
     <button data-tab="scenes">Scenes &amp; FX</button>
     <button data-tab="stage">Stage</button>
     <button data-tab="patch">Patch</button>
     <button data-tab="settings">Settings</button>
+    <button id="remote-btn" class="web-only" title="Use this tablet to control StageQ on a computer">Control a computer</button>
     <div class="spacer"></div>
     <button id="sandbox-btn" class="sandbox-btn hidden" title="Leave the sandbox, keeping changes (S)">Sandbox on</button>
     <span id="showname"></span>
@@ -261,6 +263,7 @@
 
   <div id="ctxmenu" class="hidden" role="menu"></div>
   <div id="toast"></div>
+  <script type="module" src="web-platform.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
