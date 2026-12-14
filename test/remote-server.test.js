@@ -1,0 +1,102 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+const http = require('http');
+const WebSocket = require('ws');
+const { RemoteServer, cleanCommand } = require('../src/remote-server');
+
+const dir = path.join(__dirname, '..', 'remote');
+const get = (port, p) => new Promise((resolve, reject) => {
+  http.get({ host: '127.0.0.1', port, path: p }, (res) => { let b = ''; res.on('data', (d) => { b += d; }); res.on('end', () => resolve({ status: res.statusCode, body: b, type: res.headers['content-type'] })); }).on('error', reject);
+});
+function client(port) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const msgs = [];
+  const waiters = [];
+  ws.on('message', (d) => { const m = JSON.parse(String(d)); msgs.push(m); waiters.splice(0).forEach((w) => w()); });
+  const next = (pred) => new Promise((resolve) => {
+    const check = () => { const m = msgs.find(pred); if (m) { msgs.splice(msgs.indexOf(m), 1); resolve(m); return true; } return false; };
+    if (!check()) { const w = () => { if (!check()) waiters.push(w); }; waiters.push(w); }
+  });
+  const opened = new Promise((r) => ws.on('open', r));
+  const closed = new Promise((r) => ws.on('close', (code) => r(code)));
+  return { ws, next, opened, closed, send: (o) => ws.send(JSON.stringify(o)) };
+}
+
+test('cleanCommand keeps only known commands', () => {
+  assert.deepStrictEqual(cleanCommand({ t: 'cmd', cmd: 'go' }), { cmd: 'go' });
+  assert.deepStrictEqual(cleanCommand({ cmd: 'fire', id: 'c1' }), { cmd: 'fire', id: 'c1' });
+  assert.strictEqual(cleanCommand({ cmd: 'fire' }), null);
+  assert.strictEqual(cleanCommand({ cmd: 'deleteShow' }), null);
+  assert.strictEqual(cleanCommand({ cmd: 'stop', id: 'x'.repeat(100) }), null);
+  assert.strictEqual(cleanCommand(null), null);
+});
+
+test('serves the remote page, pairs with the code, relays state and commands', async () => {
+  const cmds = [];
+  const joins = [];
+  const srv = new RemoteServer({ dir, onCommand: (c, from) => cmds.push([c, from]), onClients: (cl, ch) => joins.push(ch) });
+  const st = await srv.start({ port: 0, pin: '4821' });
+  assert.ok(st.running);
+  assert.strictEqual(st.pin, '4821');
+  const page = await get(srv.port, '/');
+  assert.strictEqual(page.status, 200);
+  assert.match(page.body, /StageQ Remote/);
+  assert.strictEqual((await get(srv.port, '/../main.js')).status, 404);
+  assert.strictEqual((await get(srv.port, '/%2e%2e/package.json')).status, 404);
+
+  // Wrong code: refused.
+  const bad = client(srv.port);
+  await bad.opened;
+  bad.send({ t: 'hello', pin: '0000' });
+  assert.strictEqual((await bad.next((m) => m.t === 'denied')).t, 'denied');
+  assert.strictEqual(await bad.closed, 4003);
+
+  srv.setState(JSON.stringify({ t: 'state', cues: [{ id: 'a' }] }));
+  const ok = client(srv.port);
+  await ok.opened;
+  // Commands before pairing are ignored.
+  ok.send({ t: 'cmd', cmd: 'go' });
+  ok.send({ t: 'hello', pin: '4821', name: 'iPad' });
+  await ok.next((m) => m.t === 'welcome');
+  const first = await ok.next((m) => m.t === 'state');
+  assert.deepStrictEqual(first.cues, [{ id: 'a' }]);
+  assert.deepStrictEqual(srv.clients().map((c) => c.name), ['iPad']);
+  assert.ok(joins.some((j) => j && j.joined === 'iPad'));
+
+  srv.setState(JSON.stringify({ t: 'state', cues: [] }));
+  assert.deepStrictEqual((await ok.next((m) => m.t === 'state')).cues, []);
+
+  ok.send({ t: 'cmd', cmd: 'go' });
+  ok.send({ t: 'cmd', cmd: 'rm -rf' });
+  ok.send({ t: 'cmd', cmd: 'fire', id: 'a' });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepStrictEqual(cmds, [[{ cmd: 'go' }, 'iPad'], [{ cmd: 'fire', id: 'a' }, 'iPad']]);
+
+  ok.ws.close();
+  await srv.stop();
+  assert.strictEqual(srv.running, false);
+});
+
+test('locks out a device after 5 wrong codes', async () => {
+  const srv = new RemoteServer({ dir });
+  await srv.start({ port: 0, pin: '1111' });
+  for (let i = 0; i < 5; i++) {
+    const c = client(srv.port); await c.opened; c.send({ t: 'hello', pin: '9999' }); await c.closed;
+  }
+  const c = client(srv.port); await c.opened; c.send({ t: 'hello', pin: '1111' });
+  const m = await c.next((x) => x.t === 'denied');
+  assert.match(m.why, /Too many/);
+  await srv.stop();
+});
+
+test('reports a port that is already in use', async () => {
+  const a = new RemoteServer({ dir });
+  await a.start({ port: 0, pin: '1234' });
+  const b = new RemoteServer({ dir });
+  const st = await b.start({ port: a.port, pin: '1234' });
+  assert.strictEqual(st.running, false);
+  assert.match(st.error, /already in use/);
+  await a.stop();
+});

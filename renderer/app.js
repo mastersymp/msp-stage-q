@@ -20,14 +20,18 @@ import { ACTIONS, WORKS_WHILE_TYPING, mergeKeymap, defaultKeymap, comboFromEvent
 import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
+import { buildRemoteState } from './remote-state.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+// StageQ for tablets: the same app as a home-screen web app, without lighting (see web-platform.js).
+const IS_WEB = !!(window.msp && window.msp.web);
 
 // ---------------------------------------------------------------- per-computer preferences
 
-const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1 };
+const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '' };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
+if (IS_WEB) { prefs.showStage = false; prefs.splash = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
 function savePrefs() { localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 let keymap = mergeKeymap(JSON.parse(localStorage.getItem('msp-keymap') || 'null'));
 function saveKeymap() { localStorage.setItem('msp-keymap', JSON.stringify(keymap)); }
@@ -957,7 +961,7 @@ function renderInspector() {
     const rate = S.show.settings.audio.ltcRate;
     const tcOk = parseTimecode(c.timecode?.start, rate) != null;
     body = `
-      <div class="file">${esc(c.file)} <button data-act="reveal" class="link">Show in Finder</button> <button data-act="relink" class="link">Replace file…</button></div>
+      <div class="file">${esc(IS_WEB ? basename(c.file) : c.file)} <button data-act="reveal" class="link lighting-only">Show in Finder</button> <button data-act="relink" class="link">Replace file…</button></div>
       <div class="grid">
         <label>Volume <input data-f="volumeDb" type="number" step="0.5" min="-60" max="12" value="${c.volumeDb}" class="num" /> dB</label>
         <label>Fade in <input data-f="fadeIn" type="number" step="0.1" min="0" value="${c.fadeIn}" class="num" /> s</label>
@@ -965,12 +969,12 @@ function renderInspector() {
         <label>Start at <input data-f="startAt" data-time type="text" value="${formatTime(c.startAt)}" class="tm" /></label>
         <label>End at <input data-f="endAt" data-time type="text" value="${c.endAt ? formatTime(c.endAt) : ''}" placeholder="end" class="tm" /></label>
       </div>
-      <div class="grid">
+      <div class="grid lighting-only">
         <label><input data-f="timecode.enabled" type="checkbox" ${c.timecode?.enabled ? 'checked' : ''}/> Send SMPTE LTC</label>
         <label>TC at file start <input data-f="timecode.start" type="text" value="${esc(c.timecode?.start || '')}" class="tc ${tcOk ? '' : 'bad'}" /></label>
         <span class="muted">${audio.ltcEnabled ? `LTC on output ${S.show.settings.audio.ltcCh}, ${LTC_RATES[rate].label}` : 'LTC output is off (Settings)'}</span>
       </div>
-      <div class="grid">
+      <div class="grid lighting-only">
         <label title="Used for the Beat / Bar snap grid and for timeline chases that follow the song">Song tempo <input data-f="bpm" type="number" step="0.1" min="20" max="300" value="${c.bpm || ''}" placeholder="${liveBpm()}" class="num" /> BPM</label>
         <label title="Where the first downbeat is, so the grid lines up with the music">First beat at <input data-f="beatStart" data-time type="text" value="${formatTime(c.beatStart || 0)}" class="tm" /></label>
       </div>`;
@@ -1046,12 +1050,12 @@ function renderTimelinePanel() {
   $('#tl-scene').innerHTML = refOptions(S.tlScene);
   applyTimelineSnap();
   if (!isAudio) {
-    $('#tl-title').textContent = 'Lighting timeline';
+    $('#tl-title').textContent = IS_WEB ? 'Waveform' : 'Lighting timeline';
     timeline.setCue({ peaks: null, duration: 0, events: [] });
     $('#tl-events tbody').innerHTML = '';
     return;
   }
-  $('#tl-title').textContent = `Lighting timeline: ${c.number} ${c.name}`;
+  $('#tl-title').textContent = `${IS_WEB ? 'Waveform' : 'Lighting timeline'}: ${c.number} ${c.name}`;
   const peaks = audio.peaks.get(c.file);
   const sameCue = timeline._cueId === c.id;
   timeline._cueId = c.id;
@@ -1985,7 +1989,7 @@ async function renderSettings() {
   el.innerHTML = `
     <div class="settings-layout">
     <nav class="set-nav">
-      ${[['dmx', 'DMX output'], ['audio', 'Audio & timecode'], ['midi', 'MIDI'], ['show', 'Show defaults'], ['backups', 'Autosave & backups'], ['live', 'Live show'], ['appearance', 'Appearance'], ['keys', 'Keyboard shortcuts'], ['about', 'About']]
+      ${[['dmx', 'DMX output'], ['audio', IS_WEB ? 'Audio' : 'Audio & timecode'], ['midi', 'MIDI'], ['remote', IS_WEB ? 'Control a computer' : 'Remote control'], ['show', 'Show defaults'], ['backups', 'Autosave & backups'], ['live', 'Live show'], ['appearance', 'Appearance'], ['keys', 'Keyboard shortcuts'], ['about', 'About']]
         .map(([id, n]) => `<button data-sec="${id}">${n}</button>`).join('')}
     </nav>
     <div class="set-body">
@@ -2015,7 +2019,7 @@ async function renderSettings() {
       </div>
       <h3>DMX monitor</h3>
       <div id="dmx-monitor"></div>`, 'Saved with the show, so each venue file can remember its own interface.')}
-    ${sec('audio', 'Audio & timecode', `
+    ${sec('audio', IS_WEB ? 'Audio' : 'Audio & timecode', `
       <div class="grid col">
         <label>Device <select id="au-device">
           <option value="">System default</option>
@@ -2024,6 +2028,7 @@ async function renderSettings() {
         <span class="muted small">This device has ${max} output channel${max === 1 ? '' : 's'}.</span>
         <label>Music on outputs <select id="au-music">${chOpts(a.musicCh, false)}</select> + next</label>
       </div>
+      <div class="lighting-only">
       <h3>SMPTE timecode (LTC)</h3>
       <div class="grid col">
         <label>LTC on output <select id="au-ltc">${chOpts(a.ltcCh, true)}</select></label>
@@ -2031,13 +2036,16 @@ async function renderSettings() {
         <label>Level <input id="au-ltclevel" type="number" min="-40" max="0" step="1" value="${a.ltcLevelDb}" class="num" /> dBFS</label>
         <p class="muted small">Each audio cue sends LTC that is sample-locked to the song. Set each cue's start timecode in its inspector. Keep LTC on its own output, never on the PA.</p>
       </div>
-      ${chaseHtml}`)}
+      ${chaseHtml}
+      </div>`)}
     ${sec('midi', 'MIDI', `<div class="midi-body">${renderMidiSection()}</div>`, 'Notes, CCs and program changes can fire GO, cues, live buttons and more. MIDI Show Control (MSC) GO / STOP / RESUME works with no setup. The input choice is saved on this computer; mappings are saved with the show.')}
+    ${sec('remote', IS_WEB ? 'Control a computer' : 'Remote control', `<div class="remote-body">${renderRemoteSection()}</div>`, IS_WEB ? 'Use this tablet as a remote for StageQ on a Mac or PC.' : 'Run the show from a tablet or phone over WiFi or LAN. Saved on this computer.')}
     ${sec('show', 'Show defaults', `
       <div class="grid col">
-        <label>New look fade <input id="def-fade" type="number" min="0" step="0.1" value="${S.show.settings.defaultFade}" class="num" /> s</label>
+        <label class="lighting-only">New look fade <input id="def-fade" type="number" min="0" step="0.1" value="${S.show.settings.defaultFade}" class="num" /> s</label>
         <label>Stop cue / Stop all fade <input id="def-stop" type="number" min="0" step="0.1" value="${S.show.settings.stopFade}" class="num" /> s</label>
       </div>
+      <div class="lighting-only">
       <h3>House lights</h3>
       <div class="grid col">
         <label>House lights are <select id="house-mode">
@@ -2048,6 +2056,7 @@ async function renderSettings() {
           : `<label>Level <input id="house-level" type="range" min="5" max="100" data-default="70" value="${S.show.settings.house?.level ?? 70}" /> <span>${S.show.settings.house?.level ?? 70}%</span></label>`}
         <label>Fade <input id="house-fade" type="number" min="0" step="0.1" value="${S.show.settings.house?.fade ?? 1}" class="num" /> s</label>
         <p class="muted small">House lights (H, or the House button at the top) override everything, including Blackout and the GM, so you always have light to work by.</p>
+      </div>
       </div>`, 'Saved with the show.')}
     ${sec('backups', 'Autosave & backups', `
       <div class="grid col">
@@ -2059,7 +2068,7 @@ async function renderSettings() {
       <div class="grid col">
         <label><input type="checkbox" id="pref-goGuard" ${P.goGuardMs > 0 ? 'checked' : ''}/> GO protection: ignore a second GO within
           <input id="pref-goGuardMs" type="number" min="0.1" max="5" step="0.05" value="${(P.goGuardMs || 400) / 1000}" class="num" /> s</label>
-        <label><input type="checkbox" id="pref-panicLights" ${P.panicLights !== false ? 'checked' : ''}/> Panic (Esc) also blacks out the lights</label>
+        <label class="lighting-only"><input type="checkbox" id="pref-panicLights" ${P.panicLights !== false ? 'checked' : ''}/> Panic (Esc) also blacks out the lights</label>
         <label><input type="checkbox" id="pref-confirmQuit" ${P.confirmQuit ? 'checked' : ''}/> Ask before quitting while audio is playing</label>
         <label><input type="checkbox" id="pref-followPlayhead" ${P.followPlayhead ? 'checked' : ''}/> Timeline follows the playhead</label>
         <label><input type="checkbox" id="pref-splash" ${P.splash ? 'checked' : ''}/> Show the splash screen at launch</label>
@@ -2069,7 +2078,7 @@ async function renderSettings() {
         <label>Theme <select id="ui-theme">
           ${[['system', 'Match my computer'], ['dark', 'Dark'], ['light', 'Light']].map(([v, n]) => `<option value="${v}" ${uiTheme() === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
-        <label><input type="checkbox" id="pref-showStage" ${prefs.showStage !== false ? 'checked' : ''}/> Show the stage view on the Show page</label>
+        <label class="lighting-only"><input type="checkbox" id="pref-showStage" ${prefs.showStage !== false ? 'checked' : ''}/> Show the stage view on the Show page</label>
         <label>Cue info <select id="pref-inspectorPos">
           ${[['under', 'Full width under the waveform'], ['swap', 'Swap with the waveform (Waveform / Cue info toggle)'], ['side', 'Beside the cue list']].map(([v, n]) => `<option value="${v}" ${prefs.inspectorPos === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
@@ -2358,6 +2367,137 @@ function renderMidiSection() {
 function refreshMidiSection() {
   const body = $('#set-midi .midi-body');
   if (body) body.innerHTML = renderMidiSection();
+}
+
+// ---------------------------------------------------------------- remote control (tablet / phone)
+// StageQ serves a remote page over WiFi / LAN (src/remote-server.js). Here we send it the
+// cue list and what's playing, and run the commands it sends back.
+
+const remote = { status: null, clients: [] };
+
+async function startRemote() {
+  if (!/^\d{4}$/.test(prefs.remotePin || '')) { prefs.remotePin = String(Math.floor(1000 + Math.random() * 9000)); savePrefs(); }
+  remote.status = await window.msp.remoteStart({ port: Number(prefs.remotePort) || 8640, pin: prefs.remotePin });
+  remote.clients = remote.status.clients || [];
+  lastRemoteJson = '';
+  if (remote.status.error) toast(`Remote control: ${remote.status.error}`, 'error');
+}
+async function stopRemote() {
+  remote.status = await window.msp.remoteStop();
+  remote.clients = [];
+}
+
+function remoteStateJson() {
+  const runs = [...S.runs.values()].map((r) => ({ cueId: r.cueId, pos: audio.position(r), end: r.end, paused: !!r.paused }));
+  const ws = [];
+  for (const c of cues()) for (const kind of ['pre', 'post']) { const left = waitLeft(c.id, kind); if (left != null) ws.push({ cueId: c.id, kind, left }); }
+  return JSON.stringify(buildRemoteState({
+    show: S.show, standbyId: S.selectedCueId, standbyEnd: S.standbyEnd, runs, waits: ws,
+    liveOn: new Set(liveButtons().filter((b) => isLiveOn(b.id)).map((b) => b.id)),
+    labelOf: buttonLabel, colorOf: buttonColor,
+    extra: {
+      title: S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show',
+      version: window.msp.version || '',
+      house: !!S.house, blackout: !!S.blackout, guardMs: Number(prefs.goGuardMs) || 0,
+      lighting: true,
+    },
+  }));
+}
+let lastRemoteJson = '';
+function pushRemoteState() {
+  if (!remote.status || !remote.status.running) return;
+  const json = remoteStateJson();
+  if (json === lastRemoteJson) return;
+  lastRemoteJson = json;
+  window.msp.remoteState(json);
+}
+
+function onRemoteCommand(c, from) {
+  const cue = c.id ? cueById(c.id) : null;
+  switch (c.cmd) {
+    case 'go': go(); break;
+    case 'stopAll': stopAll(S.show.settings.stopFade); break;
+    case 'stopCue': stopOneCue(); break;
+    case 'pause': togglePauseAll(); break;
+    case 'panic': panic(); break;
+    case 'house': setHouse(!S.house); break;
+    case 'blackout': setBlackout(!S.blackout); break;
+    case 'releaseLive': releaseAllLive(); break;
+    case 'standbyUp': case 'standbyDown': {
+      const i = (S.standbyEnd ? cues().length : cueIndex(S.selectedCueId)) + (c.cmd === 'standbyUp' ? -1 : 1);
+      if (cues()[i]) { S.selectedCueId = cues()[i].id; S.standbyEnd = false; S.selectedEventId = null; renderAll(); }
+      break;
+    }
+    case 'standby': if (cue) { S.selectedCueId = cue.id; S.standbyEnd = false; S.selectedEventId = null; renderAll(); } break;
+    case 'fire': if (cue) fireCue(cue); break;
+    case 'stop': if (cue) stopCue(cue); break;
+    case 'livePress': pressLive(c.id); break;
+    case 'liveRelease': unpressLive(c.id); break;
+    default: return;
+  }
+  window.msp.log('info', 'remote', `${c.cmd}${cue ? ` ${cue.number} ${cue.name}` : ''} from ${from || 'remote'}`);
+  pushRemoteState();
+}
+
+// On a tablet: control StageQ on a computer. The computer serves the remote page, so we open it
+// (it lives on the computer's own address, on this network).
+function remoteComputers() { return Array.isArray(prefs.remoteComputers) ? prefs.remoteComputers : []; }
+function remoteUrl(addr, pin) {
+  let a = String(addr || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  if (!a) return '';
+  if (!/:\d+$/.test(a)) a += ':8640';
+  return `http://${a}/${pin ? `?pin=${encodeURIComponent(pin)}` : ''}`;
+}
+function connectToComputer(addr, pin) {
+  const url = remoteUrl(addr, pin);
+  if (!url) { toast('Type the address shown in StageQ on the computer (Settings, Remote control)', 'error'); return; }
+  const list = remoteComputers().filter((c) => c.addr !== addr);
+  list.unshift({ addr: String(addr).trim(), pin: String(pin || '').trim() });
+  prefs.remoteComputers = list.slice(0, 5); savePrefs();
+  if (S.runs.size) stopAll(S.show.settings.stopFade);
+  window.location.href = url;
+}
+function renderWebRemoteSection() {
+  const list = remoteComputers();
+  return `
+    <div class="grid col">
+      <p>Run StageQ on a Mac or PC from this tablet. On the computer, turn on <b>Settings → Remote control</b>, then type the address and pairing code it shows. (Or just scan its QR code with the tablet's camera.)</p>
+      <label>Computer address <input id="rc-addr" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="192.168.1.20:8640" value="${esc(list[0]?.addr || '')}" /></label>
+      <label>Pairing code <input id="rc-pin" type="text" inputmode="numeric" maxlength="8" class="num" value="${esc(list[0]?.pin || '')}" /></label>
+      <p><button id="rc-connect" class="primary">Control this computer</button></p>
+      ${list.length > 1 ? `<p class="small">Recent: ${list.map((c, i) => `<button class="link" data-rc="${i}">${esc(c.addr)}</button>`).join(' ')}</p>` : ''}
+      <p class="muted small">The tablet and the computer must be on the same network. Anything playing on this tablet stops when you switch. To come back, open StageQ from the home screen again.</p>
+      <p class="muted small">Bluetooth MIDI: on Android, pair a MIDI device and it shows up under MIDI above. iPad web apps can't use MIDI.</p>
+    </div>`;
+}
+function renderRemoteSection() {
+  if (IS_WEB) return renderWebRemoteSection();
+  const st = remote.status || {};
+  const on = !!prefs.remoteOn;
+  const url = (st.urls || [])[0];
+  return `
+    <div class="grid col">
+      <label><input type="checkbox" id="remote-on" ${on ? 'checked' : ''}/> Let tablets and phones on this network control the show</label>
+      ${on && st.running ? `
+        <div class="remote-pair">
+          ${st.qr ? `<img class="remote-qr" src="${st.qr}" alt="QR code for the remote" />` : ''}
+          <div>
+            <p>Scan the code with the tablet's camera, or open this in its browser:</p>
+            <p class="mono remote-url">${url ? esc(url) : 'No network found. Connect this computer to WiFi or a network cable.'}</p>
+            ${(st.urls || []).length > 1 ? `<p class="muted small">Other addresses: ${st.urls.slice(1).map(esc).join(', ')}</p>` : ''}
+            <p>Pairing code: <b class="mono remote-pin">${esc(st.pin)}</b> <button id="remote-newpin" class="link">new code</button></p>
+            <p class="small">${remote.clients.length ? `Connected: ${remote.clients.map((c) => esc(c.name)).join(', ')}` : '<span class="muted">No remotes connected</span>'}</p>
+          </div>
+        </div>` : ''}
+      ${on && st.error ? `<p class="warn">${esc(st.error)}</p>` : ''}
+      <label>Port <input id="remote-port" type="number" min="1024" max="65535" value="${Number(prefs.remotePort) || 8640}" class="num" /></label>
+      <p class="muted small">The tablet and this computer must be on the same network. The first time, your computer may ask whether MSP StageQ can accept incoming connections: allow it. A new code signs out every remote.</p>
+      <p class="muted small">Bluetooth MIDI: pair the tablet with this computer (Mac: Audio MIDI Setup, then Window, Show MIDI Studio, then the Bluetooth button), then map its notes under MIDI above, or send MIDI Show Control GO.</p>
+    </div>`;
+}
+function refreshRemoteSection() {
+  const body = $('#set-remote .remote-body');
+  if (body) body.innerHTML = renderRemoteSection();
 }
 
 // ---------------------------------------------------------------- incoming timecode (LTC chase)
@@ -3366,6 +3506,8 @@ function wireEvents() {
       if (t.id !== 'pref-ltcFreewheel') startChase();
     }
     else if (t.id === 'chase-mode') { mutate(() => { S.show.settings.chase = { ...(S.show.settings.chase || {}), mode: t.value }; }, { render: false }); if (S.lightSource.type === 'chase') S.lightSource = { type: 'static' }; }
+    else if (t.id === 'remote-on') { prefs.remoteOn = t.checked; savePrefs(); await (t.checked ? startRemote() : stopRemote()); refreshRemoteSection(); }
+    else if (t.id === 'remote-port') { prefs.remotePort = Math.max(1024, Math.min(65535, Number(t.value) || 8640)); savePrefs(); if (prefs.remoteOn) { await startRemote(); refreshRemoteSection(); } }
     else if (t.id === 'midi-msc') mutate(() => { midiMap().mscDevice = Math.max(0, Math.min(127, Number(t.value) || 0)); }, { render: false });
     else if (t.id === 'midi-learn-action') { if (midi.learn) { midi.learn = t.value; } }
     else if (t.id && t.id.startsWith('pref-')) {
@@ -3387,6 +3529,9 @@ function wireEvents() {
     if (t.id === 'out-connect') connectOutput();
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
+    if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value);
+    if (t.dataset.rc) { const c = remoteComputers()[Number(t.dataset.rc)]; if (c) connectToComputer(c.addr, c.pin); }
+    if (t.id === 'remote-newpin') { prefs.remotePin = ''; savePrefs(); await startRemote(); refreshRemoteSection(); toast('New pairing code. Remotes need to pair again.'); }
     if (t.id === 'bk-restore') onMenu('restore-backup');
     if (t.id === 'bk-reveal') window.msp.revealBackups();
     if (t.id === 'check-updates') checkForUpdates(true);
@@ -3978,7 +4123,7 @@ function cueMenu(e, c) {
     { label: 'Duplicate', run: () => duplicateCue(c) },
     ...(audioCue ? [
       { label: 'Replace file…', run: async () => { const [p] = await window.msp.openAudioDialog(); if (p) { mutate(() => { c.file = p; c.duration = 0; }); ensureLoaded(c); } } },
-      { label: IS_MAC ? 'Show in Finder' : 'Show in Explorer', run: () => window.msp.reveal(c.file) },
+      ...(IS_WEB ? [] : [{ label: IS_MAC ? 'Show in Finder' : 'Show in Explorer', run: () => window.msp.reveal(c.file) }]),
       { label: 'Send SMPTE timecode', checked: !!c.timecode?.enabled, run: () => mutate(() => { c.timecode = { ...(c.timecode || {}), enabled: !c.timecode?.enabled }; }) },
       { label: 'Clear lighting timeline', disabled: !(c.events || []).length, run: () => { if (confirm(`Remove all ${c.events.length} lighting markers from "${c.name}"?`)) mutate(() => { c.events = []; S.selectedEventId = null; }); } },
     ] : []),
@@ -4199,10 +4344,20 @@ async function boot() {
   if (!restored) loadShowData(newShow(), null);
   lastBackupJson = JSON.stringify(S.show);
   setInterval(() => { if (S.dirty) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
-  if (prefs.checkUpdates !== false) setTimeout(() => checkForUpdates(false), 4000);
+  if (prefs.checkUpdates !== false && !IS_WEB) setTimeout(() => checkForUpdates(false), 4000);
+  if (IS_WEB) wireWeb();
   setInterval(lightingTick, 1000 / 60);
   startMidi();
   startChase();
+  window.msp.onRemoteCmd(onRemoteCommand);
+  window.msp.onRemoteClients((clients, change) => {
+    remote.clients = clients || [];
+    if (change && change.joined) toast(`Remote connected: ${change.joined}`);
+    if (change && change.left) toast(`Remote disconnected: ${change.left}`);
+    refreshRemoteSection();
+  });
+  if (prefs.remoteOn) startRemote();
+  setInterval(pushRemoteState, 125);
   setInterval(() => { if ($('#tab-settings').classList.contains('active')) refreshChaseStatus(); }, 250);
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
@@ -4214,6 +4369,45 @@ async function boot() {
   window.addEventListener('keydown', resume);
 }
 
+// ---------------------------------------------------------------- tablet (web app) only
+
+function wireWeb() {
+  // No menu bar on a tablet: the File button holds what the menu bar does on a computer.
+  $('#file-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(r.left, r.bottom + 4, [
+      { label: 'New show', run: () => onMenu('new') },
+      { label: 'Open show and audio from Files…', run: () => onMenu('open') },
+      { label: 'Open a show on this tablet…', run: async () => { if (!(await confirmDiscard())) return; const r2 = await window.msp.openStoredShow(); if (r2 && r2.data) loadShowData(r2.data, r2.path); } },
+      '-',
+      { label: 'Save', run: () => onMenu('save') },
+      { label: 'Save As…', run: () => onMenu('save-as') },
+      { label: 'Export show file to Files…', run: () => window.msp.exportShow(S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show', S.show) },
+      '-',
+      { label: 'Add audio cues…', run: () => onMenu('add-audio') },
+      { label: 'Restore from backup…', run: () => onMenu('restore-backup') },
+    ]);
+  });
+  $('#remote-btn').addEventListener('click', () => { showTab('settings'); setTimeout(() => $('#set-remote')?.scrollIntoView(), 50); });
+  // Tap anywhere to let audio start (browsers keep sound off until the first touch).
+  const resume = () => { if (audio.ctx.state !== 'running') audio.ctx.resume(); };
+  window.addEventListener('touchend', resume, { passive: true });
+  window.addEventListener('pointerdown', resume, { passive: true });
+  // Keep the screen awake during a show (where the browser allows it).
+  let lock = null;
+  const wake = async () => { try { if (navigator.wakeLock && document.visibilityState === 'visible' && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch { /* */ } };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('pointerdown', wake, { once: true });
+  // A new version of the web app was downloaded in the background.
+  window.addEventListener('stageq-update-ready', () => {
+    showBanner('update', '<b>Update</b> <span>A new version of StageQ is ready.</span>', [
+      { label: S.runs.size ? 'Reload after the show' : 'Reload now', primary: true, run: () => { if (!S.runs.size || confirm('Audio is playing. Reload anyway?')) location.reload(); } },
+      { label: 'Not now', run: () => {} },
+    ]);
+  });
+}
+
 boot();
 
 // Debug/test hook (used by the automated end-to-end test).
@@ -4223,4 +4417,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

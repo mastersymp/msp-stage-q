@@ -15,6 +15,7 @@ Show playback for macOS and Windows. It plays audio cues like QLab and runs DMX-
   - A constant 40 Hz refresh, plus a 512-channel monitor
 - **SMPTE LTC out.** Pick any output on your audio interface and a frame rate (24, 25, 29.97 DF or 30). Each cue has its own start timecode, and the LTC is rendered sample-locked to the song.
 - **Grand master and blackout.** Both only touch intensity and colour channels, so movers don't drop.
+- **Tablet / phone remote.** Settings → Remote control serves a remote page over WiFi or LAN. Scan the QR code on an iPad, Android tablet or phone to get the cue list, GO, stop, pause, panic and the Live buttons. A pairing code keeps others out.
 - **Show files** (`.stageq`, JSON; older `.mspshow` files still open) with undo/redo, plus autosave if the app closes unexpectedly.
 
 ## Install
@@ -43,6 +44,8 @@ Every push to `main` builds both installers in GitHub Actions and publishes them
 
 - `main.js`: Electron main process (menus, files, DMX output)
 - `src/dmx-output.js`: Enttec Pro, Art-Net and sACN drivers
+- `src/remote-server.js`: remote control server (web page + WebSocket, pairing code)
+- `remote/`: the remote page that tablets and phones open
 - `renderer/engine.js`: lighting maths (looks, timelines, fades, grand master)
 - `renderer/ltc.js`: SMPTE LTC encoder
 - `renderer/audio.js`: Web Audio playback and output channel routing

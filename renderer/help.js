@@ -152,6 +152,23 @@ export const HELP_SECTIONS = [
       <p>Mappings are saved with the show, so each show can have its own controller layout.</p>`,
   },
   {
+    id: 'remote', title: 'Tablet and phone remote',
+    html: `
+      <p>Run the show from an iPad, Android tablet or phone over WiFi or a network cable. Nothing to install on the tablet: it uses its web browser.</p>
+      <p><b>Set up:</b> in <b>Settings → Remote control</b>, tick <i>Let tablets and phones on this network control the show</i>. Point the tablet's camera at the QR code (or type the address shown into its browser, then the 4-number pairing code). The first time, your computer may ask whether MSP StageQ can accept incoming connections: allow it.</p>
+      <p><b>On the tablet:</b> the cue list with progress, a big GO, standby up / down, Stop one, Fade all, Pause, House, Blackout, Panic, and the Live page buttons. Tap a cue to make it the standby. On an iPad, Share → Add to Home Screen gives it its own full-screen icon.</p>
+      <p><b>Safety:</b> only devices with the pairing code can connect, and five wrong codes lock that device out for a minute. <i>New code</i> signs every remote out. The tablet and the computer must be on the same network; a venue's guest WiFi often blocks devices from seeing each other, so a small router of your own is the safest setup.</p>
+      <p><b>Bluetooth MIDI:</b> a tablet MIDI app can also run StageQ. Pair it with your Mac in Audio MIDI Setup (Window → Show MIDI Studio → Bluetooth), then map its notes in Settings → MIDI or send MIDI Show Control GO.</p>`,
+  },
+  {
+    id: 'tablet', title: 'StageQ for tablets',
+    html: `
+      <p>StageQ also runs on an iPad or Android tablet, without the lighting. Open <b>mastersymp.github.io/msp-stage-q/app</b> on the tablet, then add it to the home screen (iPad: Share → Add to Home Screen; Android: ⋮ → Add to Home screen or Install app). It then opens full screen and works with no internet.</p>
+      <p><b>Bring a show across:</b> on the computer use <b>File → Save Show with Audio</b>, copy that folder to the tablet (AirDrop, iCloud Drive, Google Drive or a USB stick), then on the tablet choose <b>File → Open show and audio from Files</b> and select the .stageq file and all its audio files together. The audio is kept inside StageQ on the tablet.</p>
+      <p><b>Saving:</b> File → Save keeps the show on the tablet; <i>Open a show on this tablet</i> brings it back. <i>Export show file</i> sends a copy of the .stageq file to Files.</p>
+      <p><b>Remote:</b> the <b>Control a computer</b> button turns the tablet into a remote for StageQ on your Mac or PC (see Tablet and phone remote).</p>`,
+  },
+  {
     id: 'files', title: 'Saving and files',
     html: `
       <p>Shows are saved as <code>.stageq</code> files (File → Save, ⌘S). Audio is linked, not copied, so keep your songs in the same place, or use <b>Replace file…</b> in the inspector if they move. To keep everything together, use <b>File → Save Show with Audio…</b>: pick a folder, then choose <b>Copy Audio</b> (your originals stay where they are) or <b>Move Audio</b> (the originals are moved, so other shows using them will need them found again). StageQ saves the show there with every song in an <b>Audio</b> folder beside it. Songs load faster from a local drive, the whole folder can go to another computer or a USB stick, and later saves copy any newly added songs in too (copied, never moved). StageQ also autosaves after every change, so an unexpected quit doesn't lose work.</p>

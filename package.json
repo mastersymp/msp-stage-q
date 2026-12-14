@@ -1,7 +1,7 @@
 {
   "name": "msp-stageq",
   "productName": "MSP StageQ",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Audio cue playback with DMX lighting synced to the audio playhead",
   "main": "main.js",
   "type": "commonjs",
@@ -18,7 +18,9 @@
     "electron-builder": "^26.0.0"
   },
   "dependencies": {
-    "serialport": "^13.0.0"
+    "qrcode": "^1.5.4",
+    "serialport": "^13.0.0",
+    "ws": "^8.23.2"
   },
   "author": "MSP",
   "build": {
@@ -30,6 +32,7 @@
       "preload.js",
       "src/**",
       "renderer/**",
+      "remote/**",
       "package.json"
     ],
     "fileAssociations": [

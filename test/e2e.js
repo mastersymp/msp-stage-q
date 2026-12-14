@@ -779,6 +779,56 @@ app.whenReady().then(async () => {
     check('MSC GO fires the numbered cue and STOP pauses it', mscRun && mscPaused, `${mscRun} ${mscPaused}`);
     await js(`window.__msp.stopAll(0)`);
     await sleep(200);
+    // Remote control: a tablet-sized window opens the remote page over the network, pairs and runs the show.
+    await js(`(async () => { document.querySelector('[data-tab="settings"]')?.click(); })()`);
+    await js(`(async () => { const m = window.__msp; m.prefs.remotePort = 0; m.prefs.remotePin = '2468'; m.prefs.remoteOn = true; })()`);
+    const rst = await js(`window.msp.remoteStart({ port: 0, pin: '2468' })`);
+    await js(`(async () => { window.__msp.remote.status = await window.msp.remoteStatus(); })()`);
+    check('remote server starts with a QR code', rst.running && rst.port > 0 && (rst.urls.length === 0 || rst.qr.startsWith('data:image/png')), JSON.stringify({ port: rst.port, urls: rst.urls }));
+    const tablet = new BrowserWindow({ width: 1180, height: 820, show: false, webPreferences: { contextIsolation: true, backgroundThrottling: false } });
+    const tlogs = [];
+    tablet.webContents.on('console-message', (_e, level, message) => { if (level >= 2) tlogs.push(message); });
+    await tablet.loadURL(`http://127.0.0.1:${rst.port}/?pin=2468`);
+    const tjs = (code) => tablet.webContents.executeJavaScript(code);
+    let paired = false;
+    for (let i = 0; i < 30 && !paired; i++) { paired = await tjs(`document.querySelector('#conn').classList.contains('ok') && document.querySelectorAll('#cues .cue').length > 0`); if (!paired) await sleep(100); }
+    const tinfo = await tjs(`({ cues: document.querySelectorAll('#cues .cue').length, url: location.href, sb: document.querySelector('#standby-name').textContent })`);
+    const nCues = await js(`window.__msp.S.show.cues.length`);
+    check('remote pairs from the QR link and shows the cue list', paired && tinfo.cues === nCues && !tinfo.url.includes('pin='), JSON.stringify(tinfo));
+    await js(`(() => { const m = window.__msp; m.stopAll(0); m.S.selectedCueId = m.S.show.cues[0].id; m.S.standbyEnd = false; m.renderAll(); })()`);
+    await sleep(300);
+    await tjs(`document.querySelector('#go').click()`);
+    let rgo = {}, tplay = {};
+    for (let i = 0; i < 30; i++) {
+      await sleep(100);
+      rgo = await js(`(() => { const m = window.__msp; return { running: m.S.runs.has(m.S.show.cues[0].id) }; })()`);
+      tplay = await tjs(`({ now: document.querySelectorAll('#playing .now').length, running: document.querySelectorAll('#cues .cue.running').length })`);
+      if (rgo.running && tplay.now && tplay.running) break;
+    }
+    rgo.dbg = await js(`(() => { const m = window.__msp; return { sel: m.S.selectedCueId, c0: m.S.show.cues[0].id, end: m.S.standbyEnd, file: m.S.show.cues[0].file, missing: [...m.S.missing], toast: document.querySelector('#toast')?.textContent, runs: m.S.runs.size }; })()`);
+    check('GO on the remote fires the cue and the remote shows it playing', rgo.running && tplay.now >= 1 && tplay.running >= 1, JSON.stringify({ rgo, tplay }));
+    await tablet.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-tablet.png', img.toPNG()));
+    await tjs(`document.querySelector('[data-cmd="panic"]').click()`);
+    await sleep(400);
+    check('PANIC on the remote stops the audio', (await js(`window.__msp.S.runs.size`)) === 0);
+    await js(`(() => { const m = window.__msp; if (m.S.blackout) document.querySelector('#blackout-btn').click(); if (m.S.house) m.setHouse(false); })()`);
+    const bad = new BrowserWindow({ width: 800, height: 600, show: false });
+    await bad.loadURL(`http://127.0.0.1:${rst.port}/?pin=1111`);
+    await sleep(600);
+    const badInfo = await bad.webContents.executeJavaScript(`({ pair: !document.querySelector('#pair').classList.contains('hidden'), err: document.querySelector('#pair-err').textContent })`);
+    check('a wrong code is refused and asks to pair', badInfo.pair && /Wrong/.test(badInfo.err), JSON.stringify(badInfo));
+    await bad.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-pair.png', img.toPNG()));
+    bad.destroy();
+    const clients = await js(`window.__msp.remote.clients.map((c) => c.name)`);
+    await js(`(async () => { document.querySelector('.tab[data-tab="settings"], [data-tab="settings"]')?.click(); await new Promise((r) => setTimeout(r, 600)); document.querySelector('#set-remote')?.scrollIntoView(); })()`);
+    await sleep(400);
+    const setInfo = await js(`({ qr: !!document.querySelector('#set-remote .remote-qr'), pin: (document.querySelector('#set-remote .remote-pin') || {}).textContent, connected: (document.querySelector('#set-remote') || {}).textContent.includes('Connected: ') })`);
+    check('Settings shows the QR code, pairing code and connected remote', setInfo.pin === '2468' && setInfo.connected && (setInfo.qr || !rst.urls.length), JSON.stringify(setInfo));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-settings.png', img.toPNG()));
+    check('StageQ lists the connected remote', clients.length === 1, JSON.stringify(clients));
+    tablet.destroy();
+    await js(`window.msp.remoteStop()`);
+    check('remote page has no errors', tlogs.length === 0, tlogs.join(' | '));
     // Incoming LTC: lights follow the cue whose TC range covers it, then hold when it stops.
     const chaseInfo = await js(`(() => { const m = window.__msp; m.prefs.ltcInEnabled = true; m.chase.hold = false;
       const c = m.S.show.cues[0]; c.timecode.start = '01:00:00:00'; m.S.show.settings.audio.ltcRate = '25';

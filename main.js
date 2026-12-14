@@ -8,6 +8,8 @@ const peakCache = require('./src/peak-cache');
 const showFolder = require('./src/show-folder');
 const { Logger } = require('./src/logger');
 const bugReport = require('./src/bug-report');
+const { RemoteServer } = require('./src/remote-server');
+const QRCode = require('qrcode');
 const os = require('os');
 
 // Log file on this computer only (see src/logger.js). Made on first use, after userData is set.
@@ -383,6 +385,24 @@ ipcMain.handle('update:install', async (e) => {
   }
 });
 
+// ---------- Remote control (tablet / phone over WiFi or LAN) ----------
+
+const remote = new RemoteServer({
+  dir: path.join(__dirname, 'remote'),
+  log: (level, msg) => log(level, 'remote', msg),
+  onCommand: (cmd, from) => { if (win) win.webContents.send('remote:cmd', cmd, from); },
+  onClients: (clients, change) => { if (win) win.webContents.send('remote:clients', clients, change || null); },
+});
+async function remoteStatus() {
+  const st = remote.status();
+  st.qr = st.urls[0] ? await QRCode.toDataURL(`${st.urls[0]}?pin=${st.pin}`, { margin: 1, width: 240 }).catch(() => '') : '';
+  return st;
+}
+ipcMain.handle('remote:start', async (_e, opts) => { await remote.start(opts || {}); return remoteStatus(); });
+ipcMain.handle('remote:stop', async () => { await remote.stop(); return remoteStatus(); });
+ipcMain.handle('remote:status', () => remoteStatus());
+ipcMain.on('remote:state', (_e, json) => remote.setState(json));
+
 ipcMain.handle('show:read', async (_e, p) => {
   try {
     const data = JSON.parse(await fs.readFile(p, 'utf8'));
@@ -415,6 +435,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  remote.stop();
   dmx.stopWatch();
   dmx.stopDriver();
   app.quit();

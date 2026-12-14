@@ -1,0 +1,243 @@
+// StageQ Remote: shows the cue list and sends GO / stop / panic to StageQ over the network.
+import { fmt, livePos, pinFrom, retryDelay, inkOn } from './core.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const PIN_KEY = `stageq-remote-pin:${location.host}`;
+const NAME_KEY = 'stageq-remote-name';
+let pin = pinFrom(location.search, localStorage.getItem(PIN_KEY));
+let ws = null;
+let tries = 0;
+let state = null;
+let receivedAt = 0;
+let connected = false;
+let lastGo = 0;
+let listKey = '';
+let liveKey = '';
+let tab = 'cues';
+let retryTimer = 0;
+
+// Don't leave the code in the address bar (it would end up in the home-screen bookmark too).
+if (/[?&]pin=/.test(location.search)) history.replaceState(null, '', location.pathname);
+
+function defaultName() {
+  const ua = navigator.userAgent;
+  if (/iPad|Macintosh/.test(ua) && 'ontouchend' in document) return 'iPad';
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/Android/.test(ua)) return /Mobile/.test(ua) ? 'Android phone' : 'Android tablet';
+  return 'Remote';
+}
+const deviceName = () => localStorage.getItem(NAME_KEY) || defaultName();
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function setConn(ok, text) {
+  connected = ok;
+  $('#conn').classList.toggle('ok', ok);
+  $('#conn-text').textContent = text;
+  $('#main').classList.toggle('stale', !ok && !!state);
+}
+
+function showPair(err = '') {
+  $('#pair').classList.remove('hidden');
+  $('#main').classList.add('hidden');
+  $('#pair-err').textContent = err;
+  $('#pair-name').value = deviceName();
+  $('#pair-pin').value = '';
+  setTimeout(() => $('#pair-pin').focus(), 50);
+}
+
+function connect() {
+  clearTimeout(retryTimer);
+  if (ws && ws.readyState <= 1) return;
+  if (!pin) { showPair(); setConn(false, 'Not paired'); return; }
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const sock = new WebSocket(`${proto}://${location.host}/ws`);
+  ws = sock;
+  let denied = false;
+  setConn(false, tries ? 'Reconnecting…' : 'Connecting…');
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', pin, name: deviceName() }));
+  sock.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'welcome') {
+      tries = 0;
+      localStorage.setItem(PIN_KEY, pin);
+      $('#pair').classList.add('hidden');
+      $('#main').classList.remove('hidden');
+      setConn(true, 'Connected');
+    } else if (m.t === 'denied') {
+      denied = true;
+      pin = '';
+      localStorage.removeItem(PIN_KEY);
+      showPair(m.why || 'Wrong pairing code');
+    } else if (m.t === 'state') {
+      state = m; receivedAt = performance.now();
+      render();
+    }
+  };
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    ws = null;
+    if (denied) { setConn(false, 'Not paired'); return; }
+    setConn(false, 'Reconnecting…');
+    retryTimer = setTimeout(connect, retryDelay(tries++));
+  };
+}
+
+function send(cmd, id) {
+  if (!ws || ws.readyState !== 1 || !connected) { toast('Not connected to StageQ'); return; }
+  ws.send(JSON.stringify({ t: 'cmd', cmd, ...(id ? { id } : {}) }));
+}
+
+// ---------------------------------------------------------------- drawing
+
+const runOf = (id) => state && state.runs.find((r) => r.id === id);
+const waitOf = (id) => state && state.waits.find((w) => w.id === id);
+
+function render() {
+  if (!state) return;
+  $('#show-title').textContent = state.title || '';
+  document.title = state.title ? `${state.title} · StageQ Remote` : 'StageQ Remote';
+  const sb = state.cues.find((c) => c.id === state.standbyId);
+  $('#standby-name').textContent = sb ? `${sb.number}  ${sb.name}` : '— end of list —';
+  $('#house-btn').classList.toggle('on', !!state.house);
+  $('#blackout-btn').classList.toggle('on', !!state.blackout);
+  const anyPlaying = state.runs.some((r) => !r.paused);
+  $('#pause-btn').textContent = state.runs.length && !anyPlaying ? 'Resume' : 'Pause';
+  for (const el of document.querySelectorAll('.light-only')) el.classList.toggle('hidden', !state.lighting);
+  $('#tab-live-btn').classList.toggle('hidden', !state.lighting);
+
+  // Rebuild the list only when it changes; progress is updated every frame.
+  const key = JSON.stringify([state.cues, state.standbyId]);
+  if (key !== listKey) {
+    listKey = key;
+    $('#empty').classList.toggle('hidden', state.cues.length > 0);
+    $('#cues').innerHTML = state.cues.map((c) => `
+      <li class="cue ${c.id === state.standbyId ? 'sb' : ''}" data-id="${esc(c.id)}">
+        <span class="arrow">${c.id === state.standbyId ? '▶' : ''}</span>
+        <span class="num">${esc(c.number)}</span>
+        <span class="name">${esc(c.name)}<small>${c.type === 'audio' ? '' : esc(c.type)}</small></span>
+        <span class="meta"><span class="mono tm"></span><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
+        <span class="bar"></span>
+      </li>`).join('');
+    const el = document.querySelector('.cue.sb');
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+  renderLive();
+}
+
+function renderLive() {
+  const L = state.live || { buttons: [] };
+  const key = JSON.stringify(L);
+  if (key === liveKey) return;
+  liveKey = key;
+  const grid = $('#live-grid');
+  grid.style.gridTemplateColumns = `repeat(${L.columns || 6}, minmax(0, 1fr))`;
+  $('#live-empty').classList.toggle('hidden', L.buttons.length > 0);
+  grid.innerHTML = L.buttons.map((b) => `<button class="lb ${b.on ? 'on' : ''}" data-lb="${esc(b.id)}" data-flash="${b.flash ? 1 : ''}"
+    style="--c:${esc(b.color)};--ink:${inkOn(b.color)};grid-column:${b.col + 1} / span ${b.w};grid-row:${b.row + 1} / span ${b.h}">
+    ${b.flash ? '<small>FLASH</small>' : ''}${esc(b.label)}</button>`).join('');
+}
+
+// Progress bars and timers, every frame (moves smoothly between updates from StageQ).
+function tick() {
+  requestAnimationFrame(tick);
+  $('#clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (!state) return;
+  const now = performance.now();
+  for (const li of document.querySelectorAll('#cues .cue')) {
+    const id = li.dataset.id;
+    const c = state.cues.find((x) => x.id === id);
+    const run = runOf(id);
+    const w = waitOf(id);
+    li.classList.toggle('running', !!run);
+    li.querySelector('.stop').classList.toggle('hidden', !run && !w);
+    const tm = li.querySelector('.tm');
+    const bar = li.querySelector('.bar');
+    if (run) {
+      const pos = livePos(run, receivedAt, now);
+      const st = c ? c.startAt : 0;
+      bar.style.width = `${Math.max(0, Math.min(1, (pos - st) / Math.max(0.01, run.end - st))) * 100}%`;
+      tm.textContent = `${run.paused ? '❚❚ ' : ''}-${fmt(run.end - pos)}`;
+    } else if (w) {
+      bar.style.width = '0';
+      tm.textContent = `${w.kind === 'pre' ? 'wait' : 'next in'} ${Math.max(0, w.left - (now - receivedAt) / 1000).toFixed(1)}s`;
+    } else {
+      bar.style.width = '0';
+      tm.textContent = c && c.length ? (c.type === 'audio' ? fmt(c.length) : `${c.length}s`) : '';
+    }
+  }
+  // Big timers for what's playing (newest first, up to 3).
+  const html = state.runs.slice(-3).reverse().map((r) => {
+    const c = state.cues.find((x) => x.id === r.id);
+    const pos = livePos(r, receivedAt, now);
+    return `<div class="now ${r.paused ? 'paused' : ''}"><div class="n">${c ? `${esc(c.number)}  ${esc(c.name)}` : ''}${r.paused ? ' (paused)' : ''}</div>
+      <div class="t mono"><span>${fmt(pos - (c ? c.startAt : 0))}</span><span class="rem">-${fmt(r.end - pos)}</span></div></div>`;
+  }).join('');
+  const playing = $('#playing');
+  if (playing.innerHTML !== html) playing.innerHTML = html;
+}
+
+// ---------------------------------------------------------------- input
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, .cue');
+  if (!t) return;
+  if (t.dataset.tab) {
+    tab = t.dataset.tab;
+    for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === tab);
+    $('#pane-cues').classList.toggle('hidden', tab !== 'cues');
+    $('#pane-live').classList.toggle('hidden', tab !== 'live');
+    return;
+  }
+  if (t.dataset.stop) { send('stop', t.dataset.stop); return; }
+  if (t.dataset.cmd === 'go') {
+    // Same GO protection as StageQ: the button goes red, a second tap is ignored.
+    const guard = (state && state.guardMs) || 0;
+    if (guard && performance.now() - lastGo < guard) return;
+    lastGo = performance.now();
+    send('go');
+    if (guard) { t.classList.add('guard'); setTimeout(() => t.classList.remove('guard'), guard); }
+    return;
+  }
+  if (t.dataset.cmd) { send(t.dataset.cmd); return; }
+  if (t.classList.contains('cue')) send('standby', t.dataset.id);
+});
+
+// Live buttons: flash buttons are on while held.
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.lb');
+  if (!b) return;
+  send('livePress', b.dataset.lb);
+  if (b.dataset.flash) {
+    const up = () => { send('liveRelease', b.dataset.lb); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+});
+
+$('#pair-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const p = $('#pair-pin').value.trim();
+  if (!/^\d{4,8}$/.test(p)) { $('#pair-err').textContent = 'The code is 4 numbers.'; return; }
+  const n = $('#pair-name').value.trim();
+  if (n) localStorage.setItem(NAME_KEY, n);
+  pin = p; tries = 0;
+  $('#pair-err').textContent = '';
+  connect();
+});
+
+// Reconnect straight away when the tablet wakes up or comes back to this page.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && (!ws || ws.readyState > 1) && pin) { tries = 0; connect(); }
+});
+
+connect();
+requestAnimationFrame(tick);
