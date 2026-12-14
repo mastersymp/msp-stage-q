@@ -47,3 +47,14 @@ test('a moved show folder finds its songs in its Audio folder', async () => {
   assert.equal(show.cues[0].file, path.join(root, 'Audio', 'Intro.wav'));
   assert.equal(await sf.relinkFromFolder({ cues: [{ type: 'audio', file: '/x/Intro.wav' }] }, root), 0);
 });
+
+test('move takes the originals out of their folders', async () => {
+  const root = tmpdir();
+  const src = path.join(root, 'Song.wav');
+  fs.writeFileSync(src, Buffer.alloc(50, 3));
+  const show = { cues: [{ type: 'audio', file: src }] };
+  const r = await sf.collectAudio(show, path.join(root, 'Show'), null, { move: true });
+  assert.equal(r.copied, 1);
+  assert.equal(fs.existsSync(src), false);
+  assert.equal(fs.readFileSync(r.map[src]).length, 50);
+});

@@ -28,11 +28,13 @@ function audioFiles(show) {
 // are left alone; a file copied on an earlier save is not copied again. Two different songs
 // with the same file name get "Name (2).wav". Returns { map: {oldPath: newPath}, copied,
 // reused, missing: [paths] }. `onProgress(done, total, name)` is called before each copy.
-async function collectAudio(show, showDir, onProgress) {
+// With { move: true } each song is moved instead (its original is gone afterwards); a song
+// that already has an identical copy in the folder keeps its original.
+async function collectAudio(show, showDir, onProgress, { move = false } = {}) {
   const audioDir = path.join(showDir, AUDIO_DIR);
   const files = audioFiles(show);
   const map = {}; const missing = [];
-  let copied = 0, reused = 0;
+  let copied = 0, reused = 0; // `copied` counts moved songs too when moving
   const taken = new Map(); // lower-case dest name -> source, for names used in this save
   const todo = files.filter((f) => !isInside(f, audioDir));
   if (todo.length) await fs.mkdir(audioDir, { recursive: true });
@@ -55,14 +57,24 @@ async function collectAudio(show, showDir, onProgress) {
     taken.set(path.basename(dest).toLowerCase(), src);
     if (map[src]) continue; // reused an earlier copy
     if (onProgress) onProgress(i, todo.length, path.basename(src));
-    const tmp = `${dest}.copying`;
-    await fs.copyFile(src, tmp);
-    await fs.utimes(tmp, st.atime, st.mtime);
-    await fs.rename(tmp, dest);
+    if (move) {
+      try { await fs.rename(src, dest); } catch (e) {
+        if (e.code !== 'EXDEV') throw e;
+        await copyKeepingDate(src, dest, st); // another drive: copy, then remove the original
+        await fs.unlink(src);
+      }
+    } else await copyKeepingDate(src, dest, st);
     map[src] = dest;
     copied++;
   }
   return { map, copied, reused, missing };
+}
+
+async function copyKeepingDate(src, dest, st) {
+  const tmp = `${dest}.copying`;
+  await fs.copyFile(src, tmp);
+  await fs.utimes(tmp, st.atime, st.mtime);
+  await fs.rename(tmp, dest);
 }
 
 function applyMap(show, map) {

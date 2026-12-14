@@ -799,15 +799,18 @@ app.whenReady().then(async () => {
     fs.mkdirSync(showDir);
     const realOpen = dialog.showOpenDialog;
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [showDir] });
+    const realBox = dialog.showMessageBox; let asked = '';
+    dialog.showMessageBox = async (_w, o) => { asked = o.buttons.join('/'); return { response: 0 }; }; // Copy Audio
     await js(`window.__msp.onMenu('save-with-audio')`);
     for (let i = 0; i < 40 && !fs.existsSync(path.join(showDir, 'My Show.stageq')); i++) await sleep(100);
     await sleep(300);
-    dialog.showOpenDialog = realOpen;
+    dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
     const copiedWav = path.join(showDir, 'Audio', 'Opener.wav');
     const savedShow = JSON.parse(fs.readFileSync(path.join(showDir, 'My Show.stageq'), 'utf8'));
     const inApp = await js(`({ file: window.__msp.S.show.cues.find((c) => c.type === 'audio').file, path: window.__msp.S.filePath, loaded: window.__msp.audio.buffers.has(${JSON.stringify(copiedWav)}) })`);
     check('Save Show with Audio copies the audio into the show folder', fs.existsSync(copiedWav) && fs.statSync(copiedWav).size === fs.statSync(wav).size && savedShow.audioFolder === true
-      && savedShow.cues.find((c) => c.type === 'audio').file === copiedWav && inApp.file === copiedWav && inApp.loaded, JSON.stringify(inApp));
+      && savedShow.cues.find((c) => c.type === 'audio').file === copiedWav && inApp.file === copiedWav && inApp.loaded
+      && asked === 'Copy Audio/Move Audio/Cancel' && fs.existsSync(wav), JSON.stringify({ ...inApp, asked }));
     // crash recovery: unsaved changes come back after a restart
     await js(`window.__msp.mutate(() => { window.__msp.S.show.scenes[0].name = 'Unsaved name'; })`);
     await sleep(900);

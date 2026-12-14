@@ -166,6 +166,7 @@ ipcMain.handle('show:open', async () => {
 
 ipcMain.handle('show:save', async (_e, { filePath, data, saveAs, withAudio }) => {
   let target = filePath;
+  let moveAudio = false; // only when asked for in Save Show with Audio; later saves always copy
   if (withAudio) {
     // Save into a folder the person picks, with copies of all the show's audio beside it.
     const r = await dialog.showOpenDialog(win, {
@@ -186,6 +187,15 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs, withAudio }) =>
       });
       if (c.response !== 0) return null;
     }
+    if (showFolder.audioFiles(data).length) {
+      const m = await dialog.showMessageBox(win, {
+        type: 'question', buttons: ['Copy Audio', 'Move Audio', 'Cancel'], defaultId: 0, cancelId: 2,
+        message: 'Copy or move the audio into the show folder?',
+        detail: 'Copy keeps your original files where they are.\n\nMove takes them out of their current folders, so any other show that uses the same files will need them found again.',
+      });
+      if (m.response === 2) return null;
+      moveAudio = m.response === 1;
+    }
     data.audioFolder = true;
   } else if (!target || saveAs) {
     const r = await dialog.showSaveDialog(win, {
@@ -200,10 +210,11 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs, withAudio }) =>
   let audio = null;
   if (data.audioFolder) {
     audio = await showFolder.collectAudio(data, path.dirname(target), (done, total, name) => {
-      if (win && !win.isDestroyed()) win.webContents.send('show:copy-progress', { done, total, name });
-    });
+      if (win && !win.isDestroyed()) win.webContents.send('show:copy-progress', { done, total, name, moving: moveAudio });
+    }, { move: moveAudio });
+    audio.moved = moveAudio;
     showFolder.applyMap(data, audio.map);
-    if (audio.copied || audio.missing.length) log('info', 'show', `audio folder: ${audio.copied} copied, ${audio.reused} already there, ${audio.missing.length} missing`);
+    if (audio.copied || audio.missing.length) log('info', 'show', `audio folder: ${audio.copied} ${moveAudio ? 'moved' : 'copied'}, ${audio.reused} already there, ${audio.missing.length} missing`);
   }
   // Write to a temp file then rename, so a crash mid-save never leaves a half-written show.
   const tmp = `${target}.saving`;

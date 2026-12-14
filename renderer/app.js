@@ -2598,7 +2598,7 @@ async function saveShow(saveAs, withAudio = false) {
   renderAll();
   const a = r.audio;
   if (a && a.missing.length) toast(`Saved ${basename(r.path)}, but ${a.missing.length} audio file${a.missing.length > 1 ? 's were' : ' was'} missing and not copied`, 'error');
-  else if (a && (withAudio || a.copied)) toast(`Saved ${basename(r.path)} with ${a.copied ? `${a.copied} audio file${a.copied > 1 ? 's' : ''} copied` : 'its audio'} into the show folder`);
+  else if (a && (withAudio || a.copied)) toast(`Saved ${basename(r.path)} with ${a.copied ? `${a.copied} audio file${a.copied > 1 ? 's' : ''} ${a.moved ? 'moved' : 'copied'}` : 'its audio'} into the show folder`);
   else toast(`Saved ${basename(r.path)}`);
   return true;
 }
@@ -2606,7 +2606,7 @@ async function saveShow(saveAs, withAudio = false) {
 // File → Save Show with Audio…: pick a folder; the show and copies of all its audio go there.
 function saveShowWithAudio() {
   const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
-  if (n) toast(`Choose a folder. The show and its ${n} audio file${n > 1 ? 's' : ''} will be saved there.`);
+  if (n) toast(`Choose a folder. Then choose to copy or move the show's ${n} audio file${n > 1 ? 's' : ''} into it.`);
   return saveShow(true, true);
 }
 
@@ -2868,7 +2868,7 @@ function wireEvents() {
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('keyup', onKeyUp, true);
   window.msp.onMenu(onMenu);
-  if (window.msp.onCopyProgress) window.msp.onCopyProgress((p) => toast(`Copying audio into the show folder… ${p.done + 1} of ${p.total}: ${p.name}`));
+  if (window.msp.onCopyProgress) window.msp.onCopyProgress((p) => toast(`${p.moving ? 'Moving' : 'Copying'} audio into the show folder… ${p.done + 1} of ${p.total}: ${p.name}`));
 
   $('#help-btn').addEventListener('click', () => openHelp());
   $('#fx-sandbox').addEventListener('click', () => (S.sandbox ? leaveSandbox(true) : enterSandbox()));
