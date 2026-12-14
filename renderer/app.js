@@ -2682,16 +2682,50 @@ function loadShowData(data, filePath) {
   else { S.dmxStatus = null; updateOutStatus(); }
 }
 
-async function saveShow(saveAs) {
+async function saveShow(saveAs, withAudio = false) {
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then save.', 'error'); return false; }
-  const p = await window.msp.saveShow(S.filePath, S.show, saveAs);
-  if (!p) return false;
-  S.filePath = p; S.dirty = false;
+  let r;
+  try { r = await window.msp.saveShow(S.filePath, S.show, saveAs, withAudio); } catch (e) {
+    toast(`Could not save: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
+    return false;
+  }
+  if (!r) return false;
+  if (withAudio) S.show.audioFolder = true;
+  if (r.audio) applyAudioMoves(r.audio.map);
+  S.filePath = r.path; S.dirty = false;
   updateTitle();
   writeAutosave();
   backupNow('save');
-  toast(`Saved ${basename(p)}`);
+  renderAll();
+  const a = r.audio;
+  if (a && a.missing.length) toast(`Saved ${basename(r.path)}, but ${a.missing.length} audio file${a.missing.length > 1 ? 's were' : ' was'} missing and not copied`, 'error');
+  else if (a && (withAudio || a.copied)) toast(`Saved ${basename(r.path)} with ${a.copied ? `${a.copied} audio file${a.copied > 1 ? 's' : ''} ${a.moved ? 'moved' : 'copied'}` : 'its audio'} into the show folder`);
+  else toast(`Saved ${basename(r.path)}`);
   return true;
+}
+
+// File → Save Show with Audio…: pick a folder; the show and copies of all its audio go there.
+function saveShowWithAudio() {
+  const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
+  if (n) toast(`Choose a folder. Then choose to copy or move the show's ${n} audio file${n > 1 ? 's' : ''} into it.`);
+  return saveShow(true, true);
+}
+
+// After audio was copied into the show folder: point cues at the copies, and keep what is
+// already loaded (decoded audio, waveforms) under the new paths so nothing has to reload.
+function applyAudioMoves(map) {
+  const moves = Object.entries(map || {});
+  if (!moves.length) return;
+  const fix = (show) => { for (const c of show.cues || []) if (c.type === 'audio' && map[c.file]) c.file = map[c.file]; };
+  fix(S.show);
+  const fixSnap = (j) => { try { const o = JSON.parse(j); fix(o); if (S.show.audioFolder) o.audioFolder = true; return JSON.stringify(o); } catch { return j; } };
+  S.undo = S.undo.map(fixSnap); S.redo = S.redo.map(fixSnap);
+  for (const [from, to] of moves) {
+    const entry = audio.buffers.get(from);
+    if (entry) audio.buffers.set(to, entry);
+    const peaks = audio.peaks.get(from) || entry?.peaks;
+    if (peaks) { audio.peaks.set(to, peaks); if (window.msp.savePeaks) window.msp.savePeaks(to, peaks).catch(() => {}); }
+  }
 }
 
 async function confirmDiscard() {
@@ -2706,9 +2740,13 @@ async function onMenu(cmd) {
   else if (cmd === 'open') {
     if (!(await confirmDiscard())) return;
     const r = await window.msp.openShow();
-    if (r) loadShowData(r.data, r.path);
+    if (r) {
+      loadShowData(r.data, r.path);
+      if (r.relinked) { S.dirty = true; updateTitle(); toast(`Found ${r.relinked} moved audio file${r.relinked > 1 ? 's' : ''} in the show's Audio folder. Save to keep the new locations.`); }
+    }
   } else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
+  else if (cmd === 'save-with-audio') saveShowWithAudio();
   else if (cmd === 'add-audio') addAudioFiles(await window.msp.openAudioDialog());
   else if (cmd === 'panic') panic();
   else if (cmd === 'blackout') setBlackout(!S.blackout);
@@ -2931,6 +2969,7 @@ function wireEvents() {
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('keyup', onKeyUp, true);
   window.msp.onMenu(onMenu);
+  if (window.msp.onCopyProgress) window.msp.onCopyProgress((p) => toast(`${p.moving ? 'Moving' : 'Copying'} audio into the show folder… ${p.done + 1} of ${p.total}: ${p.name}`));
 
   $('#help-btn').addEventListener('click', () => openHelp());
   $('#fx-sandbox').addEventListener('click', () => (S.sandbox ? leaveSandbox(true) : enterSandbox()));
@@ -4297,4 +4336,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, remoteStateJson, onRemoteCommand, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

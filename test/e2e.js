@@ -798,9 +798,14 @@ app.whenReady().then(async () => {
     await js(`(() => { const m = window.__msp; m.stopAll(0); m.S.selectedCueId = m.S.show.cues[0].id; m.S.standbyEnd = false; m.renderAll(); })()`);
     await sleep(300);
     await tjs(`document.querySelector('#go').click()`);
-    await sleep(700);
-    const rgo = await js(`(() => { const m = window.__msp; return { running: m.S.runs.has(m.S.show.cues[0].id) }; })()`);
-    const tplay = await tjs(`({ now: document.querySelectorAll('#playing .now').length, running: document.querySelectorAll('#cues .cue.running').length })`);
+    let rgo = {}, tplay = {};
+    for (let i = 0; i < 30; i++) {
+      await sleep(100);
+      rgo = await js(`(() => { const m = window.__msp; return { running: m.S.runs.has(m.S.show.cues[0].id) }; })()`);
+      tplay = await tjs(`({ now: document.querySelectorAll('#playing .now').length, running: document.querySelectorAll('#cues .cue.running').length })`);
+      if (rgo.running && tplay.now && tplay.running) break;
+    }
+    rgo.dbg = await js(`(() => { const m = window.__msp; return { sel: m.S.selectedCueId, c0: m.S.show.cues[0].id, end: m.S.standbyEnd, file: m.S.show.cues[0].file, missing: [...m.S.missing], toast: document.querySelector('#toast')?.textContent, runs: m.S.runs.size }; })()`);
     check('GO on the remote fires the cue and the remote shows it playing', rgo.running && tplay.now >= 1 && tplay.running >= 1, JSON.stringify({ rgo, tplay }));
     await tablet.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-tablet.png', img.toPNG()));
     await tjs(`document.querySelector('[data-cmd="panic"]').click()`);
@@ -838,6 +843,24 @@ app.whenReady().then(async () => {
     await sleep(300);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/help.png', img.toPNG()));
     check('F1 opens help', await js(`!document.querySelector('#help').classList.contains('hidden')`));
+    // Save Show with Audio: the show and a copy of its audio go into the folder picked.
+    const { dialog } = require('electron');
+    const showDir = path.join(tmp, 'My Show');
+    fs.mkdirSync(showDir);
+    const realOpen = dialog.showOpenDialog;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [showDir] });
+    const realBox = dialog.showMessageBox; let asked = '';
+    dialog.showMessageBox = async (_w, o) => { asked = o.buttons.join('/'); return { response: 0 }; }; // Copy Audio
+    await js(`window.__msp.onMenu('save-with-audio')`);
+    for (let i = 0; i < 40 && !fs.existsSync(path.join(showDir, 'My Show.stageq')); i++) await sleep(100);
+    await sleep(300);
+    dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
+    const copiedWav = path.join(showDir, 'Audio', 'Opener.wav');
+    const savedShow = JSON.parse(fs.readFileSync(path.join(showDir, 'My Show.stageq'), 'utf8'));
+    const inApp = await js(`({ file: window.__msp.S.show.cues.find((c) => c.type === 'audio').file, path: window.__msp.S.filePath, loaded: window.__msp.audio.buffers.has(${JSON.stringify(copiedWav)}) })`);
+    check('Save Show with Audio copies the audio into the show folder', fs.existsSync(copiedWav) && fs.statSync(copiedWav).size === fs.statSync(wav).size && savedShow.audioFolder === true
+      && savedShow.cues.find((c) => c.type === 'audio').file === copiedWav && inApp.file === copiedWav && inApp.loaded
+      && asked === 'Copy Audio/Move Audio/Cancel' && fs.existsSync(wav), JSON.stringify({ ...inApp, asked }));
     // crash recovery: unsaved changes come back after a restart
     await js(`window.__msp.mutate(() => { window.__msp.S.show.scenes[0].name = 'Unsaved name'; })`);
     await sleep(900);
