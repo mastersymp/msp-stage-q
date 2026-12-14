@@ -5,6 +5,7 @@ const fs = require('fs/promises');
 const { DmxOutputManager } = require('./src/dmx-output');
 const updater = require('./src/updater');
 const peakCache = require('./src/peak-cache');
+const showFolder = require('./src/show-folder');
 const { Logger } = require('./src/logger');
 const bugReport = require('./src/bug-report');
 const os = require('os');
@@ -88,6 +89,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenu('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenu('save-as') },
+        { label: 'Save Show with Audio…', click: () => sendMenu('save-with-audio') },
         { type: 'separator' },
         { label: 'Add Audio Cues…', accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenu('add-audio') },
         { type: 'separator' },
@@ -157,12 +159,35 @@ ipcMain.handle('show:open', async () => {
   });
   if (r.canceled || !r.filePaths[0]) return null;
   const text = await fs.readFile(r.filePaths[0], 'utf8');
-  return { path: r.filePaths[0], data: JSON.parse(text) };
+  const data = JSON.parse(text);
+  const relinked = await showFolder.relinkFromFolder(data, path.dirname(r.filePaths[0]));
+  return { path: r.filePaths[0], data, relinked };
 });
 
-ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
+ipcMain.handle('show:save', async (_e, { filePath, data, saveAs, withAudio }) => {
   let target = filePath;
-  if (!target || saveAs) {
+  if (withAudio) {
+    // Save into a folder the person picks, with copies of all the show's audio beside it.
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Choose a folder for this show and its audio',
+      message: 'The show and a copy of every audio file it uses will be saved in this folder.',
+      buttonLabel: 'Save Here',
+      defaultPath: filePath ? path.dirname(filePath) : app.getPath('documents'),
+      properties: ['openDirectory', 'createDirectory', 'promptToCreate'],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const dir = r.filePaths[0];
+    const name = filePath ? path.basename(filePath, path.extname(filePath)) : path.basename(dir);
+    target = path.join(dir, `${name || 'Untitled'}.stageq`);
+    if (target !== filePath && (await fs.access(target).then(() => true, () => false))) {
+      const c = await dialog.showMessageBox(win, {
+        type: 'warning', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1,
+        message: `"${path.basename(target)}" already exists in this folder. Replace it?`,
+      });
+      if (c.response !== 0) return null;
+    }
+    data.audioFolder = true;
+  } else if (!target || saveAs) {
     const r = await dialog.showSaveDialog(win, {
       title: 'Save show',
       defaultPath: target || 'Untitled.stageq',
@@ -171,12 +196,21 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
     if (r.canceled || !r.filePath) return null;
     target = r.filePath;
   }
+  // A show saved with its audio keeps its Audio folder complete: songs added since are copied in too.
+  let audio = null;
+  if (data.audioFolder) {
+    audio = await showFolder.collectAudio(data, path.dirname(target), (done, total, name) => {
+      if (win && !win.isDestroyed()) win.webContents.send('show:copy-progress', { done, total, name });
+    });
+    showFolder.applyMap(data, audio.map);
+    if (audio.copied || audio.missing.length) log('info', 'show', `audio folder: ${audio.copied} copied, ${audio.reused} already there, ${audio.missing.length} missing`);
+  }
   // Write to a temp file then rename, so a crash mid-save never leaves a half-written show.
   const tmp = `${target}.saving`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
   await fs.rename(tmp, target);
   app.addRecentDocument(target);
-  return target;
+  return { path: target, audio };
 });
 
 ipcMain.handle('show:confirm-discard', async () => {
@@ -339,7 +373,11 @@ ipcMain.handle('update:install', async (e) => {
 });
 
 ipcMain.handle('show:read', async (_e, p) => {
-  try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; }
+  try {
+    const data = JSON.parse(await fs.readFile(p, 'utf8'));
+    await showFolder.relinkFromFolder(data, path.dirname(p));
+    return data;
+  } catch { return null; }
 });
 
 // ---------- App lifecycle ----------

@@ -154,7 +154,7 @@ export const HELP_SECTIONS = [
   {
     id: 'files', title: 'Saving and files',
     html: `
-      <p>Shows are saved as <code>.stageq</code> files (File → Save, ⌘S). Audio is linked, not copied, so keep your songs in the same place, or use <b>Replace file…</b> in the inspector if they move. StageQ also autosaves after every change, so an unexpected quit doesn't lose work.</p>
+      <p>Shows are saved as <code>.stageq</code> files (File → Save, ⌘S). Audio is linked, not copied, so keep your songs in the same place, or use <b>Replace file…</b> in the inspector if they move. To keep everything together, use <b>File → Save Show with Audio…</b>: pick a folder, and StageQ saves the show there with a copy of every song in an <b>Audio</b> folder beside it. Songs load faster from a local drive, the whole folder can go to another computer or a USB stick, and later saves copy any newly added songs in too. StageQ also autosaves after every change, so an unexpected quit doesn't lose work.</p>
       <p>⌘Z and ⇧⌘Z undo and redo almost any edit.</p>`,
   },
   {
