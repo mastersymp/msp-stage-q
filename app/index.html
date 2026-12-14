@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'" />
+  <title>MSP StageQ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="StageQ" />
+  <meta name="theme-color" content="#0e0e0b" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-256.png" />
+  <link rel="icon" href="icon-256.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="splash">
+    <div class="lockA">
+      <img class="mlogo" src="brand/msp-logo.png" alt="MSP" />
+      <i class="vbar"></i>
+      <div class="aw"><b>STAGE<em>Q</em></b><span>PLAYBACK · LIGHTING · TIMECODE</span></div>
+    </div>
+  </div>
+  <header id="topbar">
+    <div class="brand" title="MSP StageQ"><img class="mlogo" src="brand/msp-logo.png" alt="MSP" /><i class="lrule"></i><span class="mword">STAGE<em>Q</em></span></div>
+    <button id="go-btn" title="GO (Space)">GO</button>
+    <div id="standby">
+      <div class="label">Standby</div>
+      <div id="standby-name">—</div>
+    </div>
+    <div class="transport">
+      <button id="pause-btn" title="Pause / resume all (P)">Pause</button>
+      <button id="stopall-btn" title="Fade out all audio (.)">Stop all</button>
+      <button id="panic-btn" class="danger" title="Panic: stop everything now (Esc)">Panic</button>
+    </div>
+    <div id="clock">
+      <div id="clock-pos">0:00.00</div>
+      <div id="clock-sub"><span id="clock-remain">-0:00</span> <span id="clock-tc" title="SMPTE timecode being sent">--:--:--:--</span></div>
+    </div>
+    <div id="master">
+      <label>GM <input type="range" id="gm" min="0" max="100" value="100" data-default="100" /></label>
+      <span id="gm-val" data-for="gm">100%</span>
+      <button id="blackout-btn" title="Blackout (B)">Blackout</button>
+      <button id="house-btn" title="House lights: a working light that overrides everything (H)">House</button>
+    </div>
+    <div id="outstatus" title="DMX output. Click to choose or reconnect." role="button" tabindex="0"><span class="dot"></span><span id="outstatus-text">No DMX output</span></div>
+    <div id="wallclock" title="Time of day. Click to switch between 12- and 24-hour."><div id="wall-time">--:--:--</div><div id="wall-date"></div></div>
+  </header>
+
+  <nav id="tabs">
+    <button id="file-btn" class="web-only" title="New, open, save and export shows">File ▾</button>
+    <button data-tab="show" class="active">Show</button>
+    <button data-tab="live">Live</button>
+    <button data-tab="scenes">Scenes &amp; FX</button>
+    <button data-tab="stage">Stage</button>
+    <button data-tab="patch">Patch</button>
+    <button data-tab="settings">Settings</button>
+    <button id="remote-btn" class="web-only" title="Use this tablet to control StageQ on a computer">Control a computer</button>
+    <div class="spacer"></div>
+    <button id="sandbox-btn" class="sandbox-btn hidden" title="Leave the sandbox, keeping changes (S)">Sandbox on</button>
+    <span id="showname"></span>
+    <button id="panels-btn" title="Show or hide the panels on this page">▤ Panels</button>
+    <button id="help-btn" title="How to Use (F1)">? Help</button>
+  </nav>
+  <div id="panels-menu" class="hidden"></div>
+  <div id="dmx-menu" class="hidden"></div>
+  <div id="notice-bar" class="hidden"></div>
+  <div id="sandbox-bar" class="hidden">
+    <b>SANDBOX</b>
+    <span id="sandbox-msg">Try anything. The rig is holding its last look, and only the virtual stage shows your changes.</span>
+    <div class="spacer"></div>
+    <label title="Send what you're trying to the real lights too"><input type="checkbox" id="sandbox-rig" /> Send to rig</label>
+    <button id="sandbox-keep" class="primary">Keep changes</button>
+    <button id="sandbox-discard">Throw away</button>
+  </div>
+
+  <main>
+    <section id="tab-show" class="tab active">
+      <div id="show-top">
+        <div id="cuelist-panel" class="panel">
+          <div class="toolbar">
+            <button id="add-audio" title="Add audio cues (or drag files here)">+ Audio</button>
+            <button id="add-light" title="Add a lighting cue">+ Light</button>
+            <button id="add-stop" title="Add a stop-all cue">+ Stop</button>
+            <div class="spacer"></div>
+            <label class="edit-toggle" title="Show the live stage view on this page (hide it for audio-only shows)"><input type="checkbox" id="show-stage-toggle" checked /> Stage view</label>
+            <button id="cue-up" title="Move up (⌘↑)">↑</button>
+            <button id="cue-down" title="Move down (⌘↓)">↓</button>
+            <button id="cue-del" title="Delete cue">Delete</button>
+          </div>
+          <div id="cuelist-scroll">
+            <table id="cuelist">
+              <thead><tr><th class="c-sb"></th><th class="c-num">#</th><th>Name</th><th class="c-type">Type</th><th class="c-dur">Duration</th><th class="c-follow">Then</th><th class="c-state">Status</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <div id="drop-hint">Drop audio files here, or click + Audio</div>
+          </div>
+        </div>
+        <div id="right-col">
+          <div id="insp-slot-side"><div id="inspector" class="panel"></div></div>
+          <div id="mini-stage-panel" class="panel">
+            <canvas id="mini-stage" title="Live stage preview (Stage tab to edit)"></canvas>
+          </div>
+        </div>
+      </div>
+      <div id="timeline-panel" class="panel">
+        <div class="toolbar" id="tl-toolbar">
+          <div class="seg tl-view hidden" id="tl-view"><button data-view="wave" class="on" title="Show the waveform and lighting (I)">Waveform</button><button data-view="info" title="Show the cue info (I)">Cue info</button></div>
+          <strong id="tl-title">Lighting timeline</strong>
+          <span class="muted" id="tl-hint">Click to set cursor (or seek while playing) · double-click to add a look · drag markers · right-click deletes · ⌘-scroll zooms</span>
+          <div class="spacer"></div>
+          <label>Look <select id="tl-scene"></select></label>
+          <label title="Snap markers to a grid while dragging or adding"><input type="checkbox" id="tl-snap" /> Snap to grid</label>
+          <select id="tl-grid" title="Grid size">
+            <option value="0.1">0.1 s</option><option value="0.25">¼ s</option><option value="0.5">½ s</option><option value="1">1 s</option>
+            <option value="beat">Beat</option><option value="bar">Bar (4 beats)</option>
+          </select>
+          <label>Fade <input id="tl-fade" type="number" min="0" step="0.1" value="1" class="num" />s</label>
+          <button id="tl-add" title="Add look at playhead / cursor (M)">Add at playhead</button>
+          <button id="tl-record" title="Arm: number keys 1-9 drop scene 1-9 at the playhead (R)">● Rec</button>
+          <label id="tl-preview-wrap" title="While nothing is playing: the lights (rig and virtual stage) show the timeline's look at the blue cursor"><input type="checkbox" id="tl-preview" /> Live preview</label><span id="tl-following" class="muted small hidden">Playing: lights follow the song</span>
+          <button id="tl-play-cursor" title="Play this cue from the cursor">▶ From cursor</button>
+          <button id="tl-zoom-out">−</button><button id="tl-zoom-in">+</button><button id="tl-fit">Fit</button>
+          <select id="insp-pos" title="Where the cue info goes">
+            <option value="under">Cue info: under waveform</option>
+            <option value="swap">Cue info: swap with waveform</option>
+            <option value="side">Cue info: beside cue list</option>
+          </select>
+        </div>
+        <canvas id="tl-canvas"></canvas>
+        <div id="insp-slot-swap"></div>
+        <div id="tl-events-scroll"><table id="tl-events"><thead><tr><th>Time</th><th>Look / chase / effect</th><th>Fade (s)</th><th>Length (s)</th><th></th></tr></thead><tbody></tbody></table></div>
+        <div id="insp-slot-under"></div>
+      </div>
+      <div id="insp-slot-bottom"></div>
+    </section>
+
+    <section id="tab-live" class="tab">
+      <div class="panel" id="live-panel">
+        <div class="toolbar">
+          <button id="tap-btn" class="tap" title="Tap tempo (T)">TAP</button>
+          <label>BPM <input id="live-bpm" type="number" min="20" max="300" step="0.1" class="num" /></label>
+          <span id="beat-dot" class="beat"></span>
+          <button id="back-to-show" class="primary" title="Let go of every Live button and hand-aimed mover, and fade back to what the show is doing (⇧X)">⟲ Back to show</button>
+          <label title="How long Back to show takes to fade">in <input id="back-fade" type="number" min="0" max="30" step="0.5" class="num" /> s</label>
+          <button id="release-all" title="Release all live buttons (X)">Release all</button>
+          <label>Live master <input type="range" id="live-master" min="0" max="100" value="100" data-default="100" data-unit="%" /></label>
+          <div class="spacer"></div>
+          <label>Columns <select id="live-cols"></select></label>
+          <label title="Buttons that touch each other take turns: turning one on turns the others it touches off (leave a gap to let them stack)"><input type="checkbox" id="live-touch" /> Touching buttons take turns</label>
+          <label class="edit-toggle"><input type="checkbox" id="live-edit" /> Edit buttons</label>
+          <button id="live-add" class="primary">+ Button</button>
+        </div>
+        <div id="live-grid"></div>
+      </div>
+      <div id="live-right">
+        <div class="panel" id="live-stage-panel">
+          <div class="lsp-head"><strong>Stage</strong><span class="muted small">live output</span><div class="spacer"></div>
+            <button id="live-stage-size" class="link" title="Make the stage view bigger or smaller">Bigger</button></div>
+          <canvas id="live-stage" title="Live stage preview (double-click to open the Stage tab)"></canvas>
+        </div>
+        <div class="panel" id="live-side"></div>
+      </div>
+    </section>
+
+    <section id="tab-scenes" class="tab">
+      <div id="scene-list-panel" class="panel">
+        <div class="seg" id="looks-mode">
+          <button data-mode="scenes" class="on">Scenes</button><button data-mode="chases">Chases</button><button data-mode="effects">Effects</button>
+        </div>
+        <div class="toolbar">
+          <button id="scene-new">+ New</button>
+          <button id="scene-dup">Duplicate</button>
+          <button id="scene-del">Delete</button>
+          <select id="looks-preset" class="hidden" title="Add a ready-made chase or effect"></select>
+        </div>
+        <ul id="scene-list"></ul>
+      </div>
+      <div id="scene-editor" class="panel"></div>
+      <div id="fx-right">
+        <div class="panel" id="fx-stage-panel">
+          <div class="lsp-head"><strong>Stage preview</strong><span class="muted small">shows what you're editing</span></div>
+          <canvas id="fx-stage" title="Preview of what you're editing (double-click to open the Stage tab)"></canvas>
+        </div>
+        <div class="panel" id="fx-sandbox-panel">
+          <button id="fx-sandbox" class="sandbox-btn" title="Try out lights and effects. Nothing is kept unless you choose Keep changes (S)">Try in sandbox</button>
+          <p class="muted small">The preview always shows the scene, chase or effect you've selected. Tick <b>Send to rig</b> to see it on the real lights. Use the <b>sandbox</b> to experiment freely: the rig holds its look, and you can keep or throw away everything you changed.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-stage" class="tab">
+      <div class="panel" id="stage-panel">
+        <div class="toolbar" id="stage-toolbar">
+          <strong>Virtual stage</strong>
+          <span class="muted">Drag fixtures to place them. Shift-click to select several, then line them up. Guides show when a fixture lines up with another. It shows the live DMX output, so it works with or without a real rig.</span>
+          <div class="spacer"></div>
+          <label><input type="checkbox" id="stage-snap" /> Snap to grid</label>
+          <label><input type="checkbox" id="stage-guides" checked /> Guides</label>
+          <button id="stage-align-row" title="Line up selected fixtures in a row (Shift-click to select several)">Line up row</button>
+          <button id="stage-align-col" title="Line up selected fixtures in a column">Line up column</button>
+          <button id="stage-distribute" title="Space selected fixtures evenly">Space evenly</button>
+          <button id="stage-arrange">Arrange on truss</button>
+          <button id="stage-add-text" title="Add a text label to the stage, such as DJ, Choir or Stage left">+ Text</button>
+          <select id="stage-add-truss" title="Add truss to the stage. Drag lights onto it to hang them; they move with it.">
+            <option value="">+ Add truss…</option>
+            <option value="box">Box truss</option><option value="tri">Triangle truss</option><option value="pipe">Pipe / bar</option>
+            <option value="tower">Tower</option><option value="circle">Circle truss</option><option value="goalpost">Goalpost (2 towers + truss)</option>
+          </select>
+          <label>Background <input type="color" id="stage-bg" /></label>
+          <label>Floor <input type="range" id="stage-floor" min="50" max="98" data-default="86" data-unit="%" /></label>
+          <label>Haze <input type="range" id="stage-haze" min="0" max="100" data-default="50" data-unit="%" /></label>
+          <label><input type="checkbox" id="stage-labels" /> Labels</label>
+          <label title="The backdrop and floor show the light the fixtures throw on them, with colours mixing where beams overlap"><input type="checkbox" id="stage-real" /> Light the set</label>
+          <label title="What colour the backdrop is under white light">Set <input type="color" id="stage-wall" /></label>
+          <label title="What colour the floor is under white light">Floor <input type="color" id="stage-floortone" /></label>
+          <button id="stage-backdrop" title="A photo of your stage, venue or backdrop. The lights fall on it.">Backdrop image…</button>
+          <button id="stage-backdrop-clear" class="link hidden">remove image</button>
+          <input type="file" id="stage-backdrop-file" accept="image/*" class="hidden" />
+        </div>
+        <canvas id="stage-canvas"></canvas>
+      </div>
+      <div class="panel" id="stage-props"></div>
+    </section>
+
+    <section id="tab-patch" class="tab">
+      <div class="panel" id="patch-panel"></div>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <div class="panel" id="settings-panel"></div>
+    </section>
+  </main>
+
+  <div id="bug-dlg" class="hidden">
+    <div class="bug-card">
+      <h2>Report a bug</h2>
+      <p class="muted small">This sends the details below to MSP. Nothing is sent until you press Send, and you can see exactly what goes.</p>
+      <label class="bug-lbl">What happened, and what were you doing?
+        <textarea id="bug-what" rows="4" placeholder="For example: I pressed GO on cue 4 and the lights didn't change. The ultraDMX was plugged in."></textarea></label>
+      <label class="bug-lbl">Your email or phone (optional, if you'd like a reply)
+        <input id="bug-contact" maxlength="200" placeholder="Leave blank to stay anonymous" /></label>
+      <label class="bug-inc"><input type="checkbox" id="bug-log" checked /> Include the recent log (errors, DMX connects and drops, updates; no show content)</label>
+      <div class="muted small">The report will contain:</div>
+      <pre id="bug-preview"></pre>
+      <div class="bug-acts">
+        <button id="bug-send" class="primary">Send report</button>
+        <button id="bug-copy">Copy report</button>
+        <button id="bug-reveal" class="link">Show log file</button>
+        <div class="spacer"></div>
+        <button id="bug-close">Cancel</button>
+      </div>
+      <p id="bug-msg" class="muted small"></p>
+    </div>
+  </div>
+  <div id="help" class="hidden">
+    <div class="help-card">
+      <div class="help-head">
+        <div class="brand"><img class="mlogo" src="brand/msp-logo.png" alt="MSP" /><i class="lrule"></i><span class="mword">STAGE<em>Q</em></span></div>
+        <h1>How to Use</h1>
+        <div class="spacer"></div>
+        <button id="help-close">Close</button>
+      </div>
+      <div class="help-main">
+        <nav id="help-toc"></nav>
+        <div id="help-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ctxmenu" class="hidden" role="menu"></div>
+  <div id="toast"></div>
+  <script type="module" src="web-platform.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
