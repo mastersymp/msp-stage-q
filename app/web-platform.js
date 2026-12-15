@@ -3,7 +3,7 @@
 // browser's own storage (IndexedDB) on the tablet, so the app works with no network.
 // Lighting, DMX and the desktop-only bits are switched off (the page gets class "web").
 
-const WEB_VERSION = '1.2.4';
+const WEB_VERSION = '1.2.5';
 
 if (!window.msp) {
   const DB_NAME = 'stageq';
