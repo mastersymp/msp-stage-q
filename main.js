@@ -9,6 +9,7 @@ const showFolder = require('./src/show-folder');
 const { Logger } = require('./src/logger');
 const bugReport = require('./src/bug-report');
 const { RemoteServer } = require('./src/remote-server');
+const { RecentShows, checkShow } = require('./src/recent-shows');
 const QRCode = require('qrcode');
 const os = require('os');
 
@@ -66,6 +67,19 @@ function createWindow() {
 
 function sendMenu(cmd) { if (win) win.webContents.send('menu', cmd); }
 
+// File → Open Recent: the same list as the start screen.
+function recentMenu() {
+  const items = recent.items.slice(0, 15).map((e) => ({
+    label: e.name, sublabel: path.dirname(e.path),
+    click: () => { if (win) win.webContents.send('show:open-recent', e.path); },
+  }));
+  return [
+    ...(items.length ? items : [{ label: 'No recent shows', enabled: false }]),
+    { type: 'separator' },
+    { label: 'Clear Menu', enabled: items.length > 0, click: async () => { await recent.clear().catch(() => {}); buildMenu(); if (win) win.webContents.send('recent:changed'); } },
+  ];
+}
+
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const template = [
@@ -88,6 +102,8 @@ function buildMenu() {
       submenu: [
         { label: 'New Show', accelerator: 'CmdOrCtrl+N', click: () => sendMenu('new') },
         { label: 'Open Show…', accelerator: 'CmdOrCtrl+O', click: () => sendMenu('open') },
+        { label: 'Open Recent', submenu: recentMenu() },
+        { label: 'Start Screen…', click: () => sendMenu('start-screen') },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenu('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenu('save-as') },
@@ -156,6 +172,28 @@ ipcMain.handle('file:exists', async (_e, filePath) => {
   try { await fs.access(filePath); return true; } catch { return false; }
 });
 
+// ---------- Recent shows (start screen, File → Open Recent) ----------
+
+const recent = new RecentShows(path.join(app.getPath('userData'), 'recent-shows.json'));
+async function rememberShow(file, data) {
+  try { await recent.add(file, data); app.addRecentDocument(file); buildMenu(); } catch (e) { log('warn', 'show', `recent list: ${e.message || e}`); }
+}
+
+// Read a show file and find its songs in its show folder. Never throws: a show on a drive
+// that was just unplugged comes back as { error, state } for the start screen to explain.
+async function readShowFile(file) {
+  let text;
+  try { text = await fs.readFile(file, 'utf8'); } catch (e) {
+    const st = await checkShow(file);
+    return { error: e.code === 'ENOENT' || st.state !== 'ok' ? 'not-found' : String(e.message || e), ...st };
+  }
+  let data;
+  try { data = JSON.parse(text); } catch { return { error: 'not-a-show' }; }
+  if (!data || data.format !== 'msp-show') return { error: 'not-a-show' };
+  const relinked = await showFolder.relinkFromFolder(data, path.dirname(file)).catch(() => 0);
+  return { path: file, data, relinked };
+}
+
 ipcMain.handle('show:open', async () => {
   const r = await dialog.showOpenDialog(win, {
     title: 'Open show',
@@ -163,15 +201,41 @@ ipcMain.handle('show:open', async () => {
     filters: [{ name: 'MSP StageQ show', extensions: ['stageq', 'mspshow', 'json'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
-  const text = await fs.readFile(r.filePaths[0], 'utf8');
-  const data = JSON.parse(text);
-  const relinked = await showFolder.relinkFromFolder(data, path.dirname(r.filePaths[0]));
-  return { path: r.filePaths[0], data, relinked };
+  const res = await readShowFile(r.filePaths[0]);
+  if (res.error === 'not-a-show') throw new Error('That file is not an MSP StageQ show, or it is damaged.');
+  if (res.error) throw new Error(`Could not open the show: ${res.error}`);
+  rememberShow(res.path, res.data);
+  return res;
 });
+
+ipcMain.handle('show:open-path', async (_e, file) => {
+  const res = await readShowFile(String(file || ''));
+  if (!res.error) rememberShow(res.path, res.data);
+  return res;
+});
+ipcMain.handle('recent:list', () => recent.list());
+ipcMain.handle('recent:remove', async (_e, file) => { await recent.remove(String(file || '')); buildMenu(); return true; });
+ipcMain.handle('recent:clear', async () => { await recent.clear(); buildMenu(); return true; });
+
+// A show double-clicked in Finder / Explorer (or dropped on the Dock icon) opens straight away.
+let launchFile = process.platform === 'win32' || process.platform === 'linux'
+  ? process.argv.slice(1).find((a) => /\.(stageq|mspshow)$/i.test(a) && !a.startsWith('-')) || null : null;
+app.on('open-file', (e, file) => {
+  e.preventDefault();
+  if (win && !win.isDestroyed() && win.__booted) win.webContents.send('show:open-recent', file);
+  else launchFile = file;
+});
+ipcMain.handle('app:launch-file', () => { const f = launchFile; launchFile = null; if (win) win.__booted = true; return f; });
 
 ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
   let target = filePath;
   let moveAudio = false; // only on the first save into a folder; later saves always copy
+  if (target && !saveAs && !(await fs.access(path.dirname(target)).then(() => true, () => false))) {
+    const st = await checkShow(target);
+    throw new Error(st.state === 'drive'
+      ? `the drive "${st.drive}" isn't connected. Plug it in and save again, or use Save As to save somewhere else.`
+      : 'the show\'s folder isn\'t there any more (moved, renamed or on a drive that isn\'t connected). Use Save As to save somewhere else.');
+  }
   if (!target || saveAs) {
     // Like QLab: a new show gets its own folder, with the show file and an Audio folder inside.
     const r = await dialog.showSaveDialog(win, {
@@ -219,7 +283,7 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
   const tmp = `${target}.saving`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
   await fs.rename(tmp, target);
-  app.addRecentDocument(target);
+  rememberShow(target, data);
   return { path: target, audio, audioFolder: data.audioFolder || false };
 });
 
@@ -440,11 +504,8 @@ ipcMain.handle('remote:status', (_e, addr) => { if (typeof addr === 'string') re
 ipcMain.on('remote:state', (_e, json, kind) => remote.setState(json, kind));
 
 ipcMain.handle('show:read', async (_e, p) => {
-  try {
-    const data = JSON.parse(await fs.readFile(p, 'utf8'));
-    await showFolder.relinkFromFolder(data, path.dirname(p));
-    return data;
-  } catch { return null; }
+  const res = await readShowFile(String(p || ''));
+  return res.error ? null : res.data;
 });
 
 // ---------- App lifecycle ----------
@@ -465,6 +526,7 @@ app.whenReady().then(() => {
     copyright: 'MasterSym Productions',
     iconPath: path.join(__dirname, 'renderer', 'brand', 'icon-256.png'),
   });
+  recent.load().catch(() => {}).then(() => buildMenu());
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

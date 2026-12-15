@@ -179,7 +179,7 @@ table.patch input:not(.num) { width: 180px; }
 #dmx-monitor .a { font-size: 8px; color: var(--muted); } #dmx-monitor .v { font-size: 11px; }
 table.keys td { padding: 3px 8px; } table.keys td:first-child { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace; color: var(--ch); width: 110px; }
 
-#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(80px); background: #1a1a14; color: #fff; font-weight: 600; padding: 12px 18px; border-radius: 10px; transition: transform .2s; pointer-events: none; z-index: 10; max-width: 70vw; }
+#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(80px); background: #1a1a14; color: #fff; font-weight: 600; padding: 12px 18px; border-radius: 10px; transition: transform .2s; pointer-events: none; z-index: 70; max-width: 70vw; }
 #toast.show { transform: translateX(-50%) translateY(0); }
 #toast.error { background: #8e1f1f; }
 
@@ -649,3 +649,39 @@ html.phone #tab-perform.active { display: grid; grid-template-columns: 1fr; grid
   html.phone #notice-bar > span { -webkit-line-clamp: 1; }
   html.phone #notice-bar { padding: 3px 10px; }
 }
+
+/* start screen (renderer/start.js): recent shows, New, Open */
+html.web .desktop-only { display: none !important; }
+#start { position: fixed; inset: 0; z-index: 45; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 30px; }
+.sq-card { width: min(920px, 100%); height: min(580px, 100%); display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 20px 60px #0008; }
+.sq-left { width: 270px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 26px 20px 18px; background: var(--panel2); border-right: 1px solid var(--line); }
+.sq-brand { align-self: center; margin-bottom: 2px; }
+.sq-brand .mlogo { height: 64px; }
+.sq-brand .lrule { width: 110px; height: 3px; margin: 5px 0 6px; }
+.sq-brand .mword { font-size: 20px; letter-spacing: 4px; margin-right: -4px; }
+.sq-ver { text-align: center; margin-bottom: 14px; }
+.sq-left > button { text-align: left; padding: 9px 12px; font-size: 14px; }
+.sq-left label { line-height: 1.35; }
+.sq-right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sq-head { display: flex; align-items: center; padding: 14px 18px 10px; border-bottom: 4px solid; border-image: var(--msp-gradient) 1; }
+.sq-head h2 { font: 800 18px Figtree, sans-serif; color: var(--ch); margin: 0; }
+.sq-list { flex: 1; overflow: auto; padding: 6px; outline: none; }
+.sq-empty { text-align: center; padding: 70px 20px; line-height: 1.6; }
+.sq-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 12px; border-radius: 8px; cursor: default; border: 1px solid transparent; }
+.sq-row:hover { background: var(--hover); }
+.sq-row.sel { background: var(--sel); border-color: color-mix(in srgb, var(--acc) 50%, transparent); }
+.sq-main { flex: 1; min-width: 0; }
+.sq-name { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sq-path { color: var(--muted); font: 11px 'IBM Plex Mono', ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.sq-side { flex: none; text-align: right; font-size: 12px; }
+.sq-when { color: var(--text); }
+.sq-meta { color: var(--muted); font-size: 11px; }
+.sq-row.off .sq-name, .sq-row.off .sq-path { opacity: .5; }
+.sq-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px dashed var(--line); }
+.sq-x { flex: none; width: 24px; height: 24px; padding: 0; line-height: 1; font-size: 16px; background: none; border-color: transparent; color: var(--muted); visibility: hidden; }
+.sq-row:hover .sq-x, .sq-row.sel .sq-x { visibility: visible; }
+.sq-x:hover { color: var(--danger); border-color: var(--danger); }
+.sq-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.sq-msg { min-width: 0; line-height: 1.35; }
+.sq-msg.bad { color: var(--danger); }
+.sq-foot button { padding: 6px 14px; }
