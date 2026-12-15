@@ -33,9 +33,12 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 // ---------------------------------------------------------------- per-computer preferences
 
-const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
+const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'swap', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
 if (IS_WEB) { prefs.showStage = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
+// 1.4.3: "swap with the waveform" became the one standard layout; the others are legacy options
+// in Settings → Appearance. Move everyone to it once.
+if (!prefs.inspectorSwapStd) { prefs.inspectorPos = 'swap'; prefs.inspectorSwapStd = true; localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 function savePrefs() { localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 let keymap = mergeKeymap(JSON.parse(localStorage.getItem('msp-keymap') || 'null'));
 function saveKeymap() { localStorage.setItem('msp-keymap', JSON.stringify(keymap)); }
@@ -2182,8 +2185,8 @@ async function renderSettings() {
           ${[['system', 'Match my computer'], ['dark', 'Dark'], ['light', 'Light']].map(([v, n]) => `<option value="${v}" ${uiTheme() === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
         <label class="lighting-only"><input type="checkbox" id="pref-showStage" ${prefs.showStage !== false ? 'checked' : ''}/> Show the stage view on the Show page</label>
-        <label>Cue info <select id="pref-inspectorPos">
-          ${[['under', 'Full width under the waveform'], ['swap', 'Swap with the waveform (Waveform / Cue info toggle)'], ['side', 'Beside the cue list']].map(([v, n]) => `<option value="${v}" ${prefs.inspectorPos === v ? 'selected' : ''}>${n}</option>`).join('')}
+        <label title="Swap with the waveform is the standard layout. The other two are the older layouts, kept for anyone who prefers them.">Cue info <select id="pref-inspectorPos">
+          ${[['swap', 'Swap with the waveform (Waveform / Cue info buttons)'], ['under', 'Legacy: full width under the waveform'], ['side', 'Legacy: beside the cue list']].map(([v, n]) => `<option value="${v}" ${prefs.inspectorPos === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
       </div>`, 'Saved on this computer.')}
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
@@ -4484,7 +4487,7 @@ function emptyListMenu(e) {
 
 let tlView = 'wave';
 function applyInspectorPos() {
-  let pos = ['under', 'swap', 'side'].includes(prefs.inspectorPos) ? prefs.inspectorPos : 'under';
+  let pos = ['under', 'swap', 'side'].includes(prefs.inspectorPos) ? prefs.inspectorPos : 'swap';
   const chosen = pos;
   // With the timeline hidden, cue info runs full width along the bottom (as it does under the
   // waveform) so it doesn't vanish with it. "Beside the cue list" stays where it is.
