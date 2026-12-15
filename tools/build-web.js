@@ -44,6 +44,8 @@ fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify({
   icons: [{ src: 'icon-256.png', sizes: '256x256', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
 }, null, 1));
 files.push('manifest.webmanifest');
+// Asked with no cache by Check for updates, so it's not in the offline copy.
+fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({ version }));
 
 let html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
 html = html.replace('<title>MSP StageQ</title>', `<title>MSP StageQ</title>
