@@ -583,6 +583,9 @@ app.whenReady().then(async () => {
     const rz1 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height, saved: window.__msp.prefs.panelSizes || {} })`);
     check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 60 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/resized.png', img.toPNG()));
+    // Cue notes: typed in the cue info, shown under STANDBY in the header.
+    const nt = await js(`(() => { const t = document.querySelector('#inspector textarea[data-f=notes]'); if (!t) return null; t.value = 'Mic 2 on\\nWait for the pastor'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); const n = document.querySelector('#standby-note'); return { text: n.textContent, shown: !n.classList.contains('hidden'), saved: (window.__msp.S.show.cues.find((c) => c.id === window.__msp.S.selectedCueId) || {}).notes }; })()`);
+    check('cue notes save and show under Standby', !!nt && nt.shown && nt.text === 'Mic 2 on · Wait for the pastor' && nt.saved === 'Mic 2 on\nWait for the pastor', JSON.stringify(nt));
     // Cue info under the waveform: dragging its divider a long way up stops where the waveform
     // can't give any more, and the cue info stays fully inside the timeline panel (not cut off).
     await js(`(() => { const sel = document.querySelector('#insp-pos'); sel.value = 'under'; sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);

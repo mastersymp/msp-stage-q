@@ -905,9 +905,20 @@ function renderCueList() {
   $('#drop-hint').style.display = cues().length ? 'none' : 'block';
   const sc = selectedCue();
   $('#standby-name').textContent = sc && !S.standbyEnd ? `${sc.number}  ${sc.name}` : '— end of list —';
+  renderStandbyNote();
   renderCueListStatus();
   const selRow = $(`#cuelist tr.sel`);
   if (selRow) selRow.scrollIntoView({ block: 'nearest' });
+}
+
+// The standby cue's note, under its name in the header (the whole note shows on hover).
+function renderStandbyNote() {
+  const sc = selectedCue();
+  const note = sc && !S.standbyEnd ? String(sc.notes || '').trim() : '';
+  const el = $('#standby-note');
+  el.textContent = note.replace(/\s*\n\s*/g, ' · ');
+  el.title = note;
+  el.classList.toggle('hidden', !note);
 }
 
 function renderCueListStatus() {
@@ -993,6 +1004,7 @@ function renderInspector() {
       <input data-f="number" class="cnum" value="${esc(c.number)}" title="Cue number" />
       <input data-f="name" class="cname" value="${esc(c.name)}" />
     </div>
+    <label class="notes" title="Notes for this cue. The standby cue's notes show under STANDBY at the top.">Notes <textarea data-f="notes" rows="2" placeholder="Reminders for this cue (shown under Standby)">${esc(c.notes || '')}</textarea></label>
     ${body}
     <div class="grid">
       <label title="How long to wait after GO before this cue starts">Pre-wait <input data-f="preWait" type="number" step="0.1" min="0" value="${c.preWait || 0}" class="num" /> s</label>
@@ -3103,6 +3115,11 @@ function wireEvents() {
 
   // inspector
   $('#inspector').addEventListener('change', onInspectorChange);
+  $('#inspector').addEventListener('input', (e) => {
+    const c = selectedCue();
+    if (e.target.dataset.f !== 'notes' || !c || c.id !== S.selectedCueId) return;
+    const prev = c.notes; c.notes = e.target.value; renderStandbyNote(); c.notes = prev;
+  });
   $('#inspector').addEventListener('click', async (e) => {
     const act = e.target.dataset.act;
     const c = selectedCue();

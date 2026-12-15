@@ -7,7 +7,7 @@ test('remote state lists cues, runs, waits and live buttons', () => {
   const show = {
     cues: [
       { id: 'a', number: '1', name: 'Intro', type: 'audio', duration: 200, startAt: 10, endAt: 150, follow: 'none', events: [] },
-      { id: 'b', number: '2', name: 'Wash', type: 'light', fade: 2.25 },
+      { id: 'b', number: '2', name: 'Wash', type: 'light', fade: 2.25, notes: 'Mic 2 on' },
     ],
     live: { columns: 4, buttons: [{ id: 'l1', col: 0, row: 0, w: 2, h: 1, mode: 'flash', ref: 's1' }, { id: 'l2' }] },
   };
@@ -19,6 +19,7 @@ test('remote state lists cues, runs, waits and live buttons', () => {
   assert.strictEqual(st.title, 'Gig');
   assert.strictEqual(st.standbyId, 'b');
   assert.deepStrictEqual(st.cues.map((c) => [c.number, c.length]), [['1', 140], ['2', 2.3]]);
+  assert.deepStrictEqual(st.cues.map((c) => c.notes), ['', 'Mic 2 on']);
   assert.deepStrictEqual(st.runs, [{ id: 'a', pos: 12.3, end: 150, paused: false }]);
   assert.deepStrictEqual(st.waits, [{ id: 'b', kind: 'pre', left: 1.3 }]);
   assert.strictEqual(st.live.buttons.length, 1); // l2 has no place on the grid
