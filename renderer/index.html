@@ -22,6 +22,7 @@
       <div id="standby-name">—</div>
       <div id="standby-note" class="hidden"></div>
     </div>
+    <div class="hrow hrow-audio">
     <div class="transport">
       <button id="pause-btn" title="Pause / resume all (P)">Pause</button>
       <button id="stopall-btn" title="Fade out all audio (.)">Stop all</button>
@@ -31,6 +32,8 @@
       <div id="clock-pos">0:00.00</div>
       <div id="clock-sub"><span id="clock-remain">-0:00</span> <span id="clock-tc" title="SMPTE timecode being sent">--:--:--:--</span></div>
     </div>
+    </div>
+    <div class="hrow hrow-light">
     <div id="master">
       <label>GM <input type="range" id="gm" min="0" max="100" value="100" data-default="100" /></label>
       <span id="gm-val" data-for="gm">100%</span>
@@ -38,6 +41,7 @@
       <button id="house-btn" title="House lights: a working light that overrides everything (H)">House</button>
     </div>
     <div id="outstatus" title="DMX output. Click to choose or reconnect." role="button" tabindex="0"><span class="dot"></span><span id="outstatus-text">No DMX output</span></div>
+    </div>
     <div id="wallclock" title="Time of day. Click to switch between 12- and 24-hour."><div id="wall-time">--:--:--</div><div id="wall-date"></div></div>
   </header>
 
