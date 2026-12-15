@@ -24,6 +24,7 @@ export function buildRemoteState({ show, standbyId, standbyEnd, runs = [], waits
     follow: c.follow || 'none',
     preWait: r1(c.preWait),
     postWait: r1(c.postWait),
+    notes: String(c.notes ?? ''),
     ...(lightOf(c) ? { light: lightOf(c) } : {}),
   }));
   const live = show.live || {};
