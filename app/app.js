@@ -4639,12 +4639,16 @@ async function boot() {
 
 // ---------------------------------------------------------------- tablet (web app) only
 
+let phone = null; // StageQ GO on a phone (renderer/phone.js)
 function wireWeb() {
   // No menu bar on a tablet: the File button holds what the menu bar does on a computer.
   $('#file-btn').addEventListener('click', (e) => {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, [
+    openWebFileMenu(r.left, r.bottom + 4);
+  });
+  function openWebFileMenu(x, y) {
+    openMenu(x, y, [
       { label: 'New show', run: () => onMenu('new') },
       { label: 'Open show and audio from Files…', run: () => onMenu('open') },
       { label: 'Open a show on this tablet…', run: async () => { if (!(await confirmDiscard())) return; const r2 = await window.msp.openStoredShow(); if (r2 && r2.data) loadShowData(r2.data, r2.path); } },
@@ -4656,8 +4660,19 @@ function wireWeb() {
       { label: 'Add audio cues…', run: () => onMenu('add-audio') },
       { label: 'Restore from backup…', run: () => onMenu('restore-backup') },
     ]);
-  });
+  }
   $('#remote-btn').addEventListener('click', () => { showTab('settings'); setTimeout(() => $('#set-remote')?.scrollIntoView(), 50); });
+  // Phones: a Perform screen like StageQ Remote, everything else in a sidebar (renderer/phone.js).
+  import('./phone.js').then(({ initPhone }) => {
+    phone = initPhone({
+      stateJson: remoteStateJson,
+      command: (c) => onRemoteCommand(c, 'this phone'),
+      showTab,
+      openFileMenu: (anchor) => { const r = anchor.getBoundingClientRect(); openWebFileMenu(r.left, r.bottom + 4); },
+      openHelp: () => openHelp(),
+      onLeave: () => showTab('show'),
+    });
+  }).catch((e) => window.msp.log && window.msp.log('warn', 'phone', String(e)));
   // Tap anywhere to let audio start (browsers keep sound off until the first touch).
   const resume = () => { if (audio.ctx.state !== 'running') audio.ctx.resume(); };
   window.addEventListener('touchend', resume, { passive: true });
