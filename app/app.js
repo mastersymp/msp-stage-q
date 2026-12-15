@@ -33,9 +33,15 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 // ---------------------------------------------------------------- per-computer preferences
 
-const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
+const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'swap', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
+// Before 1.4.1 StageQ GO turned the splash off and saved that with any other setting, so
+// turn it back on once; after that, Settings → "Show the splash screen" is theirs to change.
+if (IS_WEB && !prefs.splashOnGo) { prefs.splash = true; prefs.splashOnGo = true; localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 if (IS_WEB) { prefs.showStage = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
+// 1.4.3: "swap with the waveform" became the one standard layout; the others are legacy options
+// in Settings → Appearance. Move everyone to it once.
+if (!prefs.inspectorSwapStd) { prefs.inspectorPos = 'swap'; prefs.inspectorSwapStd = true; localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 function savePrefs() { localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 let keymap = mergeKeymap(JSON.parse(localStorage.getItem('msp-keymap') || 'null'));
 function saveKeymap() { localStorage.setItem('msp-keymap', JSON.stringify(keymap)); }
@@ -2182,9 +2188,10 @@ async function renderSettings() {
           ${[['system', 'Match my computer'], ['dark', 'Dark'], ['light', 'Light']].map(([v, n]) => `<option value="${v}" ${uiTheme() === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
         <label class="lighting-only"><input type="checkbox" id="pref-showStage" ${prefs.showStage !== false ? 'checked' : ''}/> Show the stage view on the Show page</label>
-        <label>Cue info <select id="pref-inspectorPos">
-          ${[['under', 'Full width under the waveform'], ['swap', 'Swap with the waveform (Waveform / Cue info toggle)'], ['side', 'Beside the cue list']].map(([v, n]) => `<option value="${v}" ${prefs.inspectorPos === v ? 'selected' : ''}>${n}</option>`).join('')}
+        <label title="Swap with the waveform is the standard layout. The other two are the older layouts, kept for anyone who prefers them.">Cue info <select id="pref-inspectorPos">
+          ${[['swap', 'Swap with the waveform (Waveform / Cue info buttons)'], ['under', 'Legacy: full width under the waveform'], ['side', 'Legacy: beside the cue list']].map(([v, n]) => `<option value="${v}" ${prefs.inspectorPos === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
+        <button id="pref-resetLayout" title="Show every hidden panel again and put all panels back to their usual sizes">Reset panel layout</button>
       </div>`, 'Saved on this computer.')}
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
     ${sec('about', 'About', `
@@ -3808,6 +3815,7 @@ function wireEvents() {
   sp.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.id === 'out-connect') connectOutput();
+    if (t.id === 'pref-resetLayout') { prefs.hiddenPanels = []; prefs.showStage = !IS_WEB; prefs.panelSizes = {}; savePrefs(); applyPanels(); toast('Panels are back to their usual layout'); }
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
     if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value);
@@ -4484,7 +4492,7 @@ function emptyListMenu(e) {
 
 let tlView = 'wave';
 function applyInspectorPos() {
-  let pos = ['under', 'swap', 'side'].includes(prefs.inspectorPos) ? prefs.inspectorPos : 'under';
+  let pos = ['under', 'swap', 'side'].includes(prefs.inspectorPos) ? prefs.inspectorPos : 'swap';
   const chosen = pos;
   // With the timeline hidden, cue info runs full width along the bottom (as it does under the
   // waveform) so it doesn't vanish with it. "Beside the cue list" stays where it is.
@@ -4518,6 +4526,12 @@ function setPanelHidden(id, hidden) {
   savePrefs();
   applyPanels();
 }
+// One tap hides the bottom panel (waveform + cue info) so the cue list fills the page.
+function setBottomPanelHidden(hidden) {
+  prefs.hiddenPanels = [...new Set([...(prefs.hiddenPanels || []).filter((x) => x !== 'timeline-panel' && x !== 'inspector'), ...(hidden ? ['timeline-panel', 'inspector'] : [])])];
+  savePrefs();
+  applyPanels();
+}
 function applyPanels() {
   if ($('#inspector') && typeof applyInspectorPos === 'function' && !applyPanels.busy) { applyPanels.busy = true; try { applyInspectorPos(); } finally { applyPanels.busy = false; } }
   for (const list of Object.values(PANELS)) for (const [id] of list) { const el = document.getElementById(id); if (el) el.classList.toggle('panel-off', panelHidden(id)); }
@@ -4531,6 +4545,7 @@ function applyPanels() {
   if ($('#show-stage-toggle')) $('#show-stage-toggle').checked = prefs.showStage !== false;
   if ($('#pref-showStage')) $('#pref-showStage').checked = prefs.showStage !== false;
   if (!$('#panels-menu').classList.contains('hidden')) renderPanelsMenu();
+  if ($('#tl-show')) $('#tl-show').classList.toggle('hidden', !panelHidden('timeline-panel'));
   if (resizer) resizer.apply();
   window.dispatchEvent(new Event('resize'));
 }
@@ -4551,6 +4566,8 @@ function wirePanels() {
     const open = menu.classList.toggle('hidden') === false;
     if (open) { renderPanelsMenu(); const r = $('#panels-btn').getBoundingClientRect(); menu.style.top = `${r.bottom + 4}px`; menu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`; }
   });
+  $('#tl-hide').addEventListener('click', () => setBottomPanelHidden(true));
+  $('#tl-show').addEventListener('click', () => setBottomPanelHidden(false));
   menu.addEventListener('click', (e) => e.stopPropagation());
   menu.addEventListener('change', (e) => { const id = e.target.dataset.panel; if (id) setPanelHidden(id, !e.target.checked); });
   menu.addEventListener('click', (e) => {
@@ -4707,7 +4724,8 @@ async function boot() {
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
   // Splash: a moment on screen (shorter in StageQ GO), click or tap to skip.
-  const splashMs = prefs.splash ? (IS_WEB ? 1200 : 1500) : 0;
+  const splashMs = prefs.splash ? (IS_WEB ? 2400 : 3000) : 0;
+  const bar = $('#splash .sp-load i'); if (bar && splashMs) bar.style.animationDuration = `${splashMs - 400}ms`; // the bar fills just as it goes
   const hideSplash = () => { const sp = $('#splash'); if (!sp || sp.classList.contains('hide')) return; sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
   $('#splash')?.addEventListener('pointerdown', hideSplash);
   setTimeout(hideSplash, splashMs);

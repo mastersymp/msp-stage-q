@@ -94,6 +94,7 @@
             <button id="add-stop" title="Add a stop-all cue">+ Stop</button>
             <div class="spacer"></div>
             <label class="edit-toggle" title="Show the live stage view on this page (hide it for audio-only shows)"><input type="checkbox" id="show-stage-toggle" checked /> Stage view</label>
+            <button id="tl-show" class="hidden" title="Show the waveform and cue info panel again">Show waveform</button>
             <button id="cue-up" title="Move up (⌘↑)">↑</button>
             <button id="cue-down" title="Move down (⌘↓)">↓</button>
             <button id="cue-del" title="Delete cue">Delete</button>
@@ -136,8 +137,9 @@
             <option value="swap">Cue info: swap with waveform</option>
             <option value="side">Cue info: beside cue list</option>
           </select>
+          <button id="tl-hide" title="Hide this panel (waveform and cue info) so the cue list fills the page">Hide panel</button>
         </div>
-        <canvas id="tl-canvas"></canvas>
+        <div id="tl-wrap"><canvas id="tl-canvas"></canvas></div>
         <div id="insp-slot-swap"></div>
         <div id="tl-events-scroll"><table id="tl-events"><thead><tr><th>Time</th><th>Look / chase / effect</th><th>Fade (s)</th><th>Length (s)</th><th></th></tr></thead><tbody></tbody></table></div>
         <div id="insp-slot-under"></div>
