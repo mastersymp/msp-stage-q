@@ -2188,6 +2188,7 @@ async function renderSettings() {
         <label title="Swap with the waveform is the standard layout. The other two are the older layouts, kept for anyone who prefers them.">Cue info <select id="pref-inspectorPos">
           ${[['swap', 'Swap with the waveform (Waveform / Cue info buttons)'], ['under', 'Legacy: full width under the waveform'], ['side', 'Legacy: beside the cue list']].map(([v, n]) => `<option value="${v}" ${prefs.inspectorPos === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
+        <button id="pref-resetLayout" title="Show every hidden panel again and put all panels back to their usual sizes">Reset panel layout</button>
       </div>`, 'Saved on this computer.')}
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
     ${sec('about', 'About', `
@@ -3811,6 +3812,7 @@ function wireEvents() {
   sp.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.id === 'out-connect') connectOutput();
+    if (t.id === 'pref-resetLayout') { prefs.hiddenPanels = []; prefs.showStage = !IS_WEB; prefs.panelSizes = {}; savePrefs(); applyPanels(); toast('Panels are back to their usual layout'); }
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
     if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value);
