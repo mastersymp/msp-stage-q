@@ -5,6 +5,8 @@ const RULER = 22;
 
 const ROW = 24;          // height of the chase/effect row inside the lane
 const LANE = 54;         // top row: chase/effect blocks, bottom row: look flags
+// StageQ GO has no lighting, so the waveform gets the lane's room too.
+const laneH = () => (document.documentElement.classList.contains('web') ? 0 : LANE);
 const SNAP_PX = 6;       // magnetic distance to other markers
 const DB_MAX = 12; // the volume handle's top (drag to the bottom for silence)
 export const isLayer = (ev) => ev.kind === 'chase' || ev.kind === 'effect';
@@ -120,7 +122,7 @@ export class Timeline {
   // ---- trim / fade / volume handles on the waveform
   get endEff() { return this.endAt > 0 && this.endAt < this.duration ? this.endAt : this.duration; }
   get waveTop() { return RULER; }
-  get waveBot() { return this.h - LANE; }
+  get waveBot() { return this.h - laneH(); }
   // Fader-style taper: more room near 0 dB, silent at the bottom, +12 dB at the top.
   volY(db = this.volumeDb) {
     const gmax = Math.pow(10, DB_MAX / 20);
@@ -155,6 +157,8 @@ export class Timeline {
 
   hitEvent(e) {
     const { x, y } = this.evtX(e);
+    const LANE = laneH();
+    if (!LANE) return null;
     const laneTop = this.h - LANE;
     if (y >= laneTop && y < laneTop + ROW) {
       // chase/effect blocks: right edge resizes
@@ -344,6 +348,7 @@ export class Timeline {
       g.fillText(document.documentElement.classList.contains('web') ? 'Select an audio cue to see its waveform' : 'Select an audio cue to see its waveform and lighting timeline', 16, H / 2);
       return;
     }
+    const LANE = laneH();
     const waveTop = RULER, waveBot = H - LANE;
     const mid = (waveTop + waveBot) / 2, amp = (waveBot - waveTop) / 2 - 4;
 
@@ -420,6 +425,7 @@ export class Timeline {
 
     // lane background: top row (chases/effects), bottom row (looks)
     const laneTop = H - LANE;
+    if (LANE) {
     g.fillStyle = '#16160f'; g.fillRect(0, laneTop, W, ROW);
     g.fillStyle = '#191914'; g.fillRect(0, laneTop + ROW, W, LANE - ROW);
     g.font = '11px Figtree, system-ui, sans-serif';
@@ -466,6 +472,7 @@ export class Timeline {
       roundRect(g, x, laneTop + ROW + 5, tw, LANE - ROW - 10, 4); g.fill();
       g.fillStyle = sel ? '#000' : textOn(info.color);
       g.fillText(label, x + 6, laneTop + ROW + (LANE - ROW) / 2 + 4);
+    }
     }
     g.lineWidth = 1;
 
