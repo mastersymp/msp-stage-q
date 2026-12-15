@@ -35,7 +35,7 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
-if (IS_WEB) { prefs.showStage = false; prefs.splash = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
+if (IS_WEB) { prefs.showStage = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
 function savePrefs() { localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 let keymap = mergeKeymap(JSON.parse(localStorage.getItem('msp-keymap') || 'null'));
 function saveKeymap() { localStorage.setItem('msp-keymap', JSON.stringify(keymap)); }
@@ -4641,6 +4641,7 @@ function wireBugReport() {
 // ---------------------------------------------------------------- boot
 
 async function boot() {
+  if ($('#sp-ver') && window.msp.version) $('#sp-ver').textContent = `Version ${window.msp.version}`;
   setUiTheme(uiTheme());
   audio = new AudioEngine();
   wireEvents();
@@ -4705,8 +4706,12 @@ async function boot() {
   setInterval(() => { if ($('#tab-settings').classList.contains('active')) refreshChaseStatus(); }, 250);
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
-  setTimeout(() => { const sp = $('#splash'); sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); }, prefs.splash ? 1400 : 0);
-  if (!prefs.seenHelp) setTimeout(() => { openHelp(); prefs.seenHelp = true; savePrefs(); }, prefs.splash ? 1600 : 200);
+  // Splash: a moment on screen (shorter in StageQ GO), click or tap to skip.
+  const splashMs = prefs.splash ? (IS_WEB ? 1200 : 1500) : 0;
+  const hideSplash = () => { const sp = $('#splash'); if (!sp || sp.classList.contains('hide')) return; sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
+  $('#splash')?.addEventListener('pointerdown', hideSplash);
+  setTimeout(hideSplash, splashMs);
+  if (!prefs.seenHelp) setTimeout(() => { openHelp(); prefs.seenHelp = true; savePrefs(); }, splashMs + 200);
   // Browsers start AudioContext suspended until a user gesture.
   const resume = () => { if (audio.ctx.state !== 'running') audio.ctx.resume(); };
   window.addEventListener('mousedown', resume);
