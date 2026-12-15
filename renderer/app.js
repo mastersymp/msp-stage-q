@@ -12,7 +12,7 @@ import { layoutButtons, firstFree, fits, clusterOf, rowsUsed } from './livegrid.
 import { LTC_RATES, parseTimecode, tcAtPosition, formatTc, LtcReader, tcToSeconds, rateInfo, renderLtc } from './ltc.js';
 import { parseMidi, midiKey, describeMidiKey, mscForUs } from './midi.js';
 import { importFixtureFile } from './fixture-import.js';
-import { StageView, SHAPES, DEFAULT_STAGE, defaultPlacement, STAGE_GRID } from './stage.js';
+import { StageView, SHAPES, DEFAULT_STAGE, defaultPlacement, STAGE_GRID, stageAnimates } from './stage.js';
 import { guessType } from './looks.js';
 import { Stage3D } from './stage3d.js';
 import { TRUSS_TYPES, newTruss, goalpost } from './truss.js';
@@ -23,6 +23,7 @@ import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -40,6 +41,9 @@ function saveKeymap() { localStorage.setItem('msp-keymap', JSON.stringify(keymap
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// Change an element's text only when it differs: writing the same text still makes the
+// window repaint, and the frame loop below runs 60 times a second.
+const setText = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const basename = (p) => String(p || '').split(/[\\/]/).pop();
 const dirname = (p) => String(p || '').replace(/[\\/][^\\/]*$/, '');
@@ -369,7 +373,7 @@ function preloadAround() {
     if (c.type === 'audio' && c.file) { keep.add(c.file); want.push(c.id); }
   }
   for (const r of S.runs.values()) { const c = cueById(r.cueId); if (c) keep.add(c.file); }
-  audio.evict(keep, 6);
+  audio.evict(keep, 4); // a 4-minute song is ~90 MB once decoded, so hold only what's needed
   preloadQueue = want;
   if (!preloading) runPreload();
 }
@@ -393,7 +397,7 @@ async function loadCachedWaveforms() {
 
 // ---------------------------------------------------------------- playback
 
-let lastGo = 0;
+let lastGo = -Infinity; // so the very first GO is never taken for a double tap
 // GO turns red for the GO protection time after each GO, then green again when it can be pressed.
 function showGoGuard() {
   const b = $('#go-btn');
@@ -1011,14 +1015,14 @@ function renderCueListStatus() {
       const frac = (pos - st) / Math.max(0.01, run.end - st);
       bar.style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`;
       const lp = loopLabel(run.count, pass);
-      txt.textContent = `${run.paused ? '❚❚ ' : ''}${lp ? `${lp}  ` : ''}${formatTime(pos, false)} / -${formatTime(run.end - pos, false)}`;
+      setText(txt, `${run.paused ? '❚❚ ' : ''}${lp ? `${lp}  ` : ''}${formatTime(pos, false)} / -${formatTime(run.end - pos, false)}`);
     } else if (waitLeft(id, 'pre') != null) {
-      bar.style.width = '0'; txt.textContent = `pre-wait ${waitLeft(id, 'pre').toFixed(1)} s`;
+      bar.style.width = '0'; setText(txt, `pre-wait ${waitLeft(id, 'pre').toFixed(1)} s`);
     } else if (waitLeft(id, 'post') != null) {
-      bar.style.width = '0'; txt.textContent = `next in ${waitLeft(id, 'post').toFixed(1)} s`;
+      bar.style.width = '0'; setText(txt, `next in ${waitLeft(id, 'post').toFixed(1)} s`);
     } else if (S.loadingCues.has(id)) {
-      bar.style.width = '0'; txt.textContent = 'loading…';
-    } else { bar.style.width = '0'; txt.textContent = flashing.has(id) ? 'fired' : ''; }
+      bar.style.width = '0'; setText(txt, 'loading…');
+    } else { bar.style.width = '0'; setText(txt, flashing.has(id) ? 'fired' : ''); }
   }
 }
 
@@ -1911,6 +1915,8 @@ function renderPatch() {
   const el = $('#patch-panel');
   const conflicts = patchConflicts(S.show.fixtures);
   el.innerHTML = `
+    ${window.msp.saveRig ? `<div class="rig-tpl"><span class="muted small">Lighting template: your patch, stage, looks and live page, to reuse in other shows.</span>
+      <button id="rig-save">Save as template…</button> <button id="rig-load">Load template…</button></div>` : ''}
     <h3>Add fixtures</h3>
     <div class="grid add-fx">
       <label>Name <input id="fx-name" value="Par" /></label>
@@ -2329,6 +2335,7 @@ function wireDmxMenu() {
 // ---------------------------------------------------------------- render all
 
 function renderAll() {
+  stageNudge();
   renderCueList();
   renderInspector();
   renderTimelinePanel();
@@ -2536,7 +2543,8 @@ function remoteStateJson() {
 }
 let lastRemoteJson = '';
 function pushRemoteState() {
-  if (!remote.status || !remote.status.running) return;
+  // Nobody to tell: skip building the whole show as JSON 8 times a second (sent when one joins).
+  if (!remote.status || !remote.status.running || !remote.clients.length) return;
   const json = remoteStateJson();
   if (json === lastRemoteJson) return;
   lastRemoteJson = json;
@@ -2800,35 +2808,35 @@ function uiLoop() {
   if (shown) {
     const pos = audio.position(shown);
     const c = cueById(shown.cueId);
-    $('#clock-pos').textContent = formatTime(pos);
-    $('#clock-remain').textContent = `-${formatTime(shown.end - pos, false)}`;
+    setText($('#clock-pos'), formatTime(pos));
+    setText($('#clock-remain'), `-${formatTime(shown.end - pos, false)}`);
     const rate = S.show.settings.audio.ltcRate;
     const st = c && c.timecode && c.timecode.enabled ? parseTimecode(c.timecode.start, rate) : null;
-    $('#clock-tc').textContent = st != null && audio.ltcEnabled ? formatTc(tcAtPosition(st, pos, rate), rate) : '--:--:--:--';
+    setText($('#clock-tc'), st != null && audio.ltcEnabled ? formatTc(tcAtPosition(st, pos, rate), rate) : '--:--:--:--');
   } else {
-    $('#clock-pos').textContent = '0:00.00';
-    $('#clock-remain').textContent = '';
-    $('#clock-tc').textContent = '--:--:--:--';
+    setText($('#clock-pos'), '0:00.00');
+    setText($('#clock-remain'), '');
+    setText($('#clock-tc'), '--:--:--:--');
   }
   // Incoming timecode wins the TC display while it's arriving.
   const chasing = prefs.ltcInEnabled && chase.tc && chaseTime() != null;
   $('#clock-tc').classList.toggle('chasing', !!chasing);
   if (chasing) {
-    $('#clock-tc').textContent = formatTc(chase.tc, S.show.settings.audio.ltcRate);
-    if (!shown && S.lightSource.type === 'chase') { $('#clock-pos').textContent = formatTime(S.lightSource.pos); }
+    setText($('#clock-tc'), formatTc(chase.tc, S.show.settings.audio.ltcRate));
+    if (!shown && S.lightSource.type === 'chase') { setText($('#clock-pos'), formatTime(S.lightSource.pos)); }
   }
   if (sel && sel.type === 'audio') {
     const run = S.runs.get(sel.id);
     timeline.setPlayhead(run ? audio.position(run) : S.lightSource.type === 'chase' && S.lightSource.cueId === sel.id ? S.lightSource.pos : null);
   }
-  $('#pause-btn').textContent = runs.length && runs.every((r) => r.paused) ? 'Resume' : 'Pause';
+  setText($('#pause-btn'), runs.length && runs.every((r) => r.paused) ? 'Resume' : 'Pause');
   $('#tl-record').classList.toggle('armed', S.record);
   // Live preview only applies while nothing plays; say so instead of looking broken.
   // A paused song still owns the lights: clicking moves its position and the lights follow it.
   const songLoaded = runs.length > 0;
   $('#tl-preview-wrap').classList.toggle('dim', songLoaded);
   $('#tl-following').classList.toggle('hidden', !songLoaded);
-  if (songLoaded) $('#tl-following').textContent = runs.every((r) => r.paused) ? 'Paused: lights follow the song position' : 'Playing: lights follow the song';
+  if (songLoaded) setText($('#tl-following'), runs.every((r) => r.paused) ? 'Paused: lights follow the song position' : 'Playing: lights follow the song');
   renderCueListStatus();
   updateMonitor();
   updateLiveUi();
@@ -2918,6 +2926,48 @@ function applyAudioMoves(map) {
   }
 }
 
+// ---------------------------------------------------------------- lighting templates
+
+async function saveLightingTemplate() {
+  if (!window.msp.saveRig) return;
+  if (!S.show.fixtures.length) { toast('Patch some fixtures first: a lighting template saves your rig and looks', 'error'); return; }
+  const name = S.filePath ? `${stripExt(basename(S.filePath))} lighting` : 'Lighting';
+  const tpl = makeTemplate(S.show, { name, appVersion: window.msp.version });
+  let r;
+  try { r = await window.msp.saveRig(tpl, name); } catch (e) { toast(`Could not save the template: ${e.message || e}`, 'error'); return; }
+  if (!r) return;
+  toast(`Saved lighting template ${basename(r.path)} (${describeTemplate({ fixtures: tpl.fixtures.length, scenes: tpl.scenes.length, chases: tpl.chases.length, effects: tpl.effects.length, buttons: (tpl.live.buttons || []).length })})`);
+}
+
+async function loadLightingTemplate(intoNewShow = false) {
+  if (!window.msp.openRig) return;
+  if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
+  if (intoNewShow && !(await confirmDiscard())) return;
+  const r = await window.msp.openRig();
+  if (!r) return;
+  const bad = checkTemplate(r.data);
+  if (bad) { toast(bad, 'error'); return; }
+  const name = stripExt(basename(r.path));
+  const preview = applyTemplate(newShow(), r.data).counts;
+  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return;
+  if (intoNewShow) loadShowData(newShow(), null);
+  const { show, counts } = applyTemplate(S.show, r.data);
+  mutate(() => {
+    const base = newShow();
+    S.show = { ...show, live: { ...base.live, ...show.live }, stage: { ...DEFAULT_STAGE, ...show.stage, trusses: Array.isArray(show.stage.trusses) ? show.stage.trusses : [], labels: Array.isArray(show.stage.labels) ? show.stage.labels : [] } };
+    layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
+    S.selectedFixtures.clear();
+    if (!S.show.scenes.some((x) => x.id === S.selectedSceneId)) S.selectedSceneId = S.show.scenes[0]?.id || null;
+    if (!S.show.chases.some((x) => x.id === S.selectedChaseId)) S.selectedChaseId = S.show.chases[0]?.id || null;
+    if (!S.show.effects.some((x) => x.id === S.selectedEffectId)) S.selectedEffectId = S.show.effects[0]?.id || null;
+    S.selectedButtonId = null;
+    S.layers.clear();
+  }, { noUndo: intoNewShow });
+  if (intoNewShow) { S.undo = []; S.redo = []; }
+  if (r.data.settings?.output && S.show.settings.output.type !== 'none' && prefs.autoConnect) connectOutput();
+  toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
+}
+
 async function confirmDiscard() {
   if (!S.dirty) return true;
   const r = await window.msp.confirmDiscard();
@@ -2936,6 +2986,9 @@ async function onMenu(cmd) {
     }
   } else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
+  else if (cmd === 'save-rig') saveLightingTemplate();
+  else if (cmd === 'load-rig') loadLightingTemplate(false);
+  else if (cmd === 'new-from-rig') loadLightingTemplate(true);
   else if (cmd === 'add-audio') addAudioFiles(await window.msp.openAudioDialog());
   else if (cmd === 'panic') panic();
   else if (cmd === 'blackout') setBlackout(!S.blackout);
@@ -3572,6 +3625,8 @@ function wireEvents() {
   });
   pp.addEventListener('click', (e) => {
     const t = e.target;
+    if (t.id === 'rig-save') { saveLightingTemplate(); return; }
+    if (t.id === 'rig-load') { loadLightingTemplate(false); return; }
     if (t.id === 'fx-add') {
       const profile = $('#fx-profile').value;
       if (profile === 'library') {
@@ -3884,6 +3939,32 @@ function loadBackdrop(file) {
   });
 }
 
+// The stage views are the most expensive thing StageQ draws (and the 3D one keeps the graphics
+// chip busy), so a view only redraws when: the DMX levels changed, its size or 2D/3D mode
+// changed, the person is using the app (mouse, keys, edits: for a second afterwards), the
+// look moves by itself (strobe, gobo spin, rays, haze), or a second has passed.
+let stageBusyUntil = 0;
+function stageNudge(ms = 1000) { stageBusyUntil = Math.max(stageBusyUntil, performance.now() + ms); }
+function wireStageNudges() {
+  for (const t of ['pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change']) window.addEventListener(t, () => stageNudge(), { capture: true, passive: true });
+  // Hovering only matters over a stage (highlights), or while dragging anything.
+  window.addEventListener('pointermove', (e) => { if (e.buttons || (e.target.closest && e.target.closest('.stage-wrap'))) stageNudge(); }, { capture: true, passive: true });
+  window.addEventListener('resize', () => stageNudge());
+}
+function stageNeedsDraw(dual, view, fixtures, frame) {
+  const now = performance.now();
+  const c = view.canvas;
+  const shape = `${dual.mode}|${c.clientWidth}x${c.clientHeight}|${window.devicePixelRatio}|${fixtures.length}`;
+  const last = dual.drawn;
+  let same = !!last && last.shape === shape && last.frame.length === frame.length;
+  if (same) for (let i = 0; i < frame.length; i++) if (frame[i] !== last.frame[i]) { same = false; break; }
+  if (same && now >= stageBusyUntil && now - last.at < 1000 && !last.anim) return false;
+  if (last && last.frame.length === frame.length) last.frame.set(frame);
+  // Worked out once per drawn look, not every frame.
+  dual.drawn = { shape, frame: last && last.frame.length === frame.length ? last.frame : Uint8Array.from(frame), at: now, anim: stageAnimates(fixtures, frame) };
+  return true;
+}
+
 // A stage view that can switch between the 2D front view and the 3D view (per view, remembered on this computer).
 function makeStageDual(v2, key, opts3d) {
   const canvas = v2.canvas;
@@ -3921,7 +4002,10 @@ function makeStageDual(v2, key, opts3d) {
     },
     draw(fixtures, frame, stage) {
       if (this.mode === '3d' && v3) { v3.selectedId = key === 'stage' ? stageSelected : v3.selectedId; if (key !== 'stage') v3.selected = v2.selected; }
-      this.view().draw(fixtures, frame, stage);
+      // Skip the redraw when nothing on it can have changed (see stageNeedsDraw).
+      const v = this.view();
+      if (!stageNeedsDraw(this, v, fixtures, frame)) return;
+      v.draw(fixtures, frame, stage);
       if (this.mode === '3d' && v3 && v3.failed) { this.set('2d'); toast("The 3D view isn't available on this computer's graphics", 'error'); }
     },
   };
@@ -3942,8 +4026,8 @@ function startWallClock() {
     const pref = localStorage.getItem('msp-clock-24');
     const opts = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
     if (pref) opts.hour12 = pref === '12';
-    $('#wall-time').textContent = now.toLocaleTimeString([], opts);
-    $('#wall-date').textContent = now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+    setText($('#wall-time'), now.toLocaleTimeString([], opts));
+    setText($('#wall-date'), now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }));
   };
   el.addEventListener('click', () => {
     const is12 = new Intl.DateTimeFormat([], { hour: 'numeric', hour12: localStorage.getItem('msp-clock-24') ? localStorage.getItem('msp-clock-24') === '12' : undefined }).resolvedOptions().hour12;
@@ -4500,6 +4584,7 @@ async function boot() {
   wireEvents();
   wireStage();
   startWallClock();
+  wireStageNudges();
   wireLive();
   if (window.msp.onUpdateProgress) window.msp.onUpdateProgress(onUpdateProgress);
   wireKnobs();
@@ -4534,7 +4619,7 @@ async function boot() {
   window.msp.onRemoteCmd(onRemoteCommand);
   window.msp.onRemoteClients((clients, change) => {
     remote.clients = clients || [];
-    if (change && change.joined) { toast(`Remote connected: ${change.joined}`); lastRemoteStage = ''; pushRemoteStage(true); }
+    if (change && change.joined) { toast(`Remote connected: ${change.joined}`); lastRemoteJson = ''; pushRemoteState(); lastRemoteStage = ''; pushRemoteStage(true); }
     if (change && change.left) toast(`Remote disconnected: ${change.left}`);
     refreshRemoteSection();
   });
@@ -4607,4 +4692,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, undo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

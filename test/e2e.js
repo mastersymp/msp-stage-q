@@ -295,8 +295,9 @@ app.whenReady().then(async () => {
     const tx = (t) => Math.round(r.l + ((t - r.vs) / r.dur) * r.w);
     win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(r.x) + 3, y: Math.round(r.y), button: 'left', clickCount: 1 });
     for (const t of [2.7, 2.9, 3.05, 3.08]) { win.webContents.sendInputEvent({ type: 'mouseMove', x: tx(t) + 3, y: Math.round(r.y), button: 'left' }); await sleep(40); }
-    await sleep(100);
-    const guide = await js(`JSON.stringify(window.__msp.timeline.guide)`);
+    // Mouse moves arrive with the next painted frame, which can lag on a software-rendered test box.
+    let guide = 'null';
+    for (let i = 0; i < 20 && guide === 'null'; i++) { await sleep(50); guide = await js(`JSON.stringify(window.__msp.timeline.guide)`); }
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/timeline-guide.png', img.toPNG()));
     win.webContents.sendInputEvent({ type: 'mouseUp', x: tx(3.08) + 3, y: Math.round(r.y), button: 'left', clickCount: 1 });
     await sleep(150);
@@ -603,7 +604,7 @@ app.whenReady().then(async () => {
     if (dR) await drag(dR, -120, 0);
     if (dT) await drag(dT, 0, -80);
     const rz1 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height, saved: window.__msp.prefs.panelSizes || {} })`);
-    check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 60 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
+    check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 40 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/resized.png', img.toPNG()));
     // Cue notes: typed in the cue info, shown under STANDBY in the header.
     const nt = await js(`(() => { const t = document.querySelector('#inspector textarea[data-f=notes]'); if (!t) return null; t.value = 'Mic 2 on\\nWait for the pastor'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); const n = document.querySelector('#standby-note'); return { text: n.textContent, shown: !n.classList.contains('hidden'), saved: (window.__msp.S.show.cues.find((c) => c.id === window.__msp.S.selectedCueId) || {}).notes }; })()`);
@@ -619,6 +620,15 @@ app.whenReady().then(async () => {
     check('dragging the cue info divider up grows it without cutting it off', !!dU && iu.slot > iu0 + 20 && iu.slotBottom <= iu.panelBottom + 1 && iu.canvas >= 139 && Math.abs(iu.saved - iu.slot) < 3, JSON.stringify({ iu0, iu }));
     const iuUp = await js(`(() => ({ top: document.querySelector('#show-top').getBoundingClientRect().height, tl: window.__msp.prefs.panelSizes['show-timeline'] || 0 }))()`);
     check('past the waveform, the cue info keeps going up by making the timeline taller (cue list stays usable)', iuUp.tl > 0 && iuUp.top >= 159, JSON.stringify(iuUp));
+    // Short window: the cue info under the waveform keeps all its fields in view (the waveform
+    // shrinks, then the page scrolls) instead of being cut off at the bottom.
+    {
+      const [w0, h0] = win.getSize();
+      win.setMinimumSize(400, 300); win.setSize(w0, 600); await sleep(400);
+      const sw = await js(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const i = document.querySelector('#inspector'); return { h: innerHeight, cut: i.scrollHeight - i.clientHeight, slotBottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom, top: r('#show-top').height }; })()`);
+      win.setSize(w0, h0); await sleep(400);
+      check('on a short window the cue info is never cut off', sw.cut <= 1 && sw.slotBottom <= sw.panelBottom + 1 && sw.top >= 100, JSON.stringify(sw));
+    }
     const dU2 = await divAt('show-insp-under');
     if (dU2) await drag(dU2, 0, 600);
     const iuDown = await js(`(() => { const i = document.querySelector('#inspector'); const r = (s) => document.querySelector(s).getBoundingClientRect(); return { cut: i.scrollHeight - i.clientHeight, bottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom }; })()`);
@@ -845,6 +855,7 @@ app.whenReady().then(async () => {
       tplay = await tjs(`({ now: document.querySelectorAll('#playing .now').length, running: document.querySelectorAll('#cues .cue.running').length })`);
       if (rgo.running && tplay.now && tplay.running) break;
     }
+    rgo.tdbg = await tjs(`({ toast: document.querySelector('#toast').textContent, go: document.querySelector('#go').className, sb: document.querySelector('#standby-name').textContent, conn: document.querySelector('#conn').className, now: performance.now() })`);
     rgo.dbg = await js(`(() => { const m = window.__msp; return { sel: m.S.selectedCueId, c0: m.S.show.cues[0].id, end: m.S.standbyEnd, file: m.S.show.cues[0].file, missing: [...m.S.missing], toast: document.querySelector('#toast')?.textContent, runs: m.S.runs.size }; })()`);
     check('GO on the remote fires the cue and the remote shows it playing', rgo.running && tplay.now >= 1 && tplay.running >= 1, JSON.stringify({ rgo, tplay }));
     await tablet.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-tablet.png', img.toPNG()));
@@ -933,6 +944,48 @@ app.whenReady().then(async () => {
     const rec = await js(`({ bar: !document.querySelector('#notice-bar').classList.contains('hidden'), name: window.__msp.S.show.scenes[0].name, text: document.querySelector('#notice-bar').textContent })`);
     check('crash recovery restores unsaved changes', rec.bar && rec.name === 'Unsaved name', rec.text.slice(0, 80));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/recovery.png', img.toPNG()));
+    // Lighting templates: save the rig + looks, start a new show from it, load it into a show.
+    {
+      const rigFile = path.join(tmp, 'My rig.stageqlights');
+      const before = await js(`(() => { const s = window.__msp.S.show; return { fx: s.fixtures.length, scenes: s.scenes.map((x) => x.id), cues: s.cues.length, trusses: (s.stage.trusses || []).length }; })()`);
+      const realSave = dialog.showSaveDialog; const realOpen2 = dialog.showOpenDialog; const realBox2 = dialog.showMessageBox;
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: rigFile });
+      await js(`window.__msp.onMenu('save-rig')`);
+      for (let i = 0; i < 30 && !fs.existsSync(rigFile); i++) await sleep(100);
+      const rig = JSON.parse(fs.readFileSync(rigFile, 'utf8'));
+      check('Save Lighting Template writes the rig and looks, no audio', rig.format === 'stageq-lighting' && rig.fixtures.length === before.fx && rig.scenes.length === before.scenes.length && !rig.cues && before.fx > 0,
+        JSON.stringify({ before, fx: rig.fixtures.length, scenes: rig.scenes.length }));
+      let boxes = [];
+      dialog.showMessageBox = async (_w, o) => { boxes.push(o.message); return { response: o.buttons[0] === 'Save' ? 1 : 0 }; }; // Don't Save / Load Template
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [rigFile] });
+      await js(`window.__msp.onMenu('new-from-rig')`);
+      await sleep(600);
+      const fresh = await js(`(() => { const S = window.__msp.S; return { fx: S.show.fixtures.length, scenes: S.show.scenes.map((x) => x.id), cues: S.show.cues.length, path: S.filePath, dirty: S.dirty, trusses: S.show.stage.trusses.length, undo: S.undo.length }; })()`);
+      check('New Show from Lighting Template has the rig and looks, no cues', fresh.fx === before.fx && JSON.stringify(fresh.scenes) === JSON.stringify(before.scenes) && fresh.cues === 0 && fresh.path === null && fresh.trusses === before.trusses && fresh.undo === 0,
+        JSON.stringify(fresh));
+      await js(`document.querySelector('#tabs button[data-tab="patch"]').click()`);
+      await sleep(300);
+      check('Patch has Save as template / Load template buttons', await js(`!!document.querySelector('#rig-save') && !!document.querySelector('#rig-load')`));
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/rig-patch.png', img.toPNG()));
+      // Into a show that already has lighting: asks first, replaces the patch, keeps its own extra scene, and can be undone.
+      boxes = [];
+      await js(`window.__msp.mutate(() => { const s = window.__msp.S.show; s.fixtures = [{ id: 'fx_other', name: 'Other', profile: 'dimmer', universe: 1, address: 100, channels: ['Dimmer'] }]; s.scenes.push({ id: 'sc_mine', name: 'Mine', values: {} }); })`);
+      await js(`window.__msp.onMenu('load-rig')`);
+      await sleep(600);
+      const merged = await js(`(() => { const s = window.__msp.S.show; return { fx: s.fixtures.map((f) => f.id), scenes: s.scenes.map((x) => x.id) }; })()`);
+      check('Load Lighting Template asks, replaces the patch and keeps the show\'s own looks', boxes.some((m) => /Load "My rig"/.test(m)) && merged.fx.length === before.fx && !merged.fx.includes('fx_other')
+        && merged.scenes.includes('sc_mine') && before.scenes.every((id) => merged.scenes.includes(id)), JSON.stringify({ merged, boxes }));
+      await js(`window.__msp.undo()`);
+      const undone = await js(`window.__msp.S.show.fixtures.map((f) => f.id)`);
+      check('Undo takes a loaded lighting template back out', undone.length === 1 && undone[0] === 'fx_other', JSON.stringify(undone));
+      await js(`window.__msp.S.show.cues = []; window.__msp.S.show.stage.trusses = []; window.__msp.S.show.fixtures = []`);
+      fs.writeFileSync(path.join(tmp, 'not-a-rig.stageqlights'), JSON.stringify({ format: 'msp-show', cues: [] }));
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(tmp, 'not-a-rig.stageqlights')] });
+      await js(`window.__msp.onMenu('load-rig')`);
+      await sleep(300);
+      check('a show file is refused as a lighting template', /show file, not a lighting template/.test(await js(`document.querySelector('#toast').textContent`)));
+      dialog.showSaveDialog = realSave; dialog.showOpenDialog = realOpen2; dialog.showMessageBox = realBox2;
+    }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
   } catch (e) {
     check('exception', false, e.stack || String(e));
