@@ -161,12 +161,12 @@ export const HELP_SECTIONS = [
       <p><b>Bluetooth MIDI:</b> a tablet MIDI app can also run StageQ. Pair it with your Mac in Audio MIDI Setup (Window → Show MIDI Studio → Bluetooth), then map its notes in Settings → MIDI or send MIDI Show Control GO.</p>`,
   },
   {
-    id: 'tablet', title: 'StageQ for tablets',
+    id: 'tablet', title: 'StageQ GO (tablets)',
     html: `
-      <p>StageQ also runs on an iPad or Android tablet, without the lighting. Open <b>mastersymp.github.io/msp-stage-q/app</b> on the tablet, then add it to the home screen (iPad: Share → Add to Home Screen; Android: ⋮ → Add to Home screen or Install app). It then opens full screen and works with no internet.</p>
+      <p><b>StageQ GO</b> is StageQ for an iPad or Android tablet: audio playback with no lighting. Open <b>mastersymp.github.io/msp-stage-q/app</b> on the tablet, then add it to the home screen (iPad: Share → Add to Home Screen; Android: ⋮ → Add to Home screen or Install app). It then opens full screen as StageQ GO and works with no internet.</p>
       <p><b>Bring a show across:</b> on the computer use <b>File → Save Show with Audio</b>, copy that folder to the tablet (AirDrop, iCloud Drive, Google Drive or a USB stick), then on the tablet choose <b>File → Open show and audio from Files</b> and select the .stageq file and all its audio files together. The audio is kept inside StageQ on the tablet.</p>
       <p><b>Saving:</b> File → Save keeps the show on the tablet; <i>Open a show on this tablet</i> brings it back. <i>Export show file</i> sends a copy of the .stageq file to Files.</p>
-      <p><b>Remote:</b> the <b>Control a computer</b> button turns the tablet into a remote for StageQ on your Mac or PC (see Tablet and phone remote).</p>`,
+      <p><b>Remote mode:</b> the <b>Control a computer</b> button turns StageQ GO into the Remote for StageQ on your Mac or PC (see Tablet and phone remote).</p>`,
   },
   {
     id: 'files', title: 'Saving and files',

@@ -1,7 +1,7 @@
 {
- "name": "MSP StageQ",
- "short_name": "StageQ",
- "description": "Audio cue playback for shows, and a remote for StageQ on your computer.",
+ "name": "MSP StageQ GO",
+ "short_name": "StageQ GO",
+ "description": "Audio cue playback for shows on a tablet, and a Remote for StageQ on your computer.",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
