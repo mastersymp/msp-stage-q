@@ -503,3 +503,4 @@ html.web body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 e
 .web-dlg-btns { display: flex; flex-direction: column; gap: 8px; }
 .web-dlg-btns button { min-height: 44px; font-size: 15px; text-align: left; padding: 0 14px; }
 .web-dlg-btns button.primary { text-align: center; }
+.mword .go-tag { display: inline-block; font-size: 0.62em; letter-spacing: 1px; margin-left: 4px; padding: 1px 4px; border-radius: 3px; background: var(--gold); color: #151510; vertical-align: 2px; }

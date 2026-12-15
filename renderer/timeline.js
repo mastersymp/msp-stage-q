@@ -338,7 +338,7 @@ export class Timeline {
     g.fillRect(0, 0, W, H);
     if (!this.duration) {
       g.fillStyle = '#666'; g.font = '13px Figtree, system-ui, sans-serif';
-      g.fillText('Select an audio cue to see its waveform and lighting timeline', 16, H / 2);
+      g.fillText(document.documentElement.classList.contains('web') ? 'Select an audio cue to see its waveform' : 'Select an audio cue to see its waveform and lighting timeline', 16, H / 2);
       return;
     }
     const waveTop = RULER, waveBot = H - LANE;

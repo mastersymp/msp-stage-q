@@ -94,9 +94,9 @@ jobs:
           files: out/*
           generate_release_notes: true
           overwrite_files: true
-      # StageQ for tablets (the iPad / Android home-screen web app) goes on the download
+      # StageQ GO (the iPad / Android home-screen web app) goes on the download
       # site at /app/, together with each release, so it never runs ahead of the Mac build.
-      - name: Publish StageQ for tablets to the download site
+      - name: Publish StageQ GO to the download site
         run: |
           node tools/build-web.js
           git fetch --depth 1 origin gh-pages
@@ -106,5 +106,5 @@ jobs:
           cd ../site
           git add -A app
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "StageQ for tablets v${{ steps.ver.outputs.version }}"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "StageQ GO v${{ steps.ver.outputs.version }}"
           git push origin HEAD:gh-pages

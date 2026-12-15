@@ -5,7 +5,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-test('builds StageQ for tablets with an offline copy of every file', () => {
+test('builds StageQ GO with an offline copy of every file', () => {
   const root = path.join(__dirname, '..');
   execFileSync(process.execPath, [path.join(root, 'tools', 'build-web.js')], { cwd: root });
   const out = path.join(root, 'dist-web');

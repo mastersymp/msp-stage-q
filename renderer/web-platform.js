@@ -1,4 +1,4 @@
-// StageQ for tablets: when the app runs as a web app (iPad / Android home screen) there is
+// StageQ GO: when the app runs as a web app (iPad / Android home screen) there is
 // no Electron, so this file stands in for preload.js. Audio files and shows are kept in the
 // browser's own storage (IndexedDB) on the tablet, so the app works with no network.
 // Lighting, DMX and the desktop-only bits are switched off (the page gets class "web").
@@ -208,7 +208,7 @@ if (!window.msp) {
     log(level, area, msg) { logLines.push(`${new Date().toISOString()} ${String(level).toUpperCase()} ${area}: ${msg}`); if (logLines.length > 200) logLines.shift(); },
     revealLog: async () => {},
     async bugPreview({ what = '', contact = '', includeLog = true } = {}) {
-      const text = `What happened:\n${what}\n${contact ? `\nContact: ${contact}\n` : ''}\n---\nStageQ for tablets ${this.version}\nDevice: ${navigator.userAgent}\n${includeLog ? `\nRecent log:\n${logLines.slice(-40).join('\n')}` : ''}`;
+      const text = `What happened:\n${what}\n${contact ? `\nContact: ${contact}\n` : ''}\n---\nStageQ GO ${this.version}\nDevice: ${navigator.userAgent}\n${includeLog ? `\nRecent log:\n${logLines.slice(-40).join('\n')}` : ''}`;
       return { text, canSend: false };
     },
     bugSend: async () => ({ ok: false, error: 'Sending reports works from the computer app. Use Copy report.' }),
