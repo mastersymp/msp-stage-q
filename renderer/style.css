@@ -136,7 +136,10 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 
 #timeline-panel { height: 42%; min-height: 240px; }
 #timeline-panel.disabled #tl-toolbar > *:not(#tl-title) { opacity: .35; pointer-events: none; }
-#tl-canvas { width: 100%; flex: 1; min-height: 140px; display: block; cursor: crosshair; }
+/* The canvas sits inside a box that takes the room, so its own drawing size never feeds back
+   into the layout (Safari/WebView kept the old height after a resize, or drew it blank). */
+#tl-wrap { flex: 1; min-height: 140px; position: relative; }
+#tl-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
 #tl-events-scroll { max-height: 120px; overflow: auto; border-top: 1px solid var(--line); }
 #tl-events tr.sel td { background: var(--sel); }
 #tl-record.armed { background: #c62828; border-color: #c62828; color: #fff; animation: pulse 1s infinite; }
@@ -342,9 +345,9 @@ body.insp-under #inspector .insp-head { flex: 0 1 460px; min-width: 300px; }
 body.insp-under #inspector .file { flex: 1 1 100%; order: 9; }
 body.insp-under #inspector p.muted { margin: 0; }
 body.insp-swap #inspector { flex: 1; border: 0; border-radius: 0; }
-body.insp-swap #timeline-panel.view-info #tl-canvas, body.insp-swap #timeline-panel.view-info #tl-events-scroll { display: none; }
+body.insp-swap #timeline-panel.view-info #tl-wrap, body.insp-swap #timeline-panel.view-info #tl-events-scroll { display: none; }
 body.insp-swap #timeline-panel:not(.view-info) #inspector { display: none; }
-body.insp-swap #timeline-panel.view-info #tl-toolbar > *:not(#tl-view):not(#tl-title):not(.spacer):not(#insp-pos) { display: none; }
+body.insp-swap #timeline-panel.view-info #tl-toolbar > *:not(#tl-view):not(#tl-title):not(.spacer):not(#insp-pos):not(#tl-hide) { display: none; }
 body.no-stage #mini-stage-panel { display: none; }
 body.no-stage:not(.insp-side) #right-col { display: none; }
 
@@ -509,7 +512,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 #fx-stage-panel.sized { max-height: none; }
 /* Short windows: the waveform can get smaller, the cue list keeps a strip, and if it still
    doesn't fit the Show page scrolls rather than hiding the cue info at the bottom. */
-@media (max-height: 760px) { #tl-canvas { min-height: 60px; } }
+@media (max-height: 760px) { #tl-wrap { min-height: 60px; } }
 #show-top { min-height: 120px; }
 #tab-show { overflow-y: auto; }
 
@@ -547,6 +550,10 @@ html.web button, html.web select, html.web input[type=text], html.web input[type
 html.web #go-btn { width: 144px; height: 76px; }
 html.web #tabs button { padding: 12px 18px; }
 html.web #cuelist td { padding-top: 10px; padding-bottom: 10px; }
+/* no lighting rows in StageQ GO, so the bottom panel can get smaller and the cue list longer */
+html.web #timeline-panel, html.web body.insp-under #timeline-panel { min-height: 160px; }
+html.web #tl-wrap { min-height: 80px; }
+#tl-show.hidden { display: none; }
 html.web body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); box-sizing: border-box; }
 
 .web-dlg { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; z-index: 9999; }
@@ -592,7 +599,7 @@ html.phone #cuelist-panel { height: auto !important; max-height: 46vh; margin-bo
 html.phone #cuelist-scroll { max-height: calc(46vh - 56px); }
 html.phone #right-col { display: none !important; }
 html.phone #timeline-panel { height: auto !important; min-height: 0; }
-html.phone #tl-canvas { height: 120px; flex: none; min-height: 120px; }
+html.phone #tl-wrap { height: 120px; flex: none; min-height: 120px; }
 html.phone #cuelist .c-type, html.phone #cuelist .c-follow, html.phone #cuelist .c-state, html.phone #insp-pos, html.phone #tl-hint, html.phone .divider { display: none !important; }
 html.phone #cuelist-panel .toolbar { gap: 6px; flex-wrap: wrap; }
 html.phone #tl-toolbar { flex-wrap: wrap; gap: 6px; }

@@ -289,8 +289,18 @@ app.whenReady().then(async () => {
     await js(`(() => { const sel = document.querySelector('#insp-pos'); sel.value = 'swap'; sel.dispatchEvent(new Event('change')); document.querySelector('#tl-view button[data-view="info"]').click(); })()`);
     await sleep(250);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/layout-swap-info.png', img.toPNG()));
-    const swapOk = await js(`getComputedStyle(document.querySelector('#tl-canvas')).display === 'none' && document.querySelector('#inspector').offsetHeight > 50`);
+    const swapOk = await js(`getComputedStyle(document.querySelector('#tl-wrap')).display === 'none' && document.querySelector('#inspector').offsetHeight > 50`);
     check('swap layout shows cue info in place of the waveform', swapOk);
+    // Hide panel: the waveform and cue info go away so the cue list fills the page; Show waveform brings them back.
+    const hideOk = await js(`(async () => {
+      const tl = document.querySelector('#timeline-panel'), cl = document.querySelector('#cuelist-panel');
+      const before = cl.offsetHeight;
+      document.querySelector('#tl-hide').click(); await new Promise((r) => setTimeout(r, 150));
+      const hidden = tl.offsetHeight === 0 && document.querySelector('#inspector').offsetHeight === 0 && cl.offsetHeight > before && !document.querySelector('#tl-show').classList.contains('hidden');
+      document.querySelector('#tl-show').click(); await new Promise((r) => setTimeout(r, 150));
+      return hidden && tl.offsetHeight > 0 && document.querySelector('#tl-show').classList.contains('hidden');
+    })()`);
+    check('Hide panel gives the page to the cue list, Show waveform brings it back', hideOk);
     await js(`(() => { document.querySelector('#tl-view button[data-view="wave"]').click(); const sel = document.querySelector('#insp-pos'); sel.value = 'under'; sel.dispatchEvent(new Event('change')); })()`);
     await sleep(200);
     {

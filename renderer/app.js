@@ -4518,6 +4518,12 @@ function setPanelHidden(id, hidden) {
   savePrefs();
   applyPanels();
 }
+// One tap hides the bottom panel (waveform + cue info) so the cue list fills the page.
+function setBottomPanelHidden(hidden) {
+  prefs.hiddenPanels = [...new Set([...(prefs.hiddenPanels || []).filter((x) => x !== 'timeline-panel' && x !== 'inspector'), ...(hidden ? ['timeline-panel', 'inspector'] : [])])];
+  savePrefs();
+  applyPanels();
+}
 function applyPanels() {
   if ($('#inspector') && typeof applyInspectorPos === 'function' && !applyPanels.busy) { applyPanels.busy = true; try { applyInspectorPos(); } finally { applyPanels.busy = false; } }
   for (const list of Object.values(PANELS)) for (const [id] of list) { const el = document.getElementById(id); if (el) el.classList.toggle('panel-off', panelHidden(id)); }
@@ -4531,6 +4537,7 @@ function applyPanels() {
   if ($('#show-stage-toggle')) $('#show-stage-toggle').checked = prefs.showStage !== false;
   if ($('#pref-showStage')) $('#pref-showStage').checked = prefs.showStage !== false;
   if (!$('#panels-menu').classList.contains('hidden')) renderPanelsMenu();
+  if ($('#tl-show')) $('#tl-show').classList.toggle('hidden', !panelHidden('timeline-panel'));
   if (resizer) resizer.apply();
   window.dispatchEvent(new Event('resize'));
 }
@@ -4551,6 +4558,8 @@ function wirePanels() {
     const open = menu.classList.toggle('hidden') === false;
     if (open) { renderPanelsMenu(); const r = $('#panels-btn').getBoundingClientRect(); menu.style.top = `${r.bottom + 4}px`; menu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`; }
   });
+  $('#tl-hide').addEventListener('click', () => setBottomPanelHidden(true));
+  $('#tl-show').addEventListener('click', () => setBottomPanelHidden(false));
   menu.addEventListener('click', (e) => e.stopPropagation());
   menu.addEventListener('change', (e) => { const id = e.target.dataset.panel; if (id) setPanelHidden(id, !e.target.checked); });
   menu.addEventListener('click', (e) => {
