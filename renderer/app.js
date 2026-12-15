@@ -4710,7 +4710,8 @@ async function boot() {
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
   // Splash: a moment on screen (shorter in StageQ GO), click or tap to skip.
-  const splashMs = prefs.splash ? (IS_WEB ? 1200 : 1500) : 0;
+  const splashMs = prefs.splash ? (IS_WEB ? 2400 : 3000) : 0;
+  const bar = $('#splash .sp-load i'); if (bar && splashMs) bar.style.animationDuration = `${splashMs - 400}ms`; // the bar fills just as it goes
   const hideSplash = () => { const sp = $('#splash'); if (!sp || sp.classList.contains('hide')) return; sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
   $('#splash')?.addEventListener('pointerdown', hideSplash);
   setTimeout(hideSplash, splashMs);
