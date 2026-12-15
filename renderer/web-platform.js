@@ -254,7 +254,7 @@ if (!window.msp) {
     onDmxStatus() {},
     sendDmxFrame() {},
 
-    // A tablet doesn't host a remote; it controls a computer instead (Settings, Control a computer).
+    // A tablet doesn't host a remote; it controls a computer instead (Settings, StageQ Remote).
     remoteStart: async () => ({ running: false, urls: [], clients: [], pin: '', error: '' }),
     remoteStop: async () => ({ running: false, urls: [], clients: [] }),
     remoteStatus: async () => ({ running: false, urls: [], clients: [] }),

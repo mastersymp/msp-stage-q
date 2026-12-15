@@ -127,3 +127,30 @@ test('status puts the chosen address first', async () => {
   assert.ok(srv.status().addrs.every((a) => a.url.startsWith('http://')));
   await srv.stop();
 });
+
+test('serves StageQ stage drawing files to the remote, and nothing else from the app', async () => {
+  const srv = new RemoteServer({ dir, stageDir: path.join(__dirname, '..', 'renderer') });
+  await srv.start({ port: 0, pin: '1234' });
+  const get = (p) => new Promise((resolve) => http.get({ host: '127.0.0.1', port: srv.port, path: p }, (r) => { let b = ''; r.on('data', (d) => { b += d; }); r.on('end', () => resolve({ code: r.statusCode, type: r.headers['content-type'], body: b })); }));
+  const ok = await get('/stage/stage.js');
+  assert.strictEqual(ok.code, 200);
+  assert.match(ok.type, /javascript/);
+  assert.match(ok.body, /export class StageView/);
+  assert.strictEqual((await get('/stage/app.js')).code, 404);
+  assert.strictEqual((await get('/stage/..%2Fmain.js')).code, 404);
+  await srv.stop();
+});
+
+test('new remotes get the last stage and frame', async () => {
+  const srv = new RemoteServer({ dir });
+  await srv.start({ port: 0, pin: '1234' });
+  srv.setState('{"t":"state","cues":[]}');
+  srv.setState('{"t":"stage","fixtures":[]}', 'stage');
+  srv.setState('{"t":"frame","d":"AA=="}', 'frame');
+  const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
+  const got = [];
+  await new Promise((resolve) => { ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', pin: '1234' }))); ws.on('message', (m) => { got.push(JSON.parse(String(m)).t); if (got.length === 4) resolve(); }); });
+  assert.deepStrictEqual(got, ['welcome', 'state', 'stage', 'frame']);
+  ws.close();
+  await srv.stop();
+});

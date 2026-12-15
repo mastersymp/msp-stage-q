@@ -823,6 +823,23 @@ app.whenReady().then(async () => {
     await tjs(`document.querySelector('[data-cmd="panic"]').click()`);
     await sleep(400);
     check('PANIC on the remote stops the audio', (await js(`window.__msp.S.runs.size`)) === 0);
+    // Lighting cues say what they do; the Stage tab draws the live stage with StageQ's own code.
+    await js(`(() => { const m = window.__msp; const sc = m.S.show.scenes[0]; m.S.show.cues.push({ id: 'rlc', number: '77', name: 'Remote look', type: 'light', sceneId: sc ? sc.id : '__blackout', fade: 3, follow: 'none' }); m.renderAll(); })()`);
+    let lt = '';
+    for (let i = 0; i < 20 && !lt; i++) { await sleep(100); lt = await tjs(`(document.querySelector('.cue[data-id="rlc"] .lt') || {}).textContent || ''`); }
+    check('the remote shows what a lighting cue does (look + fade)', /3 s fade/.test(lt), lt);
+    await tjs(`document.querySelector('#tab-stage-btn').click()`);
+    let st3 = {};
+    for (let i = 0; i < 30; i++) { await sleep(100); if (await tjs(`document.querySelector('#stage-canvas').dataset.drawn === '1'`)) break; }
+    await sleep(400);
+    for (let i = 0; i < 1; i++) {
+      st3 = await tjs(`(() => { const c = document.querySelector('#stage-canvas'); const err = document.querySelector('#stage-err'); let lit = 0; if (c.width) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 400) lit += d[i] + d[i + 1] + d[i + 2] > 60 ? 1 : 0; } return { w: c.width, lit, err: err.classList.contains('hidden') ? '' : err.textContent, empty: !document.querySelector('#stage-empty').classList.contains('hidden') }; })()`);
+      if (st3.w && st3.lit) break;
+    }
+    check('the remote Stage tab draws the stage', st3.w > 0 && !st3.err && !st3.empty && st3.lit > 0, JSON.stringify(st3));
+    tablet.webContents.invalidate(); await sleep(300);
+    await tablet.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-stage.png', img.toPNG()));
+    await js(`(() => { const m = window.__msp; m.S.show.cues = m.S.show.cues.filter((c) => c.id !== 'rlc'); m.renderAll(); })()`);
     await js(`(() => { const m = window.__msp; if (m.S.blackout) document.querySelector('#blackout-btn').click(); if (m.S.house) m.setHouse(false); })()`);
     const bad = new BrowserWindow({ width: 800, height: 600, show: false });
     await bad.loadURL(`http://127.0.0.1:${rst.port}/?pin=1111`);

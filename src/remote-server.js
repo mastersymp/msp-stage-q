@@ -71,11 +71,17 @@ function lanAddresses() {
   return list.sort((a, b) => rank(a) - rank(b));
 }
 
+// StageQ's own stage drawing code, served to the remote so its stage view matches StageQ exactly.
+const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js']);
+
 const randomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 
 class RemoteServer {
-  constructor({ dir, onCommand, onClients, log }) {
+  constructor({ dir, stageDir, onCommand, onClients, log }) {
     this.dir = dir;
+    this.stageDir = stageDir || '';
+    this.stage = null; // last fixtures + stage JSON
+    this.frame = null; // last DMX frame JSON
     this.onCommand = onCommand || (() => {});
     this.onClients = onClients || (() => {});
     this.log = log || (() => {});
@@ -152,8 +158,15 @@ class RemoteServer {
   serve(req, res) {
     let p = decodeURIComponent(String(req.url || '/').split('?')[0]);
     if (p === '/' || p === '') p = '/index.html';
-    const file = path.normalize(path.join(this.dir, p));
-    if (!file.startsWith(this.dir + path.sep) || req.method !== 'GET') { res.writeHead(404); res.end(); return; }
+    let file;
+    const m = /^\/stage\/([a-z0-9]+\.js)$/.exec(p);
+    if (m) {
+      if (!this.stageDir || !STAGE_FILES.has(m[1]) || req.method !== 'GET') { res.writeHead(404); res.end(); return; }
+      file = path.join(this.stageDir, m[1]);
+    } else {
+      file = path.normalize(path.join(this.dir, p));
+      if (!file.startsWith(this.dir + path.sep) || req.method !== 'GET') { res.writeHead(404); res.end(); return; }
+    }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); res.end('Not found'); return; }
       res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
@@ -188,6 +201,8 @@ class RemoteServer {
         ws.deviceName = String(msg.name || 'Remote').slice(0, 40);
         send({ t: 'welcome' });
         if (this.state) send(this.state);
+        if (this.stage) send(this.stage);
+        if (this.frame) send(this.frame);
         this.log('info', `remote connected: ${ws.deviceName} (${ip})`);
         this.onClients(this.clients(), { joined: ws.deviceName });
         return;
@@ -205,9 +220,11 @@ class RemoteServer {
   }
 
   // Called by the show window with the whole state as a JSON string.
-  setState(json) {
-    if (typeof json !== 'string' || json === this.state) return;
-    this.state = json;
+  // kind: 'state' (cue list + what's playing), 'stage' (fixtures + stage layout) or 'frame' (DMX levels).
+  setState(json, kind = 'state') {
+    const key = kind === 'stage' ? 'stage' : kind === 'frame' ? 'frame' : 'state';
+    if (typeof json !== 'string' || json === this[key]) return;
+    this[key] = json;
     if (!this.wss) return;
     for (const ws of this.wss.clients) if (ws.authed && ws.readyState === 1) ws.send(json);
   }
