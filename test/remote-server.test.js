@@ -100,3 +100,30 @@ test('reports a port that is already in use', async () => {
   assert.match(st.error, /already in use/);
   await a.stop();
 });
+
+test('names network adapters and ranks virtual ones last', () => {
+  const { adapterLabel, lanAddresses } = require('../src/remote-server');
+  assert.strictEqual(adapterLabel('utun3'), 'VPN');
+  assert.strictEqual(adapterLabel('bridge100'), 'Virtual adapter');
+  assert.strictEqual(adapterLabel('vEthernet (WSL)'), 'Virtual adapter');
+  assert.strictEqual(adapterLabel('Wi-Fi'), 'Wi-Fi');
+  const os = require('os');
+  const real = os.networkInterfaces;
+  os.networkInterfaces = () => ({
+    bridge100: [{ family: 'IPv4', address: '192.168.64.1', internal: false }],
+    utun4: [{ family: 'IPv4', address: '10.8.0.2', internal: false }],
+    en0: [{ family: 'IPv4', address: '192.168.100.218', internal: false }],
+  });
+  try {
+    assert.deepStrictEqual(lanAddresses().map((a) => a.name), ['en0', 'bridge100', 'utun4']);
+  } finally { os.networkInterfaces = real; }
+});
+
+test('status puts the chosen address first', async () => {
+  const srv = new RemoteServer({ dir });
+  await srv.start({ port: 0, pin: '1234' });
+  const all = srv.status().addrs;
+  if (all.length > 1) assert.strictEqual(srv.status(all[1].address).addrs[0].address, all[1].address);
+  assert.ok(srv.status().addrs.every((a) => a.url.startsWith('http://')));
+  await srv.stop();
+});

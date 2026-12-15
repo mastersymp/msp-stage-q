@@ -38,7 +38,7 @@ contextBridge.exposeInMainWorld('msp', {
   onUpdateProgress: (fn) => ipcRenderer.on('update:progress', (_e, p) => fn(p)),
   remoteStart: (opts) => ipcRenderer.invoke('remote:start', opts),
   remoteStop: () => ipcRenderer.invoke('remote:stop'),
-  remoteStatus: () => ipcRenderer.invoke('remote:status'),
+  remoteStatus: (addr) => ipcRenderer.invoke('remote:status', addr),
   remoteState: (json) => ipcRenderer.send('remote:state', json),
   onRemoteCmd: (fn) => ipcRenderer.on('remote:cmd', (_e, cmd, from) => fn(cmd, from)),
   onRemoteClients: (fn) => ipcRenderer.on('remote:clients', (_e, clients, change) => fn(clients, change)),
