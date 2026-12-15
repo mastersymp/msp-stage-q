@@ -2392,6 +2392,38 @@ async function stopRemote() {
   remote.clients = [];
 }
 
+// What a cue does to the lights, as the remote shows it in the cue list.
+function remoteLightOf(c) {
+  if (c.type === 'light') { const i = refInfo(c.sceneId); return { look: i.name, color: i.color || '#888888', kind: i.kind, fade: Math.round((Number(c.fade) || 0) * 10) / 10 }; }
+  if (c.type === 'audio' && (c.events || []).length) {
+    const names = [];
+    for (const ev of c.events) { const n = eventInfo(ev).name; if (!names.includes(n)) names.push(n); }
+    return { changes: c.events.length, looks: names.slice(0, 4), more: Math.max(0, names.length - 4) };
+  }
+  return null;
+}
+
+// The remote's stage view draws the same picture as StageQ (renderer/stage.js, served to it),
+// from the fixtures + stage (sent when they change) and the live DMX frame (sent ~15 times a second).
+let lastRemoteStage = '', lastRemoteStageAt = 0, lastRemoteFrame = '';
+function pushRemoteStage(force = false) {
+  if (!remote.status || !remote.status.running || !remote.clients.length || !window.msp.remoteState) return;
+  const now = performance.now();
+  if (force || now - lastRemoteStageAt > 1000) {
+    lastRemoteStageAt = now;
+    const json = JSON.stringify({ t: 'stage', fixtures: S.show.fixtures.filter((f) => f.stage), stage: S.show.stage || DEFAULT_STAGE });
+    if (json !== lastRemoteStage) { lastRemoteStage = json; window.msp.remoteState(json, 'stage'); }
+  }
+  const f = S.lastFrame;
+  if (!f) return;
+  let bin = '';
+  for (let i = 0; i < f.length; i++) bin += String.fromCharCode(f[i] & 255);
+  const b64 = btoa(bin);
+  if (b64 === lastRemoteFrame) return;
+  lastRemoteFrame = b64;
+  window.msp.remoteState(`{"t":"frame","d":"${b64}"}`, 'frame');
+}
+
 function remoteStateJson() {
   const runs = [...S.runs.values()].map((r) => ({ cueId: r.cueId, pos: audio.position(r), end: r.end, paused: !!r.paused }));
   const ws = [];
@@ -2399,7 +2431,7 @@ function remoteStateJson() {
   return JSON.stringify(buildRemoteState({
     show: S.show, standbyId: S.selectedCueId, standbyEnd: S.standbyEnd, runs, waits: ws,
     liveOn: new Set(liveButtons().filter((b) => isLiveOn(b.id)).map((b) => b.id)),
-    labelOf: buttonLabel, colorOf: buttonColor,
+    labelOf: buttonLabel, colorOf: buttonColor, lightOf: remoteLightOf,
     extra: {
       title: S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show',
       version: window.msp.version || '',
@@ -4392,12 +4424,13 @@ async function boot() {
   window.msp.onRemoteCmd(onRemoteCommand);
   window.msp.onRemoteClients((clients, change) => {
     remote.clients = clients || [];
-    if (change && change.joined) toast(`Remote connected: ${change.joined}`);
+    if (change && change.joined) { toast(`Remote connected: ${change.joined}`); lastRemoteStage = ''; pushRemoteStage(true); }
     if (change && change.left) toast(`Remote disconnected: ${change.left}`);
     refreshRemoteSection();
   });
   if (prefs.remoteOn) startRemote();
   setInterval(pushRemoteState, 125);
+  setInterval(pushRemoteStage, 66);
   setInterval(() => { if ($('#tab-settings').classList.contains('active')) refreshChaseStatus(); }, 250);
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);

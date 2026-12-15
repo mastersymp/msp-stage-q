@@ -42,3 +42,12 @@ test('remote page helpers', () => {
   assert.strictEqual(inkOn('#ffffff'), '#151510');
   assert.strictEqual(inkOn('#000080'), '#ffffff');
 });
+
+test('cues say what they do to the lights', () => {
+  const show = { cues: [{ id: 'a', type: 'light', sceneId: 's1', fade: 2 }, { id: 'b', type: 'audio', duration: 10, events: [{}, {}] }, { id: 'c', type: 'stop' }] };
+  const lightOf = (c) => (c.type === 'light' ? { look: 'Warm', color: '#ff8800', fade: c.fade } : c.events?.length ? { changes: c.events.length, looks: ['Warm'] } : null);
+  const st = buildRemoteState({ show, lightOf });
+  assert.deepStrictEqual(st.cues[0].light, { look: 'Warm', color: '#ff8800', fade: 2 });
+  assert.strictEqual(st.cues[1].light.changes, 2);
+  assert.ok(!('light' in st.cues[2]));
+});

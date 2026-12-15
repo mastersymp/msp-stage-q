@@ -389,6 +389,7 @@ ipcMain.handle('update:install', async (e) => {
 
 const remote = new RemoteServer({
   dir: path.join(__dirname, 'remote'),
+  stageDir: path.join(__dirname, 'renderer'),
   log: (level, msg) => log(level, 'remote', msg),
   onCommand: (cmd, from) => { if (win) win.webContents.send('remote:cmd', cmd, from); },
   onClients: (clients, change) => { if (win) win.webContents.send('remote:clients', clients, change || null); },
@@ -402,7 +403,7 @@ async function remoteStatus() {
 ipcMain.handle('remote:start', async (_e, opts) => { remoteAddr = String(opts?.addr || ''); await remote.start(opts || {}); return remoteStatus(); });
 ipcMain.handle('remote:stop', async () => { await remote.stop(); return remoteStatus(); });
 ipcMain.handle('remote:status', (_e, addr) => { if (typeof addr === 'string') remoteAddr = addr; return remoteStatus(); });
-ipcMain.on('remote:state', (_e, json) => remote.setState(json));
+ipcMain.on('remote:state', (_e, json, kind) => remote.setState(json, kind));
 
 ipcMain.handle('show:read', async (_e, p) => {
   try {

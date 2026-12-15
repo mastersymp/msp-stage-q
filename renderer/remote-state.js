@@ -11,8 +11,9 @@ export function cueLength(c) {
 }
 
 // show: the show object. runs: [{ cueId, pos, end, paused }]. waits: [{ cueId, kind, left }].
-// live: { on: Set of button ids }. extra: anything else at the top level (title, flags...).
-export function buildRemoteState({ show, standbyId, standbyEnd, runs = [], waits = [], liveOn = new Set(), labelOf = (b) => b.label || '', colorOf = (b) => b.color || '#888888', extra = {} }) {
+// live: { on: Set of button ids }. lightOf(cue): what a cue does to the lights, for the remote's list
+// ({ look, color, fade } for a lighting cue, { changes, looks } for a song with a lighting timeline). extra: anything else at the top level (title, flags...).
+export function buildRemoteState({ show, standbyId, standbyEnd, runs = [], waits = [], liveOn = new Set(), lightOf = () => null, labelOf = (b) => b.label || '', colorOf = (b) => b.color || '#888888', extra = {} }) {
   const cues = (show.cues || []).map((c) => ({
     id: c.id,
     number: String(c.number ?? ''),
@@ -23,6 +24,7 @@ export function buildRemoteState({ show, standbyId, standbyEnd, runs = [], waits
     follow: c.follow || 'none',
     preWait: r1(c.preWait),
     postWait: r1(c.postWait),
+    ...(lightOf(c) ? { light: lightOf(c) } : {}),
   }));
   const live = show.live || {};
   return {

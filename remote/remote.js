@@ -17,6 +17,9 @@ let listKey = '';
 let liveKey = '';
 let tab = 'cues';
 let retryTimer = 0;
+let stageData = null; // { fixtures, stage } from StageQ
+let frame = null;     // DMX levels now (Uint8Array)
+let stageView = null, stageLoading = null, stageDirty = false;
 
 // Don't leave the code in the address bar (it would end up in the home-screen bookmark too).
 if (/[?&]pin=/.test(location.search)) history.replaceState(null, '', location.pathname);
@@ -77,6 +80,10 @@ function connect() {
       pin = '';
       localStorage.removeItem(PIN_KEY);
       showPair(m.why || 'Wrong pairing code');
+    } else if (m.t === 'stage') {
+      stageData = m; stageDirty = true; ensureStage();
+    } else if (m.t === 'frame') {
+      try { const b = atob(m.d); const f = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) f[i] = b.charCodeAt(i); frame = f; stageDirty = true; } catch { /* bad frame */ }
     } else if (m.t === 'state') {
       state = m; receivedAt = performance.now();
       render();
@@ -101,6 +108,41 @@ function send(cmd, id) {
 const runOf = (id) => state && state.runs.find((r) => r.id === id);
 const waitOf = (id) => state && state.waits.find((w) => w.id === id);
 
+// One line under the cue name saying what it does to the lights.
+function lightLine(c) {
+  const L = c.light;
+  if (!L) return '';
+  if (L.look != null) {
+    const kind = L.kind === 'chase' ? 'Chase: ' : L.kind === 'effect' ? 'Effect: ' : '';
+    return `<span class="lt"><i class="sw" style="background:${esc(L.color)}"></i>${esc(kind + L.look)}${L.fade ? ` · ${esc(L.fade)} s fade` : ''}</span>`;
+  }
+  if (L.changes) {
+    return `<span class="lt">💡 ${L.changes} lighting change${L.changes === 1 ? '' : 's'}: ${L.looks.map(esc).join(', ')}${L.more ? ` +${L.more}` : ''}</span>`;
+  }
+  return '';
+}
+
+// Stage view: StageQ's own drawing code, loaded from StageQ the first time it's needed.
+function ensureStage() {
+  if (stageView || stageLoading) return;
+  stageLoading = import('/stage/stage.js').then((mod) => {
+    stageView = new mod.StageView($('#stage-canvas'));
+    stageView.DEFAULT_STAGE = mod.DEFAULT_STAGE;
+    stageDirty = true;
+  }).catch((e) => {
+    stageLoading = null;
+    const el = $('#stage-err'); el.textContent = `Can't show the stage: ${e.message || e}`; el.classList.remove('hidden');
+  });
+}
+function drawStage() {
+  if (tab !== 'stage' || !stageView || !stageData || !stageDirty) return;
+  stageDirty = false;
+  const fx = stageData.fixtures || [];
+  $('#stage-empty').classList.toggle('hidden', fx.length > 0);
+  stageView.draw(fx, frame || new Uint8Array(512), stageData.stage || stageView.DEFAULT_STAGE);
+  $('#stage-canvas').dataset.drawn = '1';
+}
+
 function render() {
   if (!state) return;
   $('#show-title').textContent = state.title || '';
@@ -113,6 +155,7 @@ function render() {
   $('#pause-btn').textContent = state.runs.length && !anyPlaying ? 'Resume' : 'Pause';
   for (const el of document.querySelectorAll('.light-only')) el.classList.toggle('hidden', !state.lighting);
   $('#tab-live-btn').classList.toggle('hidden', !state.lighting);
+  $('#tab-stage-btn').classList.toggle('hidden', !state.lighting);
 
   // Rebuild the list only when it changes; progress is updated every frame.
   const key = JSON.stringify([state.cues, state.standbyId]);
@@ -123,7 +166,7 @@ function render() {
       <li class="cue ${c.id === state.standbyId ? 'sb' : ''}" data-id="${esc(c.id)}">
         <span class="arrow">${c.id === state.standbyId ? '▶' : ''}</span>
         <span class="num">${esc(c.number)}</span>
-        <span class="name">${esc(c.name)}<small>${c.type === 'audio' ? '' : esc(c.type)}</small></span>
+        <span class="name"><span class="nm">${esc(c.name)}<small>${c.type === 'audio' ? '' : c.type === 'light' ? 'lights' : esc(c.type)}</small></span>${lightLine(c)}</span>
         <span class="meta"><span class="mono tm"></span><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
         <span class="bar"></span>
       </li>`).join('');
@@ -150,6 +193,7 @@ function renderLive() {
 function tick() {
   requestAnimationFrame(tick);
   $('#clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  drawStage();
   if (!state) return;
   const now = performance.now();
   for (const li of document.querySelectorAll('#cues .cue')) {
@@ -195,6 +239,8 @@ document.addEventListener('click', (e) => {
     for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === tab);
     $('#pane-cues').classList.toggle('hidden', tab !== 'cues');
     $('#pane-live').classList.toggle('hidden', tab !== 'live');
+    $('#pane-stage').classList.toggle('hidden', tab !== 'stage');
+    if (tab === 'stage') { ensureStage(); stageDirty = true; }
     return;
   }
   if (t.dataset.stop) { send('stop', t.dataset.stop); return; }
@@ -241,3 +287,4 @@ document.addEventListener('visibilitychange', () => {
 
 connect();
 requestAnimationFrame(tick);
+window.addEventListener('resize', () => { stageDirty = true; });
