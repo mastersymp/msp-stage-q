@@ -35,6 +35,9 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'swap', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
+// Before 1.4.1 StageQ GO turned the splash off and saved that with any other setting, so
+// turn it back on once; after that, Settings → "Show the splash screen" is theirs to change.
+if (IS_WEB && !prefs.splashOnGo) { prefs.splash = true; prefs.splashOnGo = true; localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 if (IS_WEB) { prefs.showStage = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
 // 1.4.3: "swap with the waveform" became the one standard layout; the others are legacy options
 // in Settings → Appearance. Move everyone to it once.
@@ -4721,7 +4724,8 @@ async function boot() {
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
   // Splash: a moment on screen (shorter in StageQ GO), click or tap to skip.
-  const splashMs = prefs.splash ? (IS_WEB ? 1200 : 1500) : 0;
+  const splashMs = prefs.splash ? (IS_WEB ? 2400 : 3000) : 0;
+  const bar = $('#splash .sp-load i'); if (bar && splashMs) bar.style.animationDuration = `${splashMs - 400}ms`; // the bar fills just as it goes
   const hideSplash = () => { const sp = $('#splash'); if (!sp || sp.classList.contains('hide')) return; sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
   $('#splash')?.addEventListener('pointerdown', hideSplash);
   setTimeout(hideSplash, splashMs);
