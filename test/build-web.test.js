@@ -19,7 +19,7 @@ test('builds StageQ GO with an offline copy of every file', () => {
   const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
   const files = JSON.parse(/const FILES = (\[.*\]);/.exec(sw)[1]);
   for (const f of files) if (f !== './') assert.ok(fs.existsSync(path.join(out, f)), `${f} exists`);
-  for (const need of ['app.js', 'audio.js', 'style.css', 'index.html', 'manifest.webmanifest']) assert.ok(files.includes(need), need);
+  for (const need of ['app.js', 'audio.js', 'style.css', 'index.html', 'manifest.webmanifest', 'phone.js', 'remote-core.js']) assert.ok(files.includes(need), need);
   const man = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
   assert.strictEqual(man.display, 'standalone');
 });
