@@ -107,6 +107,9 @@ function render() {
   document.title = state.title ? `${state.title} · StageQ Remote` : 'StageQ Remote';
   const sb = state.cues.find((c) => c.id === state.standbyId);
   $('#standby-name').textContent = sb ? `${sb.number}  ${sb.name}` : '— end of list —';
+  const note = sb ? String(sb.notes || '').trim() : '';
+  $('#standby-note').textContent = note;
+  $('#standby-note').classList.toggle('hidden', !note);
   $('#house-btn').classList.toggle('on', !!state.house);
   $('#blackout-btn').classList.toggle('on', !!state.blackout);
   const anyPlaying = state.runs.some((r) => !r.paused);

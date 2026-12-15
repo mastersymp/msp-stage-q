@@ -37,7 +37,7 @@ button.primary { background: var(--acc); border-color: var(--acc); color: #fff; 
 button.danger { border-color: var(--danger); color: var(--danger); }
 button.link { background: none; border: none; color: var(--num); padding: 0 4px; }
 button.active { background: var(--gold); color: #151510; border-color: var(--gold); }
-input, select { background: var(--input); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
+input, select, textarea { background: var(--input); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
 input.num { width: 64px; } input.tm { width: 84px; font-variant-numeric: tabular-nums; } input.tc { width: 110px; font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace; }
 input.bad { border-color: var(--danger); }
 input[type=checkbox] { vertical-align: middle; }
@@ -56,6 +56,11 @@ label { color: var(--muted); display: inline-flex; align-items: center; gap: 6px
 #standby { min-width: 220px; max-width: 340px; }
 #standby .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
 #standby-name { font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#standby-note { font-size: 13px; color: var(--ch); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+#standby-note.hidden { display: none; }
+#inspector label.notes { display: flex; align-items: flex-start; gap: 8px; }
+#inspector label.notes textarea { flex: 1; min-height: 34px; resize: vertical; font: inherit; }
+body.insp-under #inspector label.notes, body.insp-bottom #inspector label.notes { flex: 1 1 100%; order: 8; }
 .transport { display: flex; gap: 6px; }
 #clock { font-variant-numeric: tabular-nums; min-width: 170px; }
 #clock-pos { font-size: 26px; font-weight: 600; font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace; }
