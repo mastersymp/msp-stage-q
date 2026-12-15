@@ -3,7 +3,7 @@
 // browser's own storage (IndexedDB) on the tablet, so the app works with no network.
 // Lighting, DMX and the desktop-only bits are switched off (the page gets class "web").
 
-const WEB_VERSION = '1.2.2';
+const WEB_VERSION = '1.2.3';
 
 if (!window.msp) {
   const DB_NAME = 'stageq';
@@ -274,8 +274,32 @@ if (!window.msp) {
   document.documentElement.classList.add('web');
 
   // Offline: the service worker keeps a copy of the app on the tablet.
+  let swReg = null;
+  // Check for a newer StageQ GO on the site: { latest, current, newer } (null when offline).
+  window.msp.checkWebUpdate = async () => {
+    let latest = '';
+    try {
+      const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+      latest = (await r.json()).version || '';
+    } catch { return null; }
+    const cur = window.msp.version;
+    const n = (v) => String(v).replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
+    const [a, b] = [n(latest), n(cur)];
+    const newer = a.some((x, i) => x !== b[i]) && (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0;
+    if (newer && swReg) { try { await swReg.update(); } catch { /* */ } }
+    return { latest, current: cur, newer, waiting: !!(swReg && (swReg.waiting || swReg.installing)) };
+  };
+  // Reload once the new version has finished downloading (or after 15 s at most).
+  window.msp.reloadForUpdate = async () => {
+    const until = Date.now() + 15000;
+    while (swReg && swReg.installing && Date.now() < until) await new Promise((r) => setTimeout(r, 300));
+    location.reload();
+  };
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').then((reg) => {
+      swReg = reg;
+      // Look for an update whenever the app comes back to the front.
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
       reg.addEventListener('updatefound', () => {
         const w = reg.installing;
         if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) window.dispatchEvent(new Event('stageq-update-ready')); });

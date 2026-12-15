@@ -2085,13 +2085,13 @@ async function renderSettings() {
       </div>`, 'Saved on this computer.')}
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
     ${sec('about', 'About', `
-      <p><b>MSP StageQ</b> ${esc(window.msp.version || '')} by MasterSym Productions</p>
-      <p class="muted small">Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC. <button class="link" id="open-help">Open the How to Use guide</button></p>
-      <p class="muted small">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
+      <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')} by MasterSym Productions</p>
+      <p class="muted small">${IS_WEB ? 'Audio cue playback for tablets, and a Remote for StageQ on your computer.' : 'Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC.'} <button class="link" id="open-help">Open the How to Use guide</button></p>
+      <p class="muted small lighting-only">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
       <label><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
       <p><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
-      <p><button id="set-report-bug">Report a bug…</button> <button id="set-show-log" class="link">Show log file</button></p>
-      <p class="muted small">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
+      <p><button id="set-report-bug">Report a bug…</button> <button id="set-show-log" class="link lighting-only">Show log file</button></p>
+      <p class="muted small lighting-only">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
       <h3>Support StageQ</h3>
       <p class="muted small">StageQ is free. If it helps your shows, you can support it with a PayPal donation.</p>
       <p><button data-ext="https://paypal.me/OJSymister">Donate in US dollars</button> <button data-ext="https://paypal.me/OSymister">Donate in Jamaican dollars</button></p>`)}
@@ -4050,6 +4050,19 @@ function onUpdateProgress(p) {
 
 async function checkForUpdates(manual) {
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
+  if (IS_WEB) {
+    // StageQ GO: ask the download site which version is newest.
+    msg('Checking…');
+    const r = await window.msp.checkWebUpdate();
+    if (!r) { msg('Could not check. Connect to the internet and try again.'); return null; }
+    if (!r.newer) { msg(`You have the newest version (${r.current}).`); return r; }
+    msg(`${r.latest} is available. Downloading…`);
+    showBanner('update', `<b>Update</b> <span>StageQ GO ${esc(r.latest)} is available (you have ${esc(r.current)}).</span>`, [
+      { label: S.runs.size ? 'Update after the show' : 'Update now', primary: true, run: () => { if (!S.runs.size || confirm('Audio is playing. Update and reload anyway?')) setTimeout(() => window.msp.reloadForUpdate(), 600); } },
+      { label: 'Not now', run: () => {} },
+    ]);
+    return r;
+  }
   msg('Checking…');
   try {
     const rel = await window.msp.latestRelease();
@@ -4344,7 +4357,7 @@ async function boot() {
   if (!restored) loadShowData(newShow(), null);
   lastBackupJson = JSON.stringify(S.show);
   setInterval(() => { if (S.dirty) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
-  if (prefs.checkUpdates !== false && !IS_WEB) setTimeout(() => checkForUpdates(false), 4000);
+  if (prefs.checkUpdates !== false) setTimeout(() => checkForUpdates(false), 4000);
   if (IS_WEB) wireWeb();
   setInterval(lightingTick, 1000 / 60);
   startMidi();
