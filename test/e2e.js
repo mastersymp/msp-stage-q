@@ -873,24 +873,30 @@ app.whenReady().then(async () => {
     await sleep(300);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/help.png', img.toPNG()));
     check('F1 opens help', await js(`!document.querySelector('#help').classList.contains('hidden')`));
-    // Save Show with Audio: the show and a copy of its audio go into the folder picked.
+    // Saving a new show makes a show folder (like QLab) and asks what to do with the audio.
     const { dialog } = require('electron');
     const showDir = path.join(tmp, 'My Show');
-    fs.mkdirSync(showDir);
-    const realOpen = dialog.showOpenDialog;
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [showDir] });
-    const realBox = dialog.showMessageBox; let asked = '';
-    dialog.showMessageBox = async (_w, o) => { asked = o.buttons.join('/'); return { response: 0 }; }; // Copy Audio
-    await js(`window.__msp.onMenu('save-with-audio')`);
+    const realSave = dialog.showSaveDialog, realBox = dialog.showMessageBox; let asked = '';
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(tmp, 'My Show.stageq') });
+    dialog.showMessageBox = async (_w, o) => { asked = o.buttons.join('/'); return { response: 0 }; }; // Copy Audio to Folder
+    await js(`window.__msp.onMenu('save-as')`);
     for (let i = 0; i < 40 && !fs.existsSync(path.join(showDir, 'My Show.stageq')); i++) await sleep(100);
     await sleep(300);
-    dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
+    dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
     const copiedWav = path.join(showDir, 'Audio', 'Opener.wav');
     const savedShow = JSON.parse(fs.readFileSync(path.join(showDir, 'My Show.stageq'), 'utf8'));
     const inApp = await js(`({ file: window.__msp.S.show.cues.find((c) => c.type === 'audio').file, path: window.__msp.S.filePath, loaded: window.__msp.audio.buffers.has(${JSON.stringify(copiedWav)}) })`);
-    check('Save Show with Audio copies the audio into the show folder', fs.existsSync(copiedWav) && fs.statSync(copiedWav).size === fs.statSync(wav).size && savedShow.audioFolder === true
-      && savedShow.cues.find((c) => c.type === 'audio').file === copiedWav && inApp.file === copiedWav && inApp.loaded
-      && asked === 'Copy Audio/Move Audio/Cancel' && fs.existsSync(wav), JSON.stringify({ ...inApp, asked }));
+    check('saving a new show makes a show folder with the audio copied in', fs.existsSync(copiedWav) && fs.statSync(copiedWav).size === fs.statSync(wav).size && savedShow.audioFolder === 'copy'
+      && savedShow.cues.find((c) => c.type === 'audio').file === copiedWav && inApp.file === copiedWav && inApp.loaded && inApp.path === path.join(showDir, 'My Show.stageq')
+      && asked === 'Copy Audio to Folder/Move Audio to Folder/Save Project Only/Cancel' && fs.existsSync(wav), JSON.stringify({ ...inApp, asked }));
+    // A later save just saves: no dialogs.
+    let askedAgain = false;
+    dialog.showSaveDialog = async () => { askedAgain = true; return { canceled: true }; };
+    dialog.showMessageBox = async () => { askedAgain = true; return { response: 3 }; };
+    await js(`(async () => { const m = window.__msp; m.mutate(() => { m.S.show.scenes[0].name = 'Saved again'; }); await m.onMenu('save'); })()`);
+    await sleep(300);
+    dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
+    check('saving again stays in the show folder without asking', !askedAgain && JSON.parse(fs.readFileSync(path.join(showDir, 'My Show.stageq'), 'utf8')).scenes[0].name === 'Saved again');
     // crash recovery: unsaved changes come back after a restart
     await js(`window.__msp.mutate(() => { window.__msp.S.show.scenes[0].name = 'Unsaved name'; })`);
     await sleep(900);

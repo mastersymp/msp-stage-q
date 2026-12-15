@@ -91,7 +91,6 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenu('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenu('save-as') },
-        { label: 'Save Show with Audio…', click: () => sendMenu('save-with-audio') },
         { type: 'separator' },
         { label: 'Add Audio Cues…', accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenu('add-audio') },
         { type: 'separator' },
@@ -166,47 +165,41 @@ ipcMain.handle('show:open', async () => {
   return { path: r.filePaths[0], data, relinked };
 });
 
-ipcMain.handle('show:save', async (_e, { filePath, data, saveAs, withAudio }) => {
+ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
   let target = filePath;
-  let moveAudio = false; // only when asked for in Save Show with Audio; later saves always copy
-  if (withAudio) {
-    // Save into a folder the person picks, with copies of all the show's audio beside it.
-    const r = await dialog.showOpenDialog(win, {
-      title: 'Choose a folder for this show and its audio',
-      message: 'The show and a copy of every audio file it uses will be saved in this folder.',
-      buttonLabel: 'Save Here',
-      defaultPath: filePath ? path.dirname(filePath) : app.getPath('documents'),
-      properties: ['openDirectory', 'createDirectory', 'promptToCreate'],
-    });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const dir = r.filePaths[0];
-    const name = filePath ? path.basename(filePath, path.extname(filePath)) : path.basename(dir);
-    target = path.join(dir, `${name || 'Untitled'}.stageq`);
-    if (target !== filePath && (await fs.access(target).then(() => true, () => false))) {
-      const c = await dialog.showMessageBox(win, {
-        type: 'warning', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1,
-        message: `"${path.basename(target)}" already exists in this folder. Replace it?`,
-      });
-      if (c.response !== 0) return null;
-    }
-    if (showFolder.audioFiles(data).length) {
-      const m = await dialog.showMessageBox(win, {
-        type: 'question', buttons: ['Copy Audio', 'Move Audio', 'Cancel'], defaultId: 0, cancelId: 2,
-        message: 'Copy or move the audio into the show folder?',
-        detail: 'Copy keeps your original files where they are.\n\nMove takes them out of their current folders, so any other show that uses the same files will need them found again.',
-      });
-      if (m.response === 2) return null;
-      moveAudio = m.response === 1;
-    }
-    data.audioFolder = true;
-  } else if (!target || saveAs) {
+  let moveAudio = false; // only on the first save into a folder; later saves always copy
+  if (!target || saveAs) {
+    // Like QLab: a new show gets its own folder, with the show file and an Audio folder inside.
     const r = await dialog.showSaveDialog(win, {
       title: 'Save show',
-      defaultPath: target || 'Untitled.stageq',
+      message: 'StageQ makes a folder with this name for the show and its audio.',
+      nameFieldLabel: 'Show name:',
+      defaultPath: target ? path.join(path.dirname(path.dirname(target)), path.basename(target)) : path.join(app.getPath('documents'), 'Untitled.stageq'),
       filters: [{ name: 'MSP StageQ show', extensions: ['stageq'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    target = r.filePath;
+    target = showFolder.projectPath(r.filePath);
+    const m = await dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: ['Copy Audio to Folder', 'Move Audio to Folder', 'Save Project Only', 'Cancel'],
+      defaultId: 0, cancelId: 3,
+      message: `Save "${path.basename(target, '.stageq')}" in its own show folder. What about the audio?`,
+      detail: 'Copy Audio puts a copy of every song in the show folder\'s Audio folder. Your originals stay where they are.\n\n'
+        + 'Move Audio moves the songs into that Audio folder, so any other show that uses the same files will need them found again.\n\n'
+        + 'Save Project Only leaves the songs where they are and links to them.\n\n'
+        + 'With Copy or Move, songs you add later are copied in when you save.',
+    });
+    if (m.response === 3) return null;
+    if (target !== filePath && (await fs.access(target).then(() => true, () => false))) {
+      const c = await dialog.showMessageBox(win, {
+        type: 'warning', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1,
+        message: `"${path.basename(target)}" already exists in the folder "${path.basename(path.dirname(target))}". Replace it?`,
+      });
+      if (c.response !== 0) return null;
+    }
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    data.audioFolder = m.response === 2 ? false : (m.response === 1 ? 'move' : 'copy');
+    moveAudio = m.response === 1;
   }
   // A show saved with its audio keeps its Audio folder complete: songs added since are copied in too.
   let audio = null;
@@ -223,7 +216,7 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs, withAudio }) =>
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
   await fs.rename(tmp, target);
   app.addRecentDocument(target);
-  return { path: target, audio };
+  return { path: target, audio, audioFolder: data.audioFolder || false };
 });
 
 ipcMain.handle('show:confirm-discard', async () => {

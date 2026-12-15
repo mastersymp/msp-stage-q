@@ -41,6 +41,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const basename = (p) => String(p || '').split(/[\\/]/).pop();
+const dirname = (p) => String(p || '').replace(/[\\/][^\\/]*$/, '');
 const stripExt = (n) => n.replace(/\.[^.]+$/, '');
 const SCENE_COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#ecf0f1', '#e84393', '#00cec9'];
 
@@ -2790,43 +2791,42 @@ function loadShowData(data, filePath) {
   else { S.dmxStatus = null; updateOutStatus(); }
 }
 
-async function saveShow(saveAs, withAudio = false) {
+async function saveShow(saveAs) {
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then save.', 'error'); return false; }
+  const firstSave = saveAs || !S.filePath;
+  if (firstSave && !IS_WEB) {
+    const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
+    toast(n ? `Name the show. StageQ makes a folder for it, then asks whether to copy or move its ${n} audio file${n > 1 ? 's' : ''} in.` : 'Name the show. StageQ makes a folder for it and its audio.');
+  }
   let r;
-  try { r = await window.msp.saveShow(S.filePath, S.show, saveAs, withAudio); } catch (e) {
+  try { r = await window.msp.saveShow(S.filePath, S.show, saveAs); } catch (e) {
     toast(`Could not save: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
     return false;
   }
   if (!r) return false;
-  if (withAudio) S.show.audioFolder = true;
-  if (r.audio) applyAudioMoves(r.audio.map);
+  if (r.audioFolder !== undefined) S.show.audioFolder = r.audioFolder;
+  applyAudioMoves(r.audio ? r.audio.map : {});
   S.filePath = r.path; S.dirty = false;
   updateTitle();
   writeAutosave();
   backupNow('save');
   renderAll();
   const a = r.audio;
-  if (a && a.missing.length) toast(`Saved ${basename(r.path)}, but ${a.missing.length} audio file${a.missing.length > 1 ? 's were' : ' was'} missing and not copied`, 'error');
-  else if (a && (withAudio || a.copied)) toast(`Saved ${basename(r.path)} with ${a.copied ? `${a.copied} audio file${a.copied > 1 ? 's' : ''} ${a.moved ? 'moved' : 'copied'}` : 'its audio'} into the show folder`);
-  else toast(`Saved ${basename(r.path)}`);
+  const where = firstSave && r.audioFolder !== undefined ? ` in the folder "${basename(dirname(r.path))}"` : '';
+  if (a && a.missing.length) toast(`Saved ${basename(r.path)}${where}, but ${a.missing.length} audio file${a.missing.length > 1 ? 's were' : ' was'} missing and not copied`, 'error');
+  else if (a && a.copied) toast(`Saved ${basename(r.path)}${where} with ${a.copied} audio file${a.copied > 1 ? 's' : ''} ${a.moved ? 'moved' : 'copied'} into its Audio folder`);
+  else toast(`Saved ${basename(r.path)}${where}`);
   return true;
-}
-
-// File → Save Show with Audio…: pick a folder; the show and copies of all its audio go there.
-function saveShowWithAudio() {
-  const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
-  if (n) toast(`Choose a folder. Then choose to copy or move the show's ${n} audio file${n > 1 ? 's' : ''} into it.`);
-  return saveShow(true, true);
 }
 
 // After audio was copied into the show folder: point cues at the copies, and keep what is
 // already loaded (decoded audio, waveforms) under the new paths so nothing has to reload.
 function applyAudioMoves(map) {
   const moves = Object.entries(map || {});
-  if (!moves.length) return;
   const fix = (show) => { for (const c of show.cues || []) if (c.type === 'audio' && map[c.file]) c.file = map[c.file]; };
   fix(S.show);
-  const fixSnap = (j) => { try { const o = JSON.parse(j); fix(o); if (S.show.audioFolder) o.audioFolder = true; return JSON.stringify(o); } catch { return j; } };
+  // Undo must not take the show out of its folder or back to files that were moved away.
+  const fixSnap = (j) => { try { const o = JSON.parse(j); fix(o); o.audioFolder = S.show.audioFolder; return JSON.stringify(o); } catch { return j; } };
   S.undo = S.undo.map(fixSnap); S.redo = S.redo.map(fixSnap);
   for (const [from, to] of moves) {
     const entry = audio.buffers.get(from);
@@ -2854,7 +2854,6 @@ async function onMenu(cmd) {
     }
   } else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
-  else if (cmd === 'save-with-audio') saveShowWithAudio();
   else if (cmd === 'add-audio') addAudioFiles(await window.msp.openAudioDialog());
   else if (cmd === 'panic') panic();
   else if (cmd === 'blackout') setBlackout(!S.blackout);
