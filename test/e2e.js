@@ -583,6 +583,15 @@ app.whenReady().then(async () => {
     const rz1 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height, saved: window.__msp.prefs.panelSizes || {} })`);
     check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 60 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/resized.png', img.toPNG()));
+    // Cue info under the waveform: dragging its divider a long way up stops where the waveform
+    // can't give any more, and the cue info stays fully inside the timeline panel (not cut off).
+    await js(`(() => { const sel = document.querySelector('#insp-pos'); sel.value = 'under'; sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(200);
+    const dU = await divAt('show-insp-under');
+    const iu0 = await js(`document.querySelector('#insp-slot-under').getBoundingClientRect().height`);
+    if (dU) await drag(dU, 0, -600);
+    const iu = await js(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { slot: r('#insp-slot-under').height, slotBottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom, canvas: r('#tl-canvas').height, saved: window.__msp.prefs.panelSizes['show-insp-under'] }; })()`);
+    check('dragging the cue info divider up grows it without cutting it off', !!dU && iu.slot > iu0 + 20 && iu.slotBottom <= iu.panelBottom + 1 && iu.canvas >= 139 && Math.abs(iu.saved - iu.slot) < 3, JSON.stringify({ iu0, iu }));
     const others = await js(`(() => { const out = {}; for (const t of ['live', 'scenes', 'stage']) { document.querySelector('#tabs button[data-tab="' + t + '"]').click(); out[t] = [...document.querySelectorAll('#tab-' + t + ' .divider')].filter((d) => d.style.display !== 'none' && d.getBoundingClientRect().width > 0).length; } document.querySelector('#tabs button[data-tab="show"]').click(); return out; })()`);
     check('every page has dividers between its panels', others.live >= 2 && others.scenes >= 3 && others.stage >= 1, JSON.stringify(others));
     await js(`document.querySelector('.divider[data-split="show-right"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
