@@ -456,7 +456,7 @@ body.resizing-x, body.resizing-x * { cursor: col-resize !important; user-select:
 body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select: none; }
 /* cue info, when given a size along the bottom or under the waveform, fills it */
 #insp-slot-bottom.sized, #insp-slot-under.sized { display: flex; flex-direction: column; min-height: 0; }
-#insp-slot-bottom.sized #inspector, #insp-slot-under.sized #inspector { flex: 1; max-height: none; min-height: 0; }
+#insp-slot-bottom.sized #inspector, #insp-slot-under.sized #inspector { flex: 1; max-height: none; min-height: 0; align-content: flex-start; }
 #fx-stage-panel.sized { max-height: none; }
 
 /* type an exact value: click a slider's number */
