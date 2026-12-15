@@ -2099,6 +2099,10 @@ async function renderSettings() {
     </div>`;
   updateOutStatus();
   buildMonitor();
+  // The computer's address can change after StageQ starts (new WiFi, DHCP), so show it fresh.
+  if (!IS_WEB && prefs.remoteOn && window.msp.remoteStatus) {
+    window.msp.remoteStatus().then((st) => { if (st) { remote.status = st; remote.clients = st.clients || remote.clients; refreshRemoteSection(); } }).catch(() => {});
+  }
 }
 
 function buildMonitor() {
@@ -2377,7 +2381,7 @@ const remote = { status: null, clients: [] };
 
 async function startRemote() {
   if (!/^\d{4}$/.test(prefs.remotePin || '')) { prefs.remotePin = String(Math.floor(1000 + Math.random() * 9000)); savePrefs(); }
-  remote.status = await window.msp.remoteStart({ port: Number(prefs.remotePort) || 8640, pin: prefs.remotePin });
+  remote.status = await window.msp.remoteStart({ port: Number(prefs.remotePort) || 8640, pin: prefs.remotePin, addr: prefs.remoteAddr || '' });
   remote.clients = remote.status.clients || [];
   lastRemoteJson = '';
   if (remote.status.error) toast(`Remote control: ${remote.status.error}`, 'error');
@@ -2484,7 +2488,7 @@ function renderRemoteSection() {
           <div>
             <p>Scan the code with the tablet's camera, or open this in its browser:</p>
             <p class="mono remote-url">${url ? esc(url) : 'No network found. Connect this computer to WiFi or a network cable.'}</p>
-            ${(st.urls || []).length > 1 ? `<p class="muted small">Other addresses: ${st.urls.slice(1).map(esc).join(', ')}</p>` : ''}
+            ${(st.addrs || []).length > 1 ? `<label class="small">This computer is on ${st.addrs.length} networks. Use: <select id="remote-addr">${st.addrs.map((a) => `<option value="${esc(a.address)}" ${a.address === st.addrs[0].address ? 'selected' : ''}>${esc(a.address)} (${esc(a.label || a.name)}${a.label && a.label !== a.name ? `, ${esc(a.name)}` : ''})</option>`).join('')}</select></label><p class="muted small">Pick the one on the same WiFi as the tablet. Its address starts with the same first three numbers as the tablet's.</p>` : (st.addrs?.[0] ? `<p class="muted small">Network: ${esc(st.addrs[0].label || st.addrs[0].name)}</p>` : '')}
             <p>Pairing code: <b class="mono remote-pin">${esc(st.pin)}</b> <button id="remote-newpin" class="link">new code</button></p>
             <p class="small">${remote.clients.length ? `Connected: ${remote.clients.map((c) => esc(c.name)).join(', ')}` : '<span class="muted">No remotes connected</span>'}</p>
           </div>
@@ -2492,6 +2496,16 @@ function renderRemoteSection() {
       ${on && st.error ? `<p class="warn">${esc(st.error)}</p>` : ''}
       <label>Port <input id="remote-port" type="number" min="1024" max="65535" value="${Number(prefs.remotePort) || 8640}" class="num" /></label>
       <p class="muted small">The tablet and this computer must be on the same network. The first time, your computer may ask whether MSP StageQ can accept incoming connections: allow it. A new code signs out every remote.</p>
+      <details class="small"><summary>Tablet can't connect?</summary>
+        <ul>
+          <li><b>"Address unreachable"</b> or nothing loads: the tablet isn't on the same network as this computer. Put both on the same WiFi (not a guest network, not mobile data). Compare the tablet's IP address (Android: Settings, Wi-Fi, the network's ⚙; iPad: Settings, Wi-Fi, ⓘ) with the address above. The first three numbers must match.</li>
+          <li>Same WiFi but still unreachable: the router may keep devices apart ("AP isolation", "client isolation" or "guest mode"). Turn it off in the router, or use a phone hotspot or a small travel router for both.</li>
+          <li>WiFi extenders and mesh points often block this too, even with the same network name and address range. Join both the tablet and this computer to the main router's WiFi.</li>
+          <li><b>Times out</b>: the computer's firewall is blocking it. Mac: System Settings, Network, Firewall, Options: set MSP StageQ to allow incoming connections. Windows: allow MSP StageQ on private networks.</li>
+          <li>Test on this computer first: open <b>http://localhost:${Number(st.port) || Number(prefs.remotePort) || 8640}</b> in a browser. If that loads, StageQ is fine and the problem is the network. (On a Mac, Chrome needs System Settings, Privacy &amp; Security, Local Network turned on to open this computer's own network address.)</li>
+          <li>The page loads but says wrong code: type the pairing code shown here.</li>
+        </ul>
+      </details>
       <p class="muted small">Bluetooth MIDI: pair the tablet with this computer (Mac: Audio MIDI Setup, then Window, Show MIDI Studio, then the Bluetooth button), then map its notes under MIDI above, or send MIDI Show Control GO.</p>
     </div>`;
 }
@@ -3507,6 +3521,7 @@ function wireEvents() {
     }
     else if (t.id === 'chase-mode') { mutate(() => { S.show.settings.chase = { ...(S.show.settings.chase || {}), mode: t.value }; }, { render: false }); if (S.lightSource.type === 'chase') S.lightSource = { type: 'static' }; }
     else if (t.id === 'remote-on') { prefs.remoteOn = t.checked; savePrefs(); await (t.checked ? startRemote() : stopRemote()); refreshRemoteSection(); }
+    else if (t.id === 'remote-addr') { prefs.remoteAddr = t.value; savePrefs(); remote.status = await window.msp.remoteStatus(t.value); refreshRemoteSection(); }
     else if (t.id === 'remote-port') { prefs.remotePort = Math.max(1024, Math.min(65535, Number(t.value) || 8640)); savePrefs(); if (prefs.remoteOn) { await startRemote(); refreshRemoteSection(); } }
     else if (t.id === 'midi-msc') mutate(() => { midiMap().mscDevice = Math.max(0, Math.min(127, Number(t.value) || 0)); }, { render: false });
     else if (t.id === 'midi-learn-action') { if (midi.learn) { midi.learn = t.value; } }

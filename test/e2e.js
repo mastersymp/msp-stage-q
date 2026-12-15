@@ -831,7 +831,8 @@ app.whenReady().then(async () => {
     const clients = await js(`window.__msp.remote.clients.map((c) => c.name)`);
     await js(`(async () => { document.querySelector('.tab[data-tab="settings"], [data-tab="settings"]')?.click(); await new Promise((r) => setTimeout(r, 600)); document.querySelector('#set-remote')?.scrollIntoView(); })()`);
     await sleep(400);
-    const setInfo = await js(`({ qr: !!document.querySelector('#set-remote .remote-qr'), pin: (document.querySelector('#set-remote .remote-pin') || {}).textContent, connected: (document.querySelector('#set-remote') || {}).textContent.includes('Connected: ') })`);
+    const setInfo = await js(`({ qr: !!document.querySelector('#set-remote .remote-qr'), pin: (document.querySelector('#set-remote .remote-pin') || {}).textContent, connected: (document.querySelector('#set-remote') || {}).textContent.includes('Connected: '), help: /can't connect/i.test((document.querySelector('#set-remote details summary') || {}).textContent || '') })`);
+    check('Settings has the "Tablet can\'t connect?" checklist', setInfo.help, JSON.stringify(setInfo));
     check('Settings shows the QR code, pairing code and connected remote', setInfo.pin === '2468' && setInfo.connected && (setInfo.qr || !rst.urls.length), JSON.stringify(setInfo));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-settings.png', img.toPNG()));
     check('StageQ lists the connected remote', clients.length === 1, JSON.stringify(clients));

@@ -27,6 +27,36 @@ function cleanCommand(msg) {
   return out;
 }
 
+// Friendly adapter names ("Wi-Fi", "Ethernet", "USB 10/100 LAN") for macOS device names (en0...).
+// Windows already names its adapters that way. Looked up once, in the background.
+const PORT_NAMES = {};
+if (process.platform === 'darwin') {
+  try {
+    require('child_process').execFile('networksetup', ['-listallhardwareports'], { timeout: 4000 }, (err, out) => {
+      if (err || !out) return;
+      let port = '';
+      for (const line of String(out).split('\n')) {
+        const m = /^Hardware Port:\s*(.+)$/.exec(line.trim());
+        if (m) { port = m[1]; continue; }
+        const d = /^Device:\s*(\S+)/.exec(line.trim());
+        if (d && port) PORT_NAMES[d[1]] = port;
+      }
+    });
+  } catch {}
+}
+
+// Adapters a tablet can't normally reach: VPNs, virtual machines, Docker, AirDrop, hotspot bridges.
+const VIRTUAL = /^(utun|tun|tap|ppp|ipsec|gif|stf|awdl|llw|bridge|vmnet|vnic|vboxnet|veth|docker|br-|virbr|zt|tailscale|wg|anpi|ap\d)|vethernet|virtual|vmware|hyper-v|loopback|tailscale|zerotier|vpn/i;
+
+function adapterLabel(name) {
+  const friendly = PORT_NAMES[name];
+  if (friendly) return friendly;
+  if (VIRTUAL.test(name)) return /^utun|^ipsec|^ppp|^wg|vpn|tailscale|zerotier/i.test(name) ? 'VPN' : 'Virtual adapter';
+  if (/^(wl|wi-?fi|wlan)/i.test(name)) return 'Wi-Fi';
+  if (/^(eth|en|ethernet)/i.test(name)) return 'Network';
+  return '';
+}
+
 // IPv4 addresses a tablet could reach us on (WiFi / Ethernet), best guess first.
 function lanAddresses() {
   const list = [];
@@ -34,10 +64,10 @@ function lanAddresses() {
     for (const a of addrs || []) {
       if (a.family !== 'IPv4' && a.family !== 4) continue;
       if (a.internal || a.address.startsWith('169.254.')) continue;
-      list.push({ name, address: a.address });
+      list.push({ name, label: adapterLabel(name), address: a.address, virtual: VIRTUAL.test(name) });
     }
   }
-  const rank = (x) => (/^(en|eth|wl|wi-?fi|ethernet)/i.test(x.name) ? 0 : 1) + (/^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))/.test(x.address) ? 0 : 2);
+  const rank = (x) => (x.virtual ? 4 : 0) + (/^(en|eth|wl|wi-?fi|ethernet)/i.test(x.name) ? 0 : 1) + (/^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))/.test(x.address) ? 0 : 2);
   return list.sort((a, b) => rank(a) - rank(b));
 }
 
@@ -65,10 +95,13 @@ class RemoteServer {
     return [...this.wss.clients].filter((c) => c.authed).map((c) => ({ name: c.deviceName || 'Remote', address: c.address }));
   }
 
-  status() {
+  // prefer: the address the person picked for the QR code (if this computer still has it).
+  status(prefer) {
     const addrs = lanAddresses();
-    const urls = this.running ? addrs.map((a) => `http://${a.address}:${this.port}/`) : [];
-    return { running: this.running, port: this.port, pin: this.pin, urls, clients: this.clients(), error: this.error };
+    const i = prefer ? addrs.findIndex((a) => a.address === prefer) : -1;
+    if (i > 0) addrs.unshift(addrs.splice(i, 1)[0]);
+    const list = this.running ? addrs.map((a) => ({ ...a, url: `http://${a.address}:${this.port}/` })) : [];
+    return { running: this.running, port: this.port, pin: this.pin, urls: list.map((a) => a.url), addrs: list, clients: this.clients(), error: this.error };
   }
 
   async start({ port = 8640, pin } = {}) {
@@ -180,4 +213,4 @@ class RemoteServer {
   }
 }
 
-module.exports = { RemoteServer, cleanCommand, lanAddresses, randomPin };
+module.exports = { RemoteServer, cleanCommand, lanAddresses, adapterLabel, randomPin };

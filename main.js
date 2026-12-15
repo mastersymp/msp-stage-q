@@ -393,14 +393,15 @@ const remote = new RemoteServer({
   onCommand: (cmd, from) => { if (win) win.webContents.send('remote:cmd', cmd, from); },
   onClients: (clients, change) => { if (win) win.webContents.send('remote:clients', clients, change || null); },
 });
+let remoteAddr = ''; // address the QR code uses (picked in Settings)
 async function remoteStatus() {
-  const st = remote.status();
+  const st = remote.status(remoteAddr);
   st.qr = st.urls[0] ? await QRCode.toDataURL(`${st.urls[0]}?pin=${st.pin}`, { margin: 1, width: 240 }).catch(() => '') : '';
   return st;
 }
-ipcMain.handle('remote:start', async (_e, opts) => { await remote.start(opts || {}); return remoteStatus(); });
+ipcMain.handle('remote:start', async (_e, opts) => { remoteAddr = String(opts?.addr || ''); await remote.start(opts || {}); return remoteStatus(); });
 ipcMain.handle('remote:stop', async () => { await remote.stop(); return remoteStatus(); });
-ipcMain.handle('remote:status', () => remoteStatus());
+ipcMain.handle('remote:status', (_e, addr) => { if (typeof addr === 'string') remoteAddr = addr; return remoteStatus(); });
 ipcMain.on('remote:state', (_e, json) => remote.setState(json));
 
 ipcMain.handle('show:read', async (_e, p) => {
