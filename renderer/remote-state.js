@@ -33,7 +33,11 @@ export function buildRemoteState({ show, standbyId, standbyEnd, runs = [], waits
     ...extra,
     standbyId: standbyEnd ? null : standbyId || null,
     cues,
-    runs: runs.map((r) => ({ id: r.cueId, pos: r1(r.pos), end: r1(r.end), paused: !!r.paused })),
+    runs: runs.map((r) => ({
+      id: r.cueId, pos: r1(r.pos), end: r1(r.end), paused: !!r.paused,
+      // Looping cues: where it jumps back to, which time through, and how many more (-1 = until stopped).
+      ...(r.loopsLeft ? { loopStart: r1(r.loopStart), pass: r.pass || 0, loopsLeft: r.loopsLeft } : {}),
+    })),
     waits: waits.map((w) => ({ id: w.cueId, kind: w.kind, left: r1(w.left) })),
     live: {
       columns: Number(live.columns) || 6,

@@ -43,6 +43,7 @@ main.stale { opacity: 0.45; pointer-events: none; }
 .cue.running .meta { color: var(--text); }
 .cue .bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--gradient); }
 .cue .stop { padding: 6px 12px; border-radius: 8px; color: var(--dangerText); }
+.cue .endloop { padding: 6px 10px; border-radius: 8px; color: var(--gold); font-size: 13px; white-space: nowrap; }
 .cue.flash { animation: flash .6s; }
 @keyframes flash { from { background: var(--gold); } }
 
