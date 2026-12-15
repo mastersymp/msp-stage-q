@@ -3,7 +3,7 @@
 // browser's own storage (IndexedDB) on the tablet, so the app works with no network.
 // Lighting, DMX and the desktop-only bits are switched off (the page gets class "web").
 
-const WEB_VERSION = '1.2.6';
+const WEB_VERSION = '1.2.7';
 
 if (!window.msp) {
   const DB_NAME = 'stageq';
@@ -254,7 +254,7 @@ if (!window.msp) {
     onDmxStatus() {},
     sendDmxFrame() {},
 
-    // A tablet doesn't host a remote; it controls a computer instead (Settings, Control a computer).
+    // A tablet doesn't host a remote; it controls a computer instead (Settings, StageQ Remote).
     remoteStart: async () => ({ running: false, urls: [], clients: [], pin: '', error: '' }),
     remoteStop: async () => ({ running: false, urls: [], clients: [] }),
     remoteStatus: async () => ({ running: false, urls: [], clients: [] }),

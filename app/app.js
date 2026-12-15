@@ -21,6 +21,7 @@ import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { buildRemoteState } from './remote-state.js';
+import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -2001,7 +2002,7 @@ async function renderSettings() {
   el.innerHTML = `
     <div class="settings-layout">
     <nav class="set-nav">
-      ${[['dmx', 'DMX output'], ['audio', IS_WEB ? 'Audio' : 'Audio & timecode'], ['midi', 'MIDI'], ['remote', IS_WEB ? 'Control a computer' : 'Remote control'], ['show', 'Show defaults'], ['backups', 'Autosave & backups'], ['live', 'Live show'], ['appearance', 'Appearance'], ['keys', 'Keyboard shortcuts'], ['about', 'About']]
+      ${[['dmx', 'DMX output'], ['audio', IS_WEB ? 'Audio' : 'Audio & timecode'], ['midi', 'MIDI'], ['remote', IS_WEB ? 'StageQ Remote' : 'Remote control'], ['show', 'Show defaults'], ['backups', 'Autosave & backups'], ['live', 'Live show'], ['appearance', 'Appearance'], ['keys', 'Keyboard shortcuts'], ['about', 'About']]
         .map(([id, n]) => `<button data-sec="${id}">${n}</button>`).join('')}
     </nav>
     <div class="set-body">
@@ -2051,7 +2052,7 @@ async function renderSettings() {
       ${chaseHtml}
       </div>`)}
     ${sec('midi', 'MIDI', `<div class="midi-body">${renderMidiSection()}</div>`, 'Notes, CCs and program changes can fire GO, cues, live buttons and more. MIDI Show Control (MSC) GO / STOP / RESUME works with no setup. The input choice is saved on this computer; mappings are saved with the show.')}
-    ${sec('remote', IS_WEB ? 'Control a computer' : 'Remote control', `<div class="remote-body">${renderRemoteSection()}</div>`, IS_WEB ? 'Use this tablet as a remote for StageQ on a Mac or PC.' : 'Run the show from a tablet or phone over WiFi or LAN. Saved on this computer.')}
+    ${sec('remote', IS_WEB ? 'StageQ Remote' : 'Remote control', `<div class="remote-body">${renderRemoteSection()}</div>`, IS_WEB ? 'Use this tablet as a remote for StageQ on a Mac or PC.' : 'Run the show from a tablet or phone over WiFi or LAN. Saved on this computer.')}
     ${sec('show', 'Show defaults', `
       <div class="grid col">
         <label class="lighting-only">New look fade <input id="def-fade" type="number" min="0" step="0.1" value="${S.show.settings.defaultFade}" class="num" /> s</label>
@@ -2403,6 +2404,38 @@ async function stopRemote() {
   remote.clients = [];
 }
 
+// What a cue does to the lights, as the remote shows it in the cue list.
+function remoteLightOf(c) {
+  if (c.type === 'light') { const i = refInfo(c.sceneId); return { look: i.name, color: i.color || '#888888', kind: i.kind, fade: Math.round((Number(c.fade) || 0) * 10) / 10 }; }
+  if (c.type === 'audio' && (c.events || []).length) {
+    const names = [];
+    for (const ev of c.events) { const n = eventInfo(ev).name; if (!names.includes(n)) names.push(n); }
+    return { changes: c.events.length, looks: names.slice(0, 4), more: Math.max(0, names.length - 4) };
+  }
+  return null;
+}
+
+// The remote's stage view draws the same picture as StageQ (renderer/stage.js, served to it),
+// from the fixtures + stage (sent when they change) and the live DMX frame (sent ~15 times a second).
+let lastRemoteStage = '', lastRemoteStageAt = 0, lastRemoteFrame = '';
+function pushRemoteStage(force = false) {
+  if (!remote.status || !remote.status.running || !remote.clients.length || !window.msp.remoteState) return;
+  const now = performance.now();
+  if (force || now - lastRemoteStageAt > 1000) {
+    lastRemoteStageAt = now;
+    const json = JSON.stringify({ t: 'stage', fixtures: S.show.fixtures.filter((f) => f.stage), stage: S.show.stage || DEFAULT_STAGE });
+    if (json !== lastRemoteStage) { lastRemoteStage = json; window.msp.remoteState(json, 'stage'); }
+  }
+  const f = S.lastFrame;
+  if (!f) return;
+  let bin = '';
+  for (let i = 0; i < f.length; i++) bin += String.fromCharCode(f[i] & 255);
+  const b64 = btoa(bin);
+  if (b64 === lastRemoteFrame) return;
+  lastRemoteFrame = b64;
+  window.msp.remoteState(`{"t":"frame","d":"${b64}"}`, 'frame');
+}
+
 function remoteStateJson() {
   const runs = [...S.runs.values()].map((r) => ({ cueId: r.cueId, pos: audio.position(r), end: r.end, paused: !!r.paused }));
   const ws = [];
@@ -2410,7 +2443,7 @@ function remoteStateJson() {
   return JSON.stringify(buildRemoteState({
     show: S.show, standbyId: S.selectedCueId, standbyEnd: S.standbyEnd, runs, waits: ws,
     liveOn: new Set(liveButtons().filter((b) => isLiveOn(b.id)).map((b) => b.id)),
-    labelOf: buttonLabel, colorOf: buttonColor,
+    labelOf: buttonLabel, colorOf: buttonColor, lightOf: remoteLightOf,
     extra: {
       title: S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show',
       version: window.msp.version || '',
@@ -2473,14 +2506,24 @@ function connectToComputer(addr, pin) {
   if (S.runs.size) stopAll(S.show.settings.stopFade);
   window.location.href = url;
 }
+async function scanRemoteQr() {
+  let text;
+  try { text = await scanQr({ hint: 'Point the camera at the QR code in StageQ on the computer (Settings, Remote control)' }); }
+  catch (e) { toast(e.message || String(e), 'error'); return; }
+  if (!text) return;
+  const r = parseRemoteQr(text);
+  if (!r) { toast('That isn\'t a StageQ remote code. Scan the QR code in StageQ\'s Settings, Remote control.', 'error'); return; }
+  connectToComputer(r.addr, r.pin);
+}
 function renderWebRemoteSection() {
   const list = remoteComputers();
   return `
     <div class="grid col">
-      <p>Run StageQ on a Mac or PC from this tablet. On the computer, turn on <b>Settings → Remote control</b>, then type the address and pairing code it shows. (Or just scan its QR code with the tablet's camera.)</p>
+      <p>Run StageQ on a Mac or PC from this tablet. On the computer, turn on <b>Settings → Remote control</b>, then scan the QR code it shows, or type its address and pairing code.</p>
+      ${canScanQr() ? '<p><button id="rc-scan" class="primary">Scan QR code</button></p>' : ''}
       <label>Computer address <input id="rc-addr" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="192.168.1.20:8640" value="${esc(list[0]?.addr || '')}" /></label>
       <label>Pairing code <input id="rc-pin" type="text" inputmode="numeric" maxlength="8" class="num" value="${esc(list[0]?.pin || '')}" /></label>
-      <p><button id="rc-connect" class="primary">Control this computer</button></p>
+      <p><button id="rc-connect" class="${canScanQr() ? '' : 'primary'}">Connect</button></p>
       ${list.length > 1 ? `<p class="small">Recent: ${list.map((c, i) => `<button class="link" data-rc="${i}">${esc(c.addr)}</button>`).join(' ')}</p>` : ''}
       <p class="muted small">The tablet and the computer must be on the same network. Anything playing on this tablet stops when you switch. To come back, open StageQ from the home screen again.</p>
       <p class="muted small">Bluetooth MIDI: on Android, pair a MIDI device and it shows up under MIDI above. iPad web apps can't use MIDI.</p>
@@ -3562,6 +3605,7 @@ function wireEvents() {
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
     if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value);
+    if (t.id === 'rc-scan') scanRemoteQr();
     if (t.dataset.rc) { const c = remoteComputers()[Number(t.dataset.rc)]; if (c) connectToComputer(c.addr, c.pin); }
     if (t.id === 'remote-newpin') { prefs.remotePin = ''; savePrefs(); await startRemote(); refreshRemoteSection(); toast('New pairing code. Remotes need to pair again.'); }
     if (t.id === 'bk-restore') onMenu('restore-backup');
@@ -4397,12 +4441,13 @@ async function boot() {
   window.msp.onRemoteCmd(onRemoteCommand);
   window.msp.onRemoteClients((clients, change) => {
     remote.clients = clients || [];
-    if (change && change.joined) toast(`Remote connected: ${change.joined}`);
+    if (change && change.joined) { toast(`Remote connected: ${change.joined}`); lastRemoteStage = ''; pushRemoteStage(true); }
     if (change && change.left) toast(`Remote disconnected: ${change.left}`);
     refreshRemoteSection();
   });
   if (prefs.remoteOn) startRemote();
   setInterval(pushRemoteState, 125);
+  setInterval(pushRemoteStage, 66);
   setInterval(() => { if ($('#tab-settings').classList.contains('active')) refreshChaseStatus(); }, 250);
   setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
