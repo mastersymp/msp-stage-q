@@ -9,6 +9,11 @@ const os = require('os');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'msp-e2e-'));
 app.setPath('userData', path.join(tmp, 'userData'));
+// A recent show on an external drive that isn't plugged in: the start screen must list it as unavailable.
+const offDrive = process.platform === 'darwin' ? '/Volumes/STAGEQ_E2E_SHOWS' : process.platform === 'win32' ? 'Q:\\' : '/media/stageq-e2e/SHOWS';
+const offShow = path.join(offDrive, 'Gig', 'Gig.stageq');
+fs.mkdirSync(path.join(tmp, 'userData'), { recursive: true });
+fs.writeFileSync(path.join(tmp, 'userData', 'recent-shows.json'), JSON.stringify({ shows: [{ path: offShow, name: 'Gig', lastOpened: Date.now() - 86400000, cues: 12, fixtures: 6 }] }));
 // A stand-in for the Google Apps Script bug inbox.
 const http = require('http');
 const bugInbox = [];
@@ -42,7 +47,7 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 require('../main.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
-const check = (name, ok, info = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name} ${info}`); };
+const check = (name, ok, info = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name} ${info}`); if (process.env.E2E_LIVE) console.log(results[results.length - 1].slice(0, 160)); };
 
 app.whenReady().then(async () => {
   await sleep(1500);
@@ -57,6 +62,23 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 30 && !helpOpen; i++) { helpOpen = await js(`!document.querySelector('#help').classList.contains('hidden')`); if (!helpOpen) await sleep(200); }
     check('How to Use opens on first launch', helpOpen);
     await js(`document.querySelector('#help-close').click()`);
+    // Start screen: shown at launch instead of reopening the last show; a show on an unplugged drive is listed, greyed out.
+    await sleep(400);
+    const st0 = await js(`(() => { const r = document.querySelector('#start .sq-row'); return { open: !document.querySelector('#start').classList.contains('hidden'), rows: document.querySelectorAll('#start .sq-row').length, off: r && r.classList.contains('off'), badge: r && r.querySelector('.sq-badge')?.textContent }; })()`);
+    check('start screen opens at launch and shows an unplugged drive as not connected', st0.open && st0.rows === 1 && st0.off && /Drive ".+" not connected/.test(st0.badge || ''), JSON.stringify(st0));
+    fs.mkdirSync('/tmp/msp-e2e', { recursive: true });
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/start-screen.png', img.toPNG()));
+    await js(`document.querySelector('#start .sq-row').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await sleep(400);
+    const st1 = await js(`({ open: !document.querySelector('#start').classList.contains('hidden'), msg: document.querySelector('#start .sq-msg').textContent, cues: window.__msp.S.show.cues.length })`);
+    check('opening a show on an unplugged drive explains instead of failing', st1.open && /isn't connected/.test(st1.msg) && st1.cues === 0, JSON.stringify(st1));
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+    await sleep(200);
+    check('Space does not GO while the start screen is up', (await js(`window.__msp.S.runs.size`)) === 0);
+    await js(`document.querySelector('#start [data-act="new"]').click()`);
+    await sleep(300);
+    check('New Show closes the start screen', await js(`document.querySelector('#start').classList.contains('hidden')`));
     await js(`(async () => {
       const m = window.__msp, S = m.S;
       m.mutate(() => {
@@ -936,6 +958,27 @@ app.whenReady().then(async () => {
     await sleep(300);
     dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
     check('saving again stays in the show folder without asking', !askedAgain && JSON.parse(fs.readFileSync(path.join(showDir, 'My Show.stageq'), 'utf8')).scenes[0].name === 'Saved again');
+    // Recent shows: the saved show is listed; open from the start screen; a moved show says Not found and can be removed.
+    {
+      const movedDir = path.join(tmp, 'Moved');
+      fs.mkdirSync(movedDir, { recursive: true });
+      fs.copyFileSync(path.join(showDir, 'My Show.stageq'), path.join(movedDir, 'Moved.stageq'));
+      const opened = await js(`window.__msp.openShowPath(${JSON.stringify(path.join(movedDir, 'Moved.stageq'))})`);
+      fs.rmSync(movedDir, { recursive: true, force: true });
+      await js(`document.querySelector('#help-close').click()`);
+      await js(`window.__msp.onMenu('start-screen')`);
+      await sleep(800);
+      const rows = await js(`[...document.querySelectorAll('#start .sq-row')].map((r) => ({ name: r.querySelector('.sq-name').textContent, off: r.classList.contains('off'), side: r.querySelector('.sq-side').textContent.trim() }))`);
+      check('start screen lists recent shows, newest first, with their state', opened.ok && rows.length === 3 && rows[0].name === 'Moved' && /Not found/.test(rows[0].side) && rows[1].name === 'My Show' && !rows[1].off && /cue/.test(rows[1].side) && rows[2].off, JSON.stringify(rows));
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/start-screen-recent.png', img.toPNG()));
+      await js(`document.querySelector('#start .sq-row .sq-x').click()`);
+      await sleep(400);
+      check('× removes a show from the recent list', (await js(`[...document.querySelectorAll('#start .sq-name')].map((n) => n.textContent).join(',')`)) === 'My Show,Gig');
+      await js(`(() => { const r = [...document.querySelectorAll('#start .sq-row')].find((x) => x.querySelector('.sq-name').textContent === 'My Show'); r.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); })()`);
+      await sleep(800);
+      const back = await js(`({ open: !document.querySelector('#start').classList.contains('hidden'), path: window.__msp.S.filePath })`);
+      check('double-clicking a recent show opens it', !back.open && back.path === path.join(showDir, 'My Show.stageq'), JSON.stringify(back));
+    }
     // crash recovery: unsaved changes come back after a restart
     await js(`window.__msp.mutate(() => { window.__msp.S.show.scenes[0].name = 'Unsaved name'; })`);
     await sleep(900);
@@ -943,6 +986,7 @@ app.whenReady().then(async () => {
     await sleep(2500);
     const rec = await js(`({ bar: !document.querySelector('#notice-bar').classList.contains('hidden'), name: window.__msp.S.show.scenes[0].name, text: document.querySelector('#notice-bar').textContent })`);
     check('crash recovery restores unsaved changes', rec.bar && rec.name === 'Unsaved name', rec.text.slice(0, 80));
+    check('crash recovery skips the start screen', await js(`document.querySelector('#start').classList.contains('hidden')`));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/recovery.png', img.toPNG()));
     // Lighting templates: save the rig + looks, start a new show from it, load it into a show.
     {

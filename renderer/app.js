@@ -24,6 +24,7 @@ import { wireValueEditing, editNumber } from './valueedit.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
+import { StartScreen } from './start.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -32,7 +33,7 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 // ---------------------------------------------------------------- per-computer preferences
 
-const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '' };
+const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
 if (IS_WEB) { prefs.showStage = false; prefs.splash = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
 function savePrefs() { localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
@@ -2173,6 +2174,7 @@ async function renderSettings() {
         <label><input type="checkbox" id="pref-confirmQuit" ${P.confirmQuit ? 'checked' : ''}/> Ask before quitting while audio is playing</label>
         <label><input type="checkbox" id="pref-followPlayhead" ${P.followPlayhead ? 'checked' : ''}/> Timeline follows the playhead</label>
         <label><input type="checkbox" id="pref-splash" ${P.splash ? 'checked' : ''}/> Show the splash screen at launch</label>
+        <label class="desktop-only"><input type="checkbox" id="pref-startScreen" ${P.startScreen !== false ? 'checked' : ''}/> Show the start screen (recent shows) at launch. When off, StageQ reopens the last show.</label>
       </div>`, 'Saved on this computer.')}
     ${sec('appearance', 'Appearance', `
       <div class="grid col">
@@ -2879,6 +2881,72 @@ function loadShowData(data, filePath) {
   loadCachedWaveforms();
   if (S.show.settings.output.type !== 'none' && prefs.autoConnect) connectOutput();
   else { S.dmxStatus = null; updateOutStatus(); }
+  if (startScreen) startScreen.hide();
+}
+
+// ---------------------------------------------------------------- start screen + recent shows
+
+let startScreen = null; // renderer/start.js (computer only)
+
+// Open a show by its path (start screen, File → Open Recent, a show double-clicked in Finder).
+// Returns { ok } or why not ({ error, state }) so the start screen can explain.
+async function openShowPath(p, { ask = true } = {}) {
+  if (ask && !(await confirmDiscard())) return { cancelled: true };
+  const r = await window.msp.openShowPath(p);
+  if (!r || r.error) return r || { error: 'unknown' };
+  openedShow(r);
+  return { ok: true };
+}
+function openedShow(r) {
+  loadShowData(r.data, r.path);
+  if (r.relinked) { S.dirty = true; updateTitle(); toast(`Found ${r.relinked} moved audio file${r.relinked > 1 ? 's' : ''} in the show's Audio folder. Save to keep the new locations.`); }
+}
+async function openRecentFromMenu(p) {
+  if (startScreen && startScreen.isOpen()) { startScreen.open(p); return; }
+  const r = await openShowPath(p);
+  if (r.ok || r.cancelled) return;
+  const name = stripExt(basename(p));
+  if (r.state === 'drive') toast(`"${name}" is on the drive "${r.drive}", which isn't connected`, 'error');
+  else if (r.error === 'not-found') toast(`"${name}" isn't where it was saved (moved, renamed or deleted)`, 'error');
+  else if (r.error === 'not-a-show') toast(`"${name}" is not a StageQ show, or it is damaged`, 'error');
+  else toast(`Could not open "${name}": ${r.error}`, 'error');
+}
+async function openShowDialog() {
+  if (!(await confirmDiscard())) return false;
+  let r;
+  try { r = await window.msp.openShow(); } catch (e) {
+    toast(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
+    return false;
+  }
+  if (!r) return false;
+  openedShow(r);
+  return true;
+}
+async function restoreBackup() {
+  if (!(await confirmDiscard())) return false;
+  const r = await window.msp.openBackup();
+  if (!r) return false;
+  loadShowData(r.data, null); S.dirty = true; updateTitle(); toast('Backup opened as an untitled show. Use Save As to keep it.');
+  return true;
+}
+function wireStartScreen() {
+  if (IS_WEB || !window.msp.recentShows) return;
+  startScreen = new StartScreen({
+    root: $('#start'),
+    api: window.msp,
+    version: window.msp.version,
+    prefs: { get: () => prefs.startScreen !== false, set: (on) => { prefs.startScreen = on; savePrefs(); const c = $('#pref-startScreen'); if (c) c.checked = on; } },
+    actions: {
+      newShow: async () => { if (!(await confirmDiscard())) return false; loadShowData(newShow(), null); return true; },
+      openShow: openShowDialog,
+      newFromTemplate: () => loadLightingTemplate(true),
+      restoreBackup,
+      openPath: (p) => openShowPath(p),
+      reveal: (p) => window.msp.reveal(p),
+      menu: (x, y, items) => openMenu(x, y, items),
+    },
+  });
+  if (window.msp.onOpenRecent) window.msp.onOpenRecent(openRecentFromMenu);
 }
 
 async function saveShow(saveAs) {
@@ -2942,14 +3010,14 @@ async function saveLightingTemplate() {
 async function loadLightingTemplate(intoNewShow = false) {
   if (!window.msp.openRig) return;
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
-  if (intoNewShow && !(await confirmDiscard())) return;
+  if (intoNewShow && !(await confirmDiscard())) return false;
   const r = await window.msp.openRig();
-  if (!r) return;
+  if (!r) return false;
   const bad = checkTemplate(r.data);
-  if (bad) { toast(bad, 'error'); return; }
+  if (bad) { toast(bad, 'error'); return false; }
   const name = stripExt(basename(r.path));
   const preview = applyTemplate(newShow(), r.data).counts;
-  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return;
+  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
   if (intoNewShow) loadShowData(newShow(), null);
   const { show, counts } = applyTemplate(S.show, r.data);
   mutate(() => {
@@ -2966,6 +3034,7 @@ async function loadLightingTemplate(intoNewShow = false) {
   if (intoNewShow) { S.undo = []; S.redo = []; }
   if (r.data.settings?.output && S.show.settings.output.type !== 'none' && prefs.autoConnect) connectOutput();
   toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
+  return true;
 }
 
 async function confirmDiscard() {
@@ -2977,14 +3046,9 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (cmd === 'new') { if (await confirmDiscard()) { loadShowData(newShow(), null); } }
-  else if (cmd === 'open') {
-    if (!(await confirmDiscard())) return;
-    const r = await window.msp.openShow();
-    if (r) {
-      loadShowData(r.data, r.path);
-      if (r.relinked) { S.dirty = true; updateTitle(); toast(`Found ${r.relinked} moved audio file${r.relinked > 1 ? 's' : ''} in the show's Audio folder. Save to keep the new locations.`); }
-    }
-  } else if (cmd === 'save') saveShow(false);
+  else if (cmd === 'open') openShowDialog();
+  else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
+  else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
   else if (cmd === 'save-rig') saveLightingTemplate();
   else if (cmd === 'load-rig') loadLightingTemplate(false);
@@ -2993,11 +3057,7 @@ async function onMenu(cmd) {
   else if (cmd === 'panic') panic();
   else if (cmd === 'blackout') setBlackout(!S.blackout);
   else if (cmd === 'house') setHouse(!S.house);
-  else if (cmd === 'restore-backup') {
-    if (!(await confirmDiscard())) return;
-    const r = await window.msp.openBackup();
-    if (r) { loadShowData(r.data, null); S.dirty = true; updateTitle(); toast('Backup opened as an untitled show. Use Save As to keep it.'); }
-  }
+  else if (cmd === 'restore-backup') restoreBackup();
   else if (cmd === 'check-updates') checkForUpdates(true);
   else if (cmd === 'support') openHelp('support');
   else if (cmd === 'report-bug') openBugReport();
@@ -3092,6 +3152,7 @@ function liveButtonForKey(e) {
 }
 
 function onKeyUp(e) {
+  if (startScreen && startScreen.isOpen()) return;
   if (capturing || liveCapture || isTyping(e)) return;
   const b = liveButtonForKey(e);
   if (b) { e.preventDefault(); unpressLive(b.id); }
@@ -3104,6 +3165,7 @@ function onKey(e) {
   // Report a Bug is open: typing goes to it (Esc closes it; press Esc again to panic).
   if (!$('#bug-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeBugReport(); } return; }
   if (!$('#help').classList.contains('hidden') && e.key === 'Escape' && !e.repeat) { e.preventDefault(); closeHelp(); return; }
+  if (startScreen && startScreen.isOpen()) { startScreen.onKey(e); return; }
   const combo = comboFromEvent(e);
   const action = findAction(keymap, combo);
   if (isTyping(e)) {
@@ -4592,16 +4654,29 @@ async function boot() {
   wireValueEditing();
   wireDmxMenu();
   wireBugReport();
+  wireStartScreen();
   let restored = false;
+  let showStart = false;
+  // A show double-clicked in Finder / Explorer to start StageQ.
+  const launchFile = window.msp.launchFile ? await window.msp.launchFile().catch(() => null) : null;
   try {
     const saved = JSON.parse(localStorage.getItem('msp-autosave') || 'null');
     const usable = saved && saved.show && saved.show.format === 'msp-show';
     if (usable && saved.dirty) {
       // Unsaved changes from last time (crash, power cut, force quit): recover them.
+      // These come from this computer, so they open even if the show's drive isn't connected.
       loadShowData(saved.show, saved.filePath);
       S.dirty = true; updateTitle();
       showRecovery(saved);
       restored = true;
+    } else if (launchFile) {
+      const r = await openShowPath(launchFile, { ask: false });
+      restored = !!r.ok;
+      if (!r.ok) { toast(`Could not open ${basename(launchFile)}`, 'error'); showStart = !!startScreen; }
+    } else if (startScreen && prefs.startScreen !== false) {
+      // Like QLab: pick a recent show or start a new one, rather than reopening the last one
+      // (which may be on a drive that isn't plugged in).
+      showStart = true;
     } else if (saved && saved.filePath && (await window.msp.fileExists(saved.filePath))) {
       const data = await window.msp.readShow(saved.filePath);
       if (data && data.format === 'msp-show') { loadShowData(data, saved.filePath); restored = true; }
@@ -4609,6 +4684,7 @@ async function boot() {
     if (!restored && usable) { loadShowData(saved.show, saved.filePath); restored = true; }
   } catch (e) { console.warn(e); }
   if (!restored) loadShowData(newShow(), null);
+  if (showStart) startScreen.show();
   lastBackupJson = JSON.stringify(S.show);
   setInterval(() => { if (S.dirty) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
   if (prefs.checkUpdates !== false) setTimeout(() => checkForUpdates(false), 4000);
@@ -4707,4 +4783,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, undo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, get startScreen() { return startScreen; }, openShowPath, undo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
