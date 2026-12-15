@@ -854,6 +854,7 @@ app.whenReady().then(async () => {
       tplay = await tjs(`({ now: document.querySelectorAll('#playing .now').length, running: document.querySelectorAll('#cues .cue.running').length })`);
       if (rgo.running && tplay.now && tplay.running) break;
     }
+    rgo.tdbg = await tjs(`({ toast: document.querySelector('#toast').textContent, go: document.querySelector('#go').className, sb: document.querySelector('#standby-name').textContent, conn: document.querySelector('#conn').className, now: performance.now() })`);
     rgo.dbg = await js(`(() => { const m = window.__msp; return { sel: m.S.selectedCueId, c0: m.S.show.cues[0].id, end: m.S.standbyEnd, file: m.S.show.cues[0].file, missing: [...m.S.missing], toast: document.querySelector('#toast')?.textContent, runs: m.S.runs.size }; })()`);
     check('GO on the remote fires the cue and the remote shows it playing', rgo.running && tplay.now >= 1 && tplay.running >= 1, JSON.stringify({ rgo, tplay }));
     await tablet.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-tablet.png', img.toPNG()));
