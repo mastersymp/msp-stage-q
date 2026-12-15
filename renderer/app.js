@@ -391,7 +391,7 @@ async function loadCachedWaveforms() {
 
 // ---------------------------------------------------------------- playback
 
-let lastGo = 0;
+let lastGo = -Infinity; // so the very first GO is never taken for a double tap
 // GO turns red for the GO protection time after each GO, then green again when it can be pressed.
 function showGoGuard() {
   const b = $('#go-btn');
