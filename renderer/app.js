@@ -23,6 +23,7 @@ import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -1911,6 +1912,8 @@ function renderPatch() {
   const el = $('#patch-panel');
   const conflicts = patchConflicts(S.show.fixtures);
   el.innerHTML = `
+    ${window.msp.saveRig ? `<div class="rig-tpl"><span class="muted small">Lighting template: your patch, stage, looks and live page, to reuse in other shows.</span>
+      <button id="rig-save">Save as template…</button> <button id="rig-load">Load template…</button></div>` : ''}
     <h3>Add fixtures</h3>
     <div class="grid add-fx">
       <label>Name <input id="fx-name" value="Par" /></label>
@@ -2918,6 +2921,48 @@ function applyAudioMoves(map) {
   }
 }
 
+// ---------------------------------------------------------------- lighting templates
+
+async function saveLightingTemplate() {
+  if (!window.msp.saveRig) return;
+  if (!S.show.fixtures.length) { toast('Patch some fixtures first: a lighting template saves your rig and looks', 'error'); return; }
+  const name = S.filePath ? `${stripExt(basename(S.filePath))} lighting` : 'Lighting';
+  const tpl = makeTemplate(S.show, { name, appVersion: window.msp.version });
+  let r;
+  try { r = await window.msp.saveRig(tpl, name); } catch (e) { toast(`Could not save the template: ${e.message || e}`, 'error'); return; }
+  if (!r) return;
+  toast(`Saved lighting template ${basename(r.path)} (${describeTemplate({ fixtures: tpl.fixtures.length, scenes: tpl.scenes.length, chases: tpl.chases.length, effects: tpl.effects.length, buttons: (tpl.live.buttons || []).length })})`);
+}
+
+async function loadLightingTemplate(intoNewShow = false) {
+  if (!window.msp.openRig) return;
+  if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
+  if (intoNewShow && !(await confirmDiscard())) return;
+  const r = await window.msp.openRig();
+  if (!r) return;
+  const bad = checkTemplate(r.data);
+  if (bad) { toast(bad, 'error'); return; }
+  const name = stripExt(basename(r.path));
+  const preview = applyTemplate(newShow(), r.data).counts;
+  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return;
+  if (intoNewShow) loadShowData(newShow(), null);
+  const { show, counts } = applyTemplate(S.show, r.data);
+  mutate(() => {
+    const base = newShow();
+    S.show = { ...show, live: { ...base.live, ...show.live }, stage: { ...DEFAULT_STAGE, ...show.stage, trusses: Array.isArray(show.stage.trusses) ? show.stage.trusses : [], labels: Array.isArray(show.stage.labels) ? show.stage.labels : [] } };
+    layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
+    S.selectedFixtures.clear();
+    if (!S.show.scenes.some((x) => x.id === S.selectedSceneId)) S.selectedSceneId = S.show.scenes[0]?.id || null;
+    if (!S.show.chases.some((x) => x.id === S.selectedChaseId)) S.selectedChaseId = S.show.chases[0]?.id || null;
+    if (!S.show.effects.some((x) => x.id === S.selectedEffectId)) S.selectedEffectId = S.show.effects[0]?.id || null;
+    S.selectedButtonId = null;
+    S.layers.clear();
+  }, { noUndo: intoNewShow });
+  if (intoNewShow) { S.undo = []; S.redo = []; }
+  if (r.data.settings?.output && S.show.settings.output.type !== 'none' && prefs.autoConnect) connectOutput();
+  toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
+}
+
 async function confirmDiscard() {
   if (!S.dirty) return true;
   const r = await window.msp.confirmDiscard();
@@ -2936,6 +2981,9 @@ async function onMenu(cmd) {
     }
   } else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
+  else if (cmd === 'save-rig') saveLightingTemplate();
+  else if (cmd === 'load-rig') loadLightingTemplate(false);
+  else if (cmd === 'new-from-rig') loadLightingTemplate(true);
   else if (cmd === 'add-audio') addAudioFiles(await window.msp.openAudioDialog());
   else if (cmd === 'panic') panic();
   else if (cmd === 'blackout') setBlackout(!S.blackout);
@@ -3572,6 +3620,8 @@ function wireEvents() {
   });
   pp.addEventListener('click', (e) => {
     const t = e.target;
+    if (t.id === 'rig-save') { saveLightingTemplate(); return; }
+    if (t.id === 'rig-load') { loadLightingTemplate(false); return; }
     if (t.id === 'fx-add') {
       const profile = $('#fx-profile').value;
       if (profile === 'library') {
@@ -4607,4 +4657,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, undo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

@@ -1,0 +1,87 @@
+// Lighting templates: the lighting half of a show (patch, stage layout, looks, live page),
+// saved on its own so it can be loaded into other shows. No audio cues or timelines.
+
+export const TEMPLATE_FORMAT = 'stageq-lighting';
+export const TEMPLATE_EXT = 'stageqlights';
+
+const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+// Does this show already have any lighting a template would replace?
+export function hasLighting(show) {
+  return !!(show && ((show.fixtures || []).length || (show.scenes || []).length || (show.chases || []).length
+    || (show.effects || []).length || (show.live?.buttons || []).length || (show.stage?.trusses || []).length));
+}
+
+// The template made from a show.
+export function makeTemplate(show, { name = '', appVersion = '' } = {}) {
+  const s = show || {};
+  const settings = s.settings || {};
+  return {
+    format: TEMPLATE_FORMAT, version: 1,
+    name: String(name || ''),
+    app: appVersion ? `MSP StageQ ${appVersion}` : 'MSP StageQ',
+    savedAt: new Date().toISOString(),
+    fixtures: copy(s.fixtures || []),
+    stage: copy(s.stage || {}),
+    scenes: copy(s.scenes || []),
+    chases: copy(s.chases || []),
+    effects: copy(s.effects || []),
+    live: copy(s.live || {}),
+    settings: {
+      ...(settings.output ? { output: copy(settings.output) } : {}),
+      ...(settings.house ? { house: copy(settings.house) } : {}),
+      ...(settings.defaultFade !== undefined ? { defaultFade: settings.defaultFade } : {}),
+    },
+  };
+}
+
+// Is this parsed file a lighting template? Returns an error message, or '' when it is fine.
+export function checkTemplate(data) {
+  if (!data || typeof data !== 'object') return 'This file is not a lighting template.';
+  if (data.format === 'msp-show') return 'This is a show file, not a lighting template. Open it with File → Open Show.';
+  if (data.format !== TEMPLATE_FORMAT) return 'This file is not a MSP StageQ lighting template.';
+  if (!Array.isArray(data.fixtures)) return 'This lighting template is damaged (no fixture list).';
+  return '';
+}
+
+// Put list b's items into list a by id: same id is replaced in place, new ones go on the end.
+function mergeById(a, b) {
+  const out = (a || []).map((x) => x);
+  const at = new Map(out.map((x, i) => [x && x.id, i]));
+  for (const item of b || []) {
+    if (item && at.has(item.id)) out[at.get(item.id)] = item;
+    else { at.set(item && item.id, out.length); out.push(item); }
+  }
+  return out;
+}
+
+// Load a template into a show (returns a new show; the one passed in is left alone).
+// The rig (patch + stage) is replaced by the template's. Scenes, chases and effects are
+// merged: the template's replace ones with the same id and are added to the rest, so cues
+// already using this template's looks keep working. The live page is replaced when the
+// template has buttons. Audio cues, timelines and MIDI mapping are never touched.
+export function applyTemplate(show, tpl) {
+  const t = copy(tpl);
+  const out = copy(show);
+  out.fixtures = t.fixtures || [];
+  out.stage = { ...(t.stage || {}) };
+  out.scenes = mergeById(out.scenes, t.scenes);
+  out.chases = mergeById(out.chases, t.chases);
+  out.effects = mergeById(out.effects, t.effects);
+  if ((t.live?.buttons || []).length) out.live = { ...(out.live || {}), ...t.live };
+  out.settings = { ...(out.settings || {}) };
+  const ts = t.settings || {};
+  if (ts.output) out.settings.output = { ...(out.settings.output || {}), ...ts.output };
+  if (ts.house) out.settings.house = { ...(out.settings.house || {}), ...ts.house };
+  if (ts.defaultFade !== undefined) out.settings.defaultFade = ts.defaultFade;
+  return {
+    show: out,
+    counts: { fixtures: out.fixtures.length, scenes: (t.scenes || []).length, chases: (t.chases || []).length, effects: (t.effects || []).length, buttons: (t.live?.buttons || []).length },
+  };
+}
+
+// "12 fixtures, 8 scenes, 2 chases" for messages.
+export function describeTemplate(c) {
+  const n = (k, one) => (c[k] ? `${c[k]} ${one}${c[k] === 1 ? '' : 's'}` : '');
+  return [n('fixtures', 'fixture'), n('scenes', 'scene'), n('chases', 'chase'), n('effects', 'effect'), n('buttons', 'live button')].filter(Boolean).join(', ') || 'no fixtures';
+}
