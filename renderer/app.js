@@ -24,7 +24,7 @@ import { buildRemoteState } from './remote-state.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
-// StageQ Go: the same app as a home-screen web app, without lighting (see web-platform.js).
+// StageQ GO: the same app as a home-screen web app, without lighting (see web-platform.js).
 const IS_WEB = !!(window.msp && window.msp.web);
 
 // ---------------------------------------------------------------- per-computer preferences
@@ -244,7 +244,7 @@ function redo() {
 function updateTitle() {
   const name = S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show';
   // e.g. "test (edited) — MSP StageQ 0.13.1"
-  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ Go' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
+  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
   $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
 }
 
