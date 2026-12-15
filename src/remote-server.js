@@ -13,7 +13,7 @@ const { WebSocketServer } = require('ws');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 // Commands a remote may send. Anything else is ignored.
-const COMMANDS = new Set(['go', 'stopAll', 'stopCue', 'pause', 'panic', 'house', 'blackout', 'standbyUp', 'standbyDown', 'standby', 'fire', 'stop', 'livePress', 'liveRelease', 'releaseLive']);
+const COMMANDS = new Set(['go', 'stopAll', 'stopCue', 'endLoop', 'pause', 'panic', 'house', 'blackout', 'standbyUp', 'standbyDown', 'standby', 'fire', 'stop', 'livePress', 'liveRelease', 'releaseLive']);
 
 function cleanCommand(msg) {
   if (!msg || typeof msg !== 'object' || !COMMANDS.has(msg.cmd)) return null;
