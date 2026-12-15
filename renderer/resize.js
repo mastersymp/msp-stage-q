@@ -1,5 +1,6 @@
 // Drag the dividers between panels to resize them. Sizes are remembered on this computer
-// (prefs.panelSizes, in pixels); double-click a divider to put that panel back to its default.
+// (prefs.panelSizes, in pixels). A panel never takes more room than the panels beside it can
+// give up (it shrinks back on a smaller window); double-click a divider to put that panel back to its default.
 //
 // Each split names the panel that gets the size (`target`), which side of the divider it's on
 // and which way it grows. The other panels in the row or column share what's left.
@@ -72,7 +73,7 @@ export class PanelResizer {
       else { div.style.height = `${w}px`; div.style.margin = `${m}px 0`; }
       const px = sizes[s.key];
       if (px > 0) {
-        target.style.flex = `0 0 ${Math.round(px)}px`;
+        target.style.flex = `0 1 ${Math.round(px)}px`;
         target.style[s.axis === 'x' ? 'width' : 'height'] = 'auto';
         target.style[s.axis === 'x' ? 'maxWidth' : 'maxHeight'] = 'none';
         target.classList.add('sized');
@@ -97,11 +98,16 @@ export class PanelResizer {
     let raf = 0, last = start;
     const move = (ev) => {
       const d = (horiz ? ev.clientX : ev.clientY) - p0;
-      last = Math.max(s.min, Math.min(max, start + (s.side === 'after' ? -d : d)));
-      target.style.flex = `0 0 ${Math.round(last)}px`;
+      const want = Math.max(s.min, Math.min(max, start + (s.side === 'after' ? -d : d)));
+      target.style.flex = `0 1 ${Math.round(want)}px`;
       target.style[horiz ? 'width' : 'height'] = 'auto';
       target.style[horiz ? 'maxWidth' : 'maxHeight'] = 'none';
       target.classList.add('sized');
+      // The panels beside it keep their own minimum sizes (the waveform, the event list, the
+      // toolbar), so the panel stops growing when they can't give any more. Remember the size it
+      // really got, not how far the pointer went, so it never ends up taller than it can show.
+      const got = target.getBoundingClientRect()[horiz ? 'width' : 'height'];
+      last = Math.max(s.min, Math.min(want, Math.round(got) || want));
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; window.dispatchEvent(new Event('resize')); });
     };
     let done = false;
