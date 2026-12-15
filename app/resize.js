@@ -68,6 +68,45 @@ export class PanelResizer {
       div.addEventListener('dblclick', () => { const z = { ...this.get() }; delete z[s.key]; this.set(z); this.apply(); });
     }
     this.apply();
+    // Keep the cue info's fields in view as its contents change (another cue, a narrower window).
+    let fr = 0;
+    const refit = () => { if (!fr && !this.dragging) fr = requestAnimationFrame(() => { fr = 0; this.fit(); }); };
+    const mo = new MutationObserver(refit);
+    for (const { s, target } of this.items) if (s.fit) mo.observe(target, { childList: true, subtree: true });
+    window.addEventListener('resize', refit);
+  }
+
+  // A `fit` panel is never shorter than its fields, and the panel it sits in (the timeline) is
+  // never shorter than what everything inside it needs, so nothing there gets cut off. The room
+  // comes from the cue list, and on a very short window the page scrolls instead of hiding it.
+  fit() {
+    for (const { s, target, parent } of this.items) {
+      if (!s.fit) continue;
+      target.style.minHeight = '';
+      if (s.grow) parent.style.minHeight = '';
+      if (!shown(target)) continue;
+      const box = target.firstElementChild;
+      const cap = target.classList.contains('sized') || !box ? Infinity : (parseFloat(getComputedStyle(box).maxHeight) || Infinity);
+      const own = Math.min(contentHeight(target), cap);
+      target.style.minHeight = `${own}px`;
+      if (!s.grow) continue;
+      const cs = getComputedStyle(parent);
+      let need = ['borderTopWidth', 'borderBottomWidth', 'paddingTop', 'paddingBottom'].reduce((a, k) => a + (parseFloat(cs[k]) || 0), 0);
+      for (const el of parent.children) {
+        if (el === target) { need += own; continue; }
+        if (!shown(el) || el.classList.contains('divider')) continue;
+        const ecs = getComputedStyle(el);
+        // stretchy parts (the waveform) count at their smallest; the rest at their size now
+        need += parseFloat(ecs.flexGrow) > 0 ? (parseFloat(ecs.minHeight) || 0) : el.getBoundingClientRect().height;
+      }
+      // Its usual smallest size (CSS) still holds, unless the window is too short for that and
+      // the cue list's smallest strip together.
+      const host = parent.parentElement, hcs = getComputedStyle(host);
+      const room = host.clientHeight - (parseFloat(hcs.paddingTop) || 0) - (parseFloat(hcs.paddingBottom) || 0) - (parseFloat(hcs.rowGap) || 0)
+        - [...host.children].filter((el) => el !== parent && shown(el) && !el.classList.contains('divider')).reduce((a, el) => a + (parseFloat(getComputedStyle(el).minHeight) || 0), 0);
+      const usual = Math.min(parseFloat(cs.minHeight) || 0, Math.max(0, room));
+      parent.style.minHeight = `${Math.ceil(Math.max(need, usual))}px`;
+    }
   }
 
   // Put the saved sizes on the panels, and show each divider only when there's a panel on both sides.
@@ -94,6 +133,7 @@ export class PanelResizer {
         target.classList.remove('sized');
       }
     }
+    this.fit();
   }
 
   start(e, s, div, target, parent) {
@@ -110,7 +150,10 @@ export class PanelResizer {
     const gStart = g ? (horiz ? gr.width : gr.height) : 0;
     const gNb = g && neighbour(g.div, g.s.side); // what it takes the room from keeps OTHER_MIN
     const gMax = g ? gStart + Math.max(0, (gNb ? gNb.getBoundingClientRect()[horiz ? 'width' : 'height'] : 0) - OTHER_MIN) : 0;
-    const max = Math.max(s.min, room - OTHER_MIN + (g ? gMax - gStart : 0));
+    // The panel next to it (on the far side of the divider) keeps at least OTHER_MIN.
+    const nb = neighbour(div, s.side);
+    const give = nb ? Math.max(0, (horiz ? nb.getBoundingClientRect().width : nb.getBoundingClientRect().height) - OTHER_MIN) : room - OTHER_MIN - start;
+    const max = Math.max(s.min, start + give + (g ? gMax - gStart : 0));
     // With `fit`, never smaller than what's inside it (cue info fields would get cut off).
     const fitMin = s.fit ? contentHeight(target) : 0;
     const min = Math.max(s.min, Math.min(max, fitMin));
@@ -122,6 +165,7 @@ export class PanelResizer {
       el.classList.add('sized');
     };
     const sizeOf = (el) => el.getBoundingClientRect()[horiz ? 'width' : 'height'];
+    this.dragging = true;
     document.body.classList.add(horiz ? 'resizing-x' : 'resizing-y');
     div.classList.add('active');
     let raf = 0, last = start;
@@ -153,7 +197,9 @@ export class PanelResizer {
       div.removeEventListener('lostpointercapture', up);
       document.body.classList.remove('resizing-x', 'resizing-y');
       div.classList.remove('active');
-      const z = { ...(this.get() || {}), [s.key]: Math.round(last) };
+      this.dragging = false;
+      this.fit(); // it can't end up smaller than its fields: remember the size it shows
+      const z = { ...(this.get() || {}), [s.key]: Math.round(Math.max(last, sizeOf(target))) };
       if (g && Math.round(gLast) !== Math.round(gStart)) z[g.s.key] = Math.round(sizeOf(g.target));
       this.set(z);
       window.dispatchEvent(new Event('resize'));

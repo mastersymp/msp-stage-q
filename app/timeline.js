@@ -314,7 +314,9 @@ export class Timeline {
     }
   }
 
+  // Called every frame: only redraw the waveform when the playhead or the view has moved.
   setPlayhead(t) {
+    if (t === this.playhead && !this.drag && performance.now() - (this.drawnAt || 0) < 1000) return;
     this.playhead = t;
     if (t != null && this.follow && !this.drag && this.viewDur < this.duration) {
       if (t > this.viewStart + this.viewDur * 0.92 || t < this.viewStart) {
@@ -325,6 +327,7 @@ export class Timeline {
   }
 
   draw() {
+    this.drawnAt = performance.now();
     const c = this.canvas;
     const dpr = window.devicePixelRatio || 1;
     const W = this.w, H = this.h;
