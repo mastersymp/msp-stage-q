@@ -63,7 +63,8 @@ export function fixtureLight(fx, frame) {
   const si = chs.findIndex((n) => /^(strobe|shutter)$/i.test(n));
   const sr = si >= 0 ? channelRanges(fx, si) : null;
   const strobeFrom = sr ? (sr.find(([, , l]) => /strobe|flash/i.test(l) && !/no /i.test(l)) || [11])[0] : 11;
-  if (strobe && strobe >= strobeFrom) {
+  const strobing = !!(strobe && strobe >= strobeFrom);
+  if (strobing) {
     const hz = 1 + (strobe / 255) * 19;
     if (Math.floor(performance.now() / (500 / hz)) % 2) { intensity = 0; master = 0; }
   }
@@ -83,7 +84,24 @@ export function fixtureLight(fx, frame) {
     goboSpin: gobRot ? (gobRot / 255) * 2 : 0,
     prism: !!(prism && prism >= 8),
     cells,
+    strobing,
   };
+}
+
+// True when the picture moves by itself with these DMX levels (strobes flashing, gobos
+// spinning, laser and derby rays, hazer puffs), so the views keep drawing every frame.
+// Otherwise they only redraw when something changes.
+export function stageAnimates(fixtures, frame) {
+  for (const fx of fixtures) {
+    if (!fx.stage) continue;
+    const L = fixtureLight(fx, frame);
+    if (L.strobing) return true;
+    if (L.intensity <= 0.01) continue;
+    if (L.goboSpin > 0 && L.gobo > 0) return true;
+    const kind = lookKind(fx.stage.shape || 'par', L);
+    if (kind === 'laser' || kind === 'flower' || kind === 'haze') return true;
+  }
+  return false;
 }
 
 export function defaultPlacement(fixtures) {

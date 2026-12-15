@@ -115,7 +115,7 @@ export class AudioEngine {
     const buf = this.ctx.createBuffer(1, samples.length, this.ctx.sampleRate);
     buf.copyToChannel(samples, 0);
     this.ltcCache.set(key, buf);
-    while (this.ltcCache.size > 3) this.ltcCache.delete(this.ltcCache.keys().next().value);
+    while (this.ltcCache.size > 2) this.ltcCache.delete(this.ltcCache.keys().next().value);
     return buf;
   }
 

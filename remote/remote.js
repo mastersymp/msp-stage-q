@@ -193,9 +193,12 @@ function renderLive() {
 }
 
 // Progress bars and timers, every frame (moves smoothly between updates from StageQ).
+// Only touch the page when the text changes: same-text writes still repaint (battery on a tablet).
+const setText = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
+
 function tick() {
   requestAnimationFrame(tick);
-  $('#clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  setText($('#clock'), new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
   drawStage();
   if (!state) return;
   const now = performance.now();
@@ -212,13 +215,13 @@ function tick() {
       const pos = livePos(run, receivedAt, now);
       const st = c ? c.startAt : 0;
       bar.style.width = `${Math.max(0, Math.min(1, (pos - st) / Math.max(0.01, run.end - st))) * 100}%`;
-      tm.textContent = `${run.paused ? '❚❚ ' : ''}-${fmt(run.end - pos)}`;
+      setText(tm, `${run.paused ? '❚❚ ' : ''}-${fmt(run.end - pos)}`);
     } else if (w) {
       bar.style.width = '0';
-      tm.textContent = `${w.kind === 'pre' ? 'wait' : 'next in'} ${Math.max(0, w.left - (now - receivedAt) / 1000).toFixed(1)}s`;
+      setText(tm, `${w.kind === 'pre' ? 'wait' : 'next in'} ${Math.max(0, w.left - (now - receivedAt) / 1000).toFixed(1)}s`);
     } else {
       bar.style.width = '0';
-      tm.textContent = c && c.length ? (c.type === 'audio' ? fmt(c.length) : `${c.length}s`) : '';
+      setText(tm, c && c.length ? (c.type === 'audio' ? fmt(c.length) : `${c.length}s`) : '');
     }
   }
   // Big timers for what's playing (newest first, up to 3).
