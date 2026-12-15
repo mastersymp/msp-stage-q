@@ -107,6 +107,28 @@ app.whenReady().then(async () => {
     const running = await js(`window.__msp.S.runs.size`);
     check('cue ends by itself', running === 0, `runs=${running}`);
     check('art-net packets flowing', packets > 100, `packets=${packets}`);
+    // Loop: plays 1.5-2.5 s three times, the lights follow each pass, End loop finishes this pass.
+    await js(`(() => { const m = window.__msp; const c = m.S.show.cues[0]; m.mutate(() => { c.startAt = 1.5; c.endAt = 2.5; c.loop = true; c.loopTimes = 3; }); m.S.selectedCueId = c.id; m.renderAll(); })()`);
+    await sleep(200);
+    const loopUi = await js(`!!document.querySelector('#inspector [data-f="loop"]:checked') && document.querySelector('#inspector [data-f="loopTimes"]').value === '3' && !!document.querySelector('#cuelist .chip.loop')`);
+    check('loop toggle + times in cue info, ↻ in the cue list', loopUi === true, String(loopUi));
+    await js(`window.__msp.fireCue(window.__msp.S.show.cues[0])`);
+    await sleep(1400);
+    const lp = await js(`(() => { const m = window.__msp; const r = m.S.runs.get(m.S.show.cues[0].id); const st = r && m.audio.state(r); return st ? { pos: st.pos, pass: st.pass, txt: document.querySelector('#cuelist tr .ptxt').textContent, remote: JSON.parse(m.remoteStateJson()).runs[0] } : null; })()`);
+    check('loop jumps back to the start and counts passes', lp && lp.pass === 1 && lp.pos >= 1.5 && lp.pos < 2.5 && lp.txt.includes('↻ 2/3') && lp.remote.loopsLeft === 1, JSON.stringify(lp));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/loop.png', img.toPNG()));
+    check('lights follow the looped position (red at 1.5-2.5 s)', last && last[1] === 255 && last[3] === 0, last && `[${last[0]},${last[1]},${last[3]}]`);
+    const ended = await js(`window.__msp.endLoopShortcut()`);
+    await sleep(1300);
+    check('End loop finishes this pass, then the cue ends', ended === true && (await js(`window.__msp.S.runs.size`)) === 0, String(ended));
+    await js(`(() => { const m = window.__msp; const c = m.S.show.cues[0]; m.mutate(() => { c.startAt = 0; c.endAt = 0; c.loop = false; c.loopTimes = 0; }); })()`);
+    // Cue numbers: double-click the number, type, Enter. Doesn't fire the cue or change the order.
+    await js(`(() => { const td = document.querySelector('#cuelist tbody tr .c-num'); td.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); })()`);
+    await sleep(100);
+    const numOk = await js(`(() => { const inp = document.querySelector('#cuelist .numedit'); if (!inp) return 'no editor'; inp.value = '2A'; inp.dispatchEvent(new Event('input')); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); const m = window.__msp; return { num: m.S.show.cues[0].number, cell: document.querySelector('#cuelist tbody tr .c-num').textContent, runs: m.S.runs.size, remote: JSON.parse(m.remoteStateJson()).cues[0].number }; })()`);
+    check('cue number typed in the cue list', numOk && numOk.num === '2A' && numOk.cell === '2A' && numOk.runs === 0 && numOk.remote === '2A', JSON.stringify(numOk));
+    await js(`window.__msp.renumberCues()`);
+    check('number all cues', (await js(`window.__msp.S.show.cues[0].number`)) === '1');
     // Tabs render without errors
     for (const tab of ['scenes', 'stage', 'patch', 'settings', 'show']) {
       await js(`document.querySelector('#tabs button[data-tab="${tab}"]').click()`);
@@ -880,24 +902,30 @@ app.whenReady().then(async () => {
     await sleep(300);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/help.png', img.toPNG()));
     check('F1 opens help', await js(`!document.querySelector('#help').classList.contains('hidden')`));
-    // Save Show with Audio: the show and a copy of its audio go into the folder picked.
+    // Saving a new show makes a show folder (like QLab) and asks what to do with the audio.
     const { dialog } = require('electron');
     const showDir = path.join(tmp, 'My Show');
-    fs.mkdirSync(showDir);
-    const realOpen = dialog.showOpenDialog;
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [showDir] });
-    const realBox = dialog.showMessageBox; let asked = '';
-    dialog.showMessageBox = async (_w, o) => { asked = o.buttons.join('/'); return { response: 0 }; }; // Copy Audio
-    await js(`window.__msp.onMenu('save-with-audio')`);
+    const realSave = dialog.showSaveDialog, realBox = dialog.showMessageBox; let asked = '';
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(tmp, 'My Show.stageq') });
+    dialog.showMessageBox = async (_w, o) => { asked = o.buttons.join('/'); return { response: 0 }; }; // Copy Audio to Folder
+    await js(`window.__msp.onMenu('save-as')`);
     for (let i = 0; i < 40 && !fs.existsSync(path.join(showDir, 'My Show.stageq')); i++) await sleep(100);
     await sleep(300);
-    dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
+    dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
     const copiedWav = path.join(showDir, 'Audio', 'Opener.wav');
     const savedShow = JSON.parse(fs.readFileSync(path.join(showDir, 'My Show.stageq'), 'utf8'));
     const inApp = await js(`({ file: window.__msp.S.show.cues.find((c) => c.type === 'audio').file, path: window.__msp.S.filePath, loaded: window.__msp.audio.buffers.has(${JSON.stringify(copiedWav)}) })`);
-    check('Save Show with Audio copies the audio into the show folder', fs.existsSync(copiedWav) && fs.statSync(copiedWav).size === fs.statSync(wav).size && savedShow.audioFolder === true
-      && savedShow.cues.find((c) => c.type === 'audio').file === copiedWav && inApp.file === copiedWav && inApp.loaded
-      && asked === 'Copy Audio/Move Audio/Cancel' && fs.existsSync(wav), JSON.stringify({ ...inApp, asked }));
+    check('saving a new show makes a show folder with the audio copied in', fs.existsSync(copiedWav) && fs.statSync(copiedWav).size === fs.statSync(wav).size && savedShow.audioFolder === 'copy'
+      && savedShow.cues.find((c) => c.type === 'audio').file === copiedWav && inApp.file === copiedWav && inApp.loaded && inApp.path === path.join(showDir, 'My Show.stageq')
+      && asked === 'Copy Audio to Folder/Move Audio to Folder/Save Project Only/Cancel' && fs.existsSync(wav), JSON.stringify({ ...inApp, asked }));
+    // A later save just saves: no dialogs.
+    let askedAgain = false;
+    dialog.showSaveDialog = async () => { askedAgain = true; return { canceled: true }; };
+    dialog.showMessageBox = async () => { askedAgain = true; return { response: 3 }; };
+    await js(`(async () => { const m = window.__msp; m.mutate(() => { m.S.show.scenes[0].name = 'Saved again'; }); await m.onMenu('save'); })()`);
+    await sleep(300);
+    dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
+    check('saving again stays in the show folder without asking', !askedAgain && JSON.parse(fs.readFileSync(path.join(showDir, 'My Show.stageq'), 'utf8')).scenes[0].name === 'Saved again');
     // crash recovery: unsaved changes come back after a restart
     await js(`window.__msp.mutate(() => { window.__msp.S.show.scenes[0].name = 'Unsaved name'; })`);
     await sleep(900);

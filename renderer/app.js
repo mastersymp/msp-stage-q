@@ -4,6 +4,7 @@ import {
   channelRanges, rangeAt, rangeValue, parseRanges, formatRanges,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
+import { loopCount, loopLabel } from './loop.js';
 import { Timeline, hexA, textOn, isLayer } from './timeline.js';
 import { EFFECT_TYPES, newChase, newEffect, applyChase, applyEffect, applyTimelineLayers, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
 import { CHASE_PRESETS, EFFECT_PRESETS, buildChasePreset, buildEffectPreset } from './presets.js';
@@ -44,6 +45,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const setText = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const basename = (p) => String(p || '').split(/[\\/]/).pop();
+const dirname = (p) => String(p || '').replace(/[\\/][^\\/]*$/, '');
 const stripExt = (n) => n.replace(/\.[^.]+$/, '');
 const SCENE_COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#ecf0f1', '#e84393', '#00cec9'];
 
@@ -516,6 +518,25 @@ function stopOneCue() {
   return false;
 }
 
+// A looping cue plays to the end of this time through, then ends (and auto-follow fires).
+function endLoop(c) {
+  const run = c && S.runs.get(c.id);
+  if (!run || !audio.endLoop(run)) { toast('Nothing is looping'); return false; }
+  toast(`${c.number ? `${c.number} ` : ''}${c.name}: ends after this time through`);
+  renderCueListStatus();
+  return true;
+}
+// The shortcut: the standby cue if it's looping, otherwise the newest looping cue.
+function endLoopShortcut() {
+  const looping = (r) => r && r.count - audio.state(r).pass > 1;
+  const sel = selectedCue();
+  if (sel && looping(S.runs.get(sel.id))) return endLoop(sel);
+  const run = [...S.runs.values()].reverse().find(looping);
+  if (run) return endLoop(cueById(run.cueId));
+  toast('Nothing is looping');
+  return false;
+}
+
 function stopAll(fade) {
   cancelAllWaits();
   if (chase.reader) chase.hold = true; // don't let incoming timecode restart it until the timecode stops
@@ -896,10 +917,11 @@ function renderCueList() {
     const typeLabel = { audio: 'Audio', light: 'Light', stop: 'Stop' }[c.type];
     const extra = c.type === 'light' ? `<span class="chip" style="background:${sceneInfo(c.sceneId).color};color:${textOn(sceneInfo(c.sceneId).color)}">${esc(sceneInfo(c.sceneId).name)}</span>`
       : c.type === 'audio' && (c.events || []).length ? `<span class="chip lt">${c.events.length} light${c.events.length === 1 ? '' : 's'}</span>` : '';
+    const loopChip = c.type === 'audio' && c.loop ? ` <span class="chip loop" title="Loops ${loopCount(c) === Infinity ? 'until stopped' : `(plays ${loopCount(c)} times)`}">↻${loopCount(c) === Infinity ? '' : ` ×${loopCount(c)}`}</span>` : '';
     return `<tr data-id="${c.id}" class="${sel ? 'sel' : ''} ${missing ? 'missing' : ''} t-${c.type}">
       <td class="c-sb">${sel ? '▶' : ''}</td>
-      <td class="c-num">${esc(c.number)}</td>
-      <td class="c-name">${esc(c.name)} ${extra} ${missing ? '<span class="warn">file missing</span>' : ''}</td>
+      <td class="c-num" title="Double-click to change the cue number">${esc(c.number)}</td>
+      <td class="c-name">${esc(c.name)} ${extra}${loopChip} ${missing ? '<span class="warn">file missing</span>' : ''}</td>
       <td class="c-type">${typeLabel}</td>
       <td class="c-dur">${cueDuration(c)}</td>
       <td class="c-follow">${c.preWait > 0 ? `<span class="muted small" title="Pre-wait">⏱${c.preWait}s</span> ` : ''}${{ none: '', continue: '↓ with next', follow: '↓ after' }[c.follow || 'none']}${c.follow && c.follow !== 'none' && c.postWait > 0 ? ` +${c.postWait}s` : ''}</td>
@@ -907,12 +929,64 @@ function renderCueList() {
     </tr>`;
   }).join('');
   $('#drop-hint').style.display = cues().length ? 'none' : 'block';
+  if (numEdit && cueById(numEdit.id)) editCueNumber(cueById(numEdit.id), numEdit); else numEdit = null;
   const sc = selectedCue();
   $('#standby-name').textContent = sc && !S.standbyEnd ? `${sc.number}  ${sc.name}` : '— end of list —';
   renderStandbyNote();
   renderCueListStatus();
   const selRow = $(`#cuelist tr.sel`);
   if (selRow) selRow.scrollIntoView({ block: 'nearest' });
+}
+
+// Type a cue number straight into the cue list (double-click the number, or right-click → Change number).
+// Numbers are labels like 1, 1.5 or 2A; they don't change the order of the list.
+let numEdit = null; // { id, value, start, end } while a number is being typed (survives list redraws)
+function editCueNumber(c, keep) {
+  const td = $(`#cuelist tr[data-id="${c.id}"] .c-num`);
+  if (!td) return;
+  const inp = document.createElement('input');
+  inp.className = 'numedit';
+  inp.value = keep ? keep.value : String(c.number ?? '');
+  inp.maxLength = 12;
+  inp.setAttribute('aria-label', 'Cue number');
+  td.textContent = '';
+  td.appendChild(inp);
+  numEdit = { id: c.id, value: inp.value };
+  inp.focus();
+  if (keep && keep.start != null) inp.setSelectionRange(keep.start, keep.end); else inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    numEdit = null;
+    const v = inp.value.trim();
+    if (save && v !== String(c.number ?? '')) {
+      const clash = cues().find((x) => x.id !== c.id && String(x.number).trim() === v && v !== '');
+      mutate(() => { c.number = v; });
+      if (clash) toast(`Cue ${v} is used twice (${clash.name})`, 'error');
+    } else renderCueList();
+  };
+  inp.addEventListener('input', () => { numEdit = { id: c.id, value: inp.value, start: inp.selectionStart, end: inp.selectionEnd }; });
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    else if (e.key === 'Tab') {
+      // Tab / Shift+Tab: save and move on to the next / previous cue's number.
+      e.preventDefault();
+      const nxt = cues()[cueIndex(c.id) + (e.shiftKey ? -1 : 1)];
+      finish(true);
+      if (nxt) { S.selectedCueId = nxt.id; S.standbyEnd = false; renderAll(); editCueNumber(nxt); }
+    }
+  });
+  inp.addEventListener('blur', () => { if (inp.isConnected) finish(true); });
+  inp.addEventListener('mousedown', (e) => e.stopPropagation());
+  inp.addEventListener('dblclick', (e) => e.stopPropagation());
+}
+
+// Number every cue 1, 2, 3… in list order.
+function renumberCues() {
+  mutate(() => { cues().forEach((c, i) => { c.number = String(i + 1); }); });
+  toast('Cues numbered 1 to ' + cues().length);
 }
 
 // The standby cue's note, under its name in the header (the whole note shows on hover).
@@ -934,12 +1008,13 @@ function renderCueListStatus() {
     tr.classList.toggle('waiting', !run && (waitLeft(id, 'pre') != null || waitLeft(id, 'post') != null));
     tr.classList.toggle('flash', flashing.has(id));
     if (run) {
-      const pos = audio.position(run);
+      const { pos, pass } = audio.state(run);
       const c = cueById(id);
       const st = c.startAt || 0;
       const frac = (pos - st) / Math.max(0.01, run.end - st);
       bar.style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`;
-      setText(txt, `${run.paused ? '❚❚ ' : ''}${formatTime(pos, false)} / -${formatTime(run.end - pos, false)}`);
+      const lp = loopLabel(run.count, pass);
+      setText(txt, `${run.paused ? '❚❚ ' : ''}${lp ? `${lp}  ` : ''}${formatTime(pos, false)} / -${formatTime(run.end - pos, false)}`);
     } else if (waitLeft(id, 'pre') != null) {
       bar.style.width = '0'; setText(txt, `pre-wait ${waitLeft(id, 'pre').toFixed(1)} s`);
     } else if (waitLeft(id, 'post') != null) {
@@ -983,6 +1058,11 @@ function renderInspector() {
         <label title="Fades out before the end point">Fade out <input data-f="fadeOut" type="number" step="0.1" min="0" value="${c.fadeOut || 0}" class="num" /> s</label>
         <label>Start at <input data-f="startAt" data-time type="text" value="${formatTime(c.startAt)}" class="tm" /></label>
         <label>End at <input data-f="endAt" data-time type="text" value="${c.endAt ? formatTime(c.endAt) : ''}" placeholder="end" class="tm" /></label>
+      </div>
+      <div class="grid">
+        <label title="Play from Start to End, then jump back to Start and play again"><input data-f="loop" type="checkbox" ${c.loop ? 'checked' : ''}/> Loop</label>
+        <label title="How many times it plays in all. Leave blank to loop until you stop it (or choose End loop).">Play <input data-f="loopTimes" type="number" step="1" min="2" value="${c.loopTimes || ''}" placeholder="∞" class="num" ${c.loop ? '' : 'disabled'}/> times</label>
+        <span class="muted">${c.loop ? (loopCount(c) === Infinity ? 'Loops until stopped' : `Plays ${loopCount(c)} times, then ends`) : ''}</span>
       </div>
       <div class="grid lighting-only">
         <label><input data-f="timecode.enabled" type="checkbox" ${c.timecode?.enabled ? 'checked' : ''}/> Send SMPTE LTC</label>
@@ -1040,7 +1120,8 @@ function onInspectorChange(e) {
   else if (t.dataset.time !== undefined) {
     v = t.value.trim() === '' ? 0 : parseTime(t.value);
     if (isNaN(v)) { toast('Use m:ss.xx or seconds', 'error'); renderInspector(); return; }
-  } else if (t.type === 'number') v = Number(t.value);
+  } else if (f === 'loopTimes') v = t.value.trim() === '' ? 0 : Math.max(0, Math.floor(Number(t.value) || 0));
+  else if (t.type === 'number') v = Number(t.value);
   else v = t.value;
   mutate(() => {
     setPath(c, f, v);
@@ -1051,6 +1132,7 @@ function onInspectorChange(e) {
   const run = S.runs.get(c.id);
   if (run && f === 'volumeDb') audio.setVolume(run, v);
   if (run && (f === 'fadeIn' || f === 'fadeOut')) audio.setEnvelope(run, { fadeIn: c.fadeIn, fadeOut: c.fadeOut });
+  if (run && (f === 'loop' || f === 'loopTimes')) audio.setLoop(run, c);
 }
 
 // ---------------------------------------------------------------- UI: timeline panel
@@ -2265,7 +2347,7 @@ function renderAll() {
 
 // Things a MIDI note / CC / program change can do (besides live buttons and cues).
 const MIDI_ACTIONS = [
-  ['go', 'GO'], ['panic', 'Panic'], ['pause', 'Pause / resume all audio'], ['stopAll', 'Fade out all audio'], ['stopCue', 'Stop one cue (selected, or the last started)'],
+  ['go', 'GO'], ['panic', 'Panic'], ['pause', 'Pause / resume all audio'], ['stopAll', 'Fade out all audio'], ['stopCue', 'Stop one cue (selected, or the last started)'], ['endLoop', 'End loop (finish this time through)'],
   ['blackout', 'Blackout on / off'], ['house', 'House lights on / off'], ['standbyUp', 'Move standby up'],
   ['standbyDown', 'Move standby down'], ['tapTempo', 'Tap tempo'], ['releaseLive', 'Release all live buttons'], ['backToShow', 'Back to show'],
   ['sandbox', 'Sandbox on / off'], ['gm', 'Grand master (CC fader)'], ['liveMaster', 'Live master (CC fader)'],
@@ -2441,7 +2523,7 @@ function pushRemoteStage(force = false) {
 }
 
 function remoteStateJson() {
-  const runs = [...S.runs.values()].map((r) => ({ cueId: r.cueId, pos: audio.position(r), end: r.end, paused: !!r.paused }));
+  const runs = [...S.runs.values()].map((r) => { const st = audio.state(r); return { cueId: r.cueId, pos: st.pos, end: r.end, paused: !!r.paused, loopStart: r.loopStart, loopsLeft: r.count === Infinity ? -1 : Math.max(0, r.count - st.pass - 1), pass: st.pass }; });
   const ws = [];
   for (const c of cues()) for (const kind of ['pre', 'post']) { const left = waitLeft(c.id, kind); if (left != null) ws.push({ cueId: c.id, kind, left }); }
   return JSON.stringify(buildRemoteState({
@@ -2472,6 +2554,7 @@ function onRemoteCommand(c, from) {
     case 'go': go(); break;
     case 'stopAll': stopAll(S.show.settings.stopFade); break;
     case 'stopCue': stopOneCue(); break;
+    case 'endLoop': if (cue) endLoop(cue); else endLoopShortcut(); break;
     case 'pause': togglePauseAll(); break;
     case 'panic': panic(); break;
     case 'house': setHouse(!S.house); break;
@@ -2795,43 +2878,42 @@ function loadShowData(data, filePath) {
   else { S.dmxStatus = null; updateOutStatus(); }
 }
 
-async function saveShow(saveAs, withAudio = false) {
+async function saveShow(saveAs) {
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then save.', 'error'); return false; }
+  const firstSave = saveAs || !S.filePath;
+  if (firstSave && !IS_WEB) {
+    const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
+    toast(n ? `Name the show. StageQ makes a folder for it, then asks whether to copy or move its ${n} audio file${n > 1 ? 's' : ''} in.` : 'Name the show. StageQ makes a folder for it and its audio.');
+  }
   let r;
-  try { r = await window.msp.saveShow(S.filePath, S.show, saveAs, withAudio); } catch (e) {
+  try { r = await window.msp.saveShow(S.filePath, S.show, saveAs); } catch (e) {
     toast(`Could not save: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
     return false;
   }
   if (!r) return false;
-  if (withAudio) S.show.audioFolder = true;
-  if (r.audio) applyAudioMoves(r.audio.map);
+  if (r.audioFolder !== undefined) S.show.audioFolder = r.audioFolder;
+  applyAudioMoves(r.audio ? r.audio.map : {});
   S.filePath = r.path; S.dirty = false;
   updateTitle();
   writeAutosave();
   backupNow('save');
   renderAll();
   const a = r.audio;
-  if (a && a.missing.length) toast(`Saved ${basename(r.path)}, but ${a.missing.length} audio file${a.missing.length > 1 ? 's were' : ' was'} missing and not copied`, 'error');
-  else if (a && (withAudio || a.copied)) toast(`Saved ${basename(r.path)} with ${a.copied ? `${a.copied} audio file${a.copied > 1 ? 's' : ''} ${a.moved ? 'moved' : 'copied'}` : 'its audio'} into the show folder`);
-  else toast(`Saved ${basename(r.path)}`);
+  const where = firstSave && r.audioFolder !== undefined ? ` in the folder "${basename(dirname(r.path))}"` : '';
+  if (a && a.missing.length) toast(`Saved ${basename(r.path)}${where}, but ${a.missing.length} audio file${a.missing.length > 1 ? 's were' : ' was'} missing and not copied`, 'error');
+  else if (a && a.copied) toast(`Saved ${basename(r.path)}${where} with ${a.copied} audio file${a.copied > 1 ? 's' : ''} ${a.moved ? 'moved' : 'copied'} into its Audio folder`);
+  else toast(`Saved ${basename(r.path)}${where}`);
   return true;
-}
-
-// File → Save Show with Audio…: pick a folder; the show and copies of all its audio go there.
-function saveShowWithAudio() {
-  const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
-  if (n) toast(`Choose a folder. Then choose to copy or move the show's ${n} audio file${n > 1 ? 's' : ''} into it.`);
-  return saveShow(true, true);
 }
 
 // After audio was copied into the show folder: point cues at the copies, and keep what is
 // already loaded (decoded audio, waveforms) under the new paths so nothing has to reload.
 function applyAudioMoves(map) {
   const moves = Object.entries(map || {});
-  if (!moves.length) return;
   const fix = (show) => { for (const c of show.cues || []) if (c.type === 'audio' && map[c.file]) c.file = map[c.file]; };
   fix(S.show);
-  const fixSnap = (j) => { try { const o = JSON.parse(j); fix(o); if (S.show.audioFolder) o.audioFolder = true; return JSON.stringify(o); } catch { return j; } };
+  // Undo must not take the show out of its folder or back to files that were moved away.
+  const fixSnap = (j) => { try { const o = JSON.parse(j); fix(o); o.audioFolder = S.show.audioFolder; return JSON.stringify(o); } catch { return j; } };
   S.undo = S.undo.map(fixSnap); S.redo = S.redo.map(fixSnap);
   for (const [from, to] of moves) {
     const entry = audio.buffers.get(from);
@@ -2859,7 +2941,6 @@ async function onMenu(cmd) {
     }
   } else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
-  else if (cmd === 'save-with-audio') saveShowWithAudio();
   else if (cmd === 'add-audio') addAudioFiles(await window.msp.openAudioDialog());
   else if (cmd === 'panic') panic();
   else if (cmd === 'blackout') setBlackout(!S.blackout);
@@ -2903,6 +2984,7 @@ function runAction(id, e) {
     case 'pause': togglePauseAll(); return true;
     case 'stopAll': stopAll(S.show.settings.stopFade); return true;
     case 'stopCue': stopOneCue(); return true;
+    case 'endLoop': endLoopShortcut(); return true;
     case 'blackout': setBlackout(!S.blackout); return true;
     case 'undo': undo(); return true;
     case 'redo': redo(); return true;
@@ -3148,9 +3230,12 @@ function wireEvents() {
   window.addEventListener('blur', closeMenu);
   window.addEventListener('resize', closeMenu);
   $('#cuelist tbody').addEventListener('dblclick', (e) => {
-    if (e.target.closest('.cstop')) return;
+    if (e.target.closest('.cstop') || e.target.closest('.numedit')) return;
     const tr = e.target.closest('tr[data-id]');
-    if (tr) { const c = cueById(tr.dataset.id); if (c) fireCue(c); }
+    const c = tr && cueById(tr.dataset.id);
+    if (!c) return;
+    if (e.target.closest('.c-num')) { editCueNumber(c); return; }
+    fireCue(c);
   });
   const dropZone = $('#cuelist-panel');
   dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag'); });
@@ -3223,7 +3308,11 @@ function wireEvents() {
       if (run && !run.stopping) {
         // a new end point applies to the song that's playing too
         const end = c.endAt && c.endAt > 0 ? Math.min(c.endAt, run.entry.buffer.duration) : run.entry.buffer.duration;
-        if (Math.abs(end - run.end) > 0.001) { const pos = audio.position(run); run.end = end; if (pos < end - 0.05) audio.seek(run, pos); else audio.stop(run, 0.3); }
+        const ls = Math.max(0, Math.min(end, c.startAt || 0));
+        if (Math.abs(end - run.end) > 0.001 || Math.abs(ls - run.loopStart) > 0.001) {
+          const pos = audio.position(run); run.end = end; run.loopStart = ls; if (run.env) run.env.startAt = ls;
+          if (pos < end - 0.05) audio.seek(run, pos); else audio.stop(run, 0.3);
+        }
       }
     },
     onDeleteEvent: (id) => deleteEvent(id),
@@ -4240,13 +4329,17 @@ function cueMenu(e, c) {
     { label: playing ? 'Restart now' : 'Fire now', run: () => fireCue(c) },
     ...(audioCue ? [{ label: 'Play from cursor', run: () => fireCue(c, S.cursor.get(c.id) || 0), disabled: !(S.cursor.get(c.id) > 0) }] : []),
     ...(playing ? [{ label: 'Stop this cue', run: () => audio.stop(S.runs.get(c.id), Number(S.show.settings.stopFade) || 0) }] : []),
+    ...(playing && S.runs.get(c.id).count - audio.state(S.runs.get(c.id)).pass > 1 ? [{ label: `End loop (finish this time through)${k('endLoop') ? `\t${k('endLoop')}` : ''}`, run: () => endLoop(c) }] : []),
     { label: 'Set as standby', run: () => { S.selectedCueId = c.id; S.standbyEnd = false; renderAll(); } },
     '-',
+    { label: 'Change number', run: () => editCueNumber(c) },
+    { label: 'Number all cues 1, 2, 3…', run: () => { if (confirm('Number every cue 1, 2, 3… in list order? (Undo puts the old numbers back.)')) renumberCues(); } },
     { label: 'Rename', run: () => { S.selectedCueId = c.id; renderAll(); setTimeout(() => { const inp = $('#inspector .cname'); if (inp) { if (prefs.inspectorPos === 'swap') setTlView('info'); inp.focus(); inp.select(); } }, 30); } },
     { label: 'Duplicate', run: () => duplicateCue(c) },
     ...(audioCue ? [
       { label: 'Replace file…', run: async () => { const [p] = await window.msp.openAudioDialog(); if (p) { mutate(() => { c.file = p; c.duration = 0; }); ensureLoaded(c); } } },
       ...(IS_WEB ? [] : [{ label: IS_MAC ? 'Show in Finder' : 'Show in Explorer', run: () => window.msp.reveal(c.file) }]),
+      { label: 'Loop', checked: !!c.loop, run: () => { mutate(() => { c.loop = !c.loop; }); const r = S.runs.get(c.id); if (r) audio.setLoop(r, c); } },
       { label: 'Send SMPTE timecode', checked: !!c.timecode?.enabled, run: () => mutate(() => { c.timecode = { ...(c.timecode || {}), enabled: !c.timecode?.enabled }; }) },
       { label: 'Clear lighting timeline', disabled: !(c.events || []).length, run: () => { if (confirm(`Remove all ${c.events.length} lighting markers from "${c.name}"?`)) mutate(() => { c.events = []; S.selectedEventId = null; }); } },
     ] : []),
@@ -4549,4 +4642,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
