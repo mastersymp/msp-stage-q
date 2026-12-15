@@ -916,7 +916,7 @@ function renderCueList() {
     const loopChip = c.type === 'audio' && c.loop ? ` <span class="chip loop" title="Loops ${loopCount(c) === Infinity ? 'until stopped' : `(plays ${loopCount(c)} times)`}">↻${loopCount(c) === Infinity ? '' : ` ×${loopCount(c)}`}</span>` : '';
     return `<tr data-id="${c.id}" class="${sel ? 'sel' : ''} ${missing ? 'missing' : ''} t-${c.type}">
       <td class="c-sb">${sel ? '▶' : ''}</td>
-      <td class="c-num">${esc(c.number)}</td>
+      <td class="c-num" title="Double-click to change the cue number">${esc(c.number)}</td>
       <td class="c-name">${esc(c.name)} ${extra}${loopChip} ${missing ? '<span class="warn">file missing</span>' : ''}</td>
       <td class="c-type">${typeLabel}</td>
       <td class="c-dur">${cueDuration(c)}</td>
@@ -925,12 +925,64 @@ function renderCueList() {
     </tr>`;
   }).join('');
   $('#drop-hint').style.display = cues().length ? 'none' : 'block';
+  if (numEdit && cueById(numEdit.id)) editCueNumber(cueById(numEdit.id), numEdit); else numEdit = null;
   const sc = selectedCue();
   $('#standby-name').textContent = sc && !S.standbyEnd ? `${sc.number}  ${sc.name}` : '— end of list —';
   renderStandbyNote();
   renderCueListStatus();
   const selRow = $(`#cuelist tr.sel`);
   if (selRow) selRow.scrollIntoView({ block: 'nearest' });
+}
+
+// Type a cue number straight into the cue list (double-click the number, or right-click → Change number).
+// Numbers are labels like 1, 1.5 or 2A; they don't change the order of the list.
+let numEdit = null; // { id, value, start, end } while a number is being typed (survives list redraws)
+function editCueNumber(c, keep) {
+  const td = $(`#cuelist tr[data-id="${c.id}"] .c-num`);
+  if (!td) return;
+  const inp = document.createElement('input');
+  inp.className = 'numedit';
+  inp.value = keep ? keep.value : String(c.number ?? '');
+  inp.maxLength = 12;
+  inp.setAttribute('aria-label', 'Cue number');
+  td.textContent = '';
+  td.appendChild(inp);
+  numEdit = { id: c.id, value: inp.value };
+  inp.focus();
+  if (keep && keep.start != null) inp.setSelectionRange(keep.start, keep.end); else inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    numEdit = null;
+    const v = inp.value.trim();
+    if (save && v !== String(c.number ?? '')) {
+      const clash = cues().find((x) => x.id !== c.id && String(x.number).trim() === v && v !== '');
+      mutate(() => { c.number = v; });
+      if (clash) toast(`Cue ${v} is used twice (${clash.name})`, 'error');
+    } else renderCueList();
+  };
+  inp.addEventListener('input', () => { numEdit = { id: c.id, value: inp.value, start: inp.selectionStart, end: inp.selectionEnd }; });
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    else if (e.key === 'Tab') {
+      // Tab / Shift+Tab: save and move on to the next / previous cue's number.
+      e.preventDefault();
+      const nxt = cues()[cueIndex(c.id) + (e.shiftKey ? -1 : 1)];
+      finish(true);
+      if (nxt) { S.selectedCueId = nxt.id; S.standbyEnd = false; renderAll(); editCueNumber(nxt); }
+    }
+  });
+  inp.addEventListener('blur', () => { if (inp.isConnected) finish(true); });
+  inp.addEventListener('mousedown', (e) => e.stopPropagation());
+  inp.addEventListener('dblclick', (e) => e.stopPropagation());
+}
+
+// Number every cue 1, 2, 3… in list order.
+function renumberCues() {
+  mutate(() => { cues().forEach((c, i) => { c.number = String(i + 1); }); });
+  toast('Cues numbered 1 to ' + cues().length);
 }
 
 // The standby cue's note, under its name in the header (the whole note shows on hover).
@@ -3174,9 +3226,12 @@ function wireEvents() {
   window.addEventListener('blur', closeMenu);
   window.addEventListener('resize', closeMenu);
   $('#cuelist tbody').addEventListener('dblclick', (e) => {
-    if (e.target.closest('.cstop')) return;
+    if (e.target.closest('.cstop') || e.target.closest('.numedit')) return;
     const tr = e.target.closest('tr[data-id]');
-    if (tr) { const c = cueById(tr.dataset.id); if (c) fireCue(c); }
+    const c = tr && cueById(tr.dataset.id);
+    if (!c) return;
+    if (e.target.closest('.c-num')) { editCueNumber(c); return; }
+    fireCue(c);
   });
   const dropZone = $('#cuelist-panel');
   dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag'); });
@@ -4244,6 +4299,8 @@ function cueMenu(e, c) {
     ...(playing && S.runs.get(c.id).count - audio.state(S.runs.get(c.id)).pass > 1 ? [{ label: `End loop (finish this time through)${k('endLoop') ? `\t${k('endLoop')}` : ''}`, run: () => endLoop(c) }] : []),
     { label: 'Set as standby', run: () => { S.selectedCueId = c.id; S.standbyEnd = false; renderAll(); } },
     '-',
+    { label: 'Change number', run: () => editCueNumber(c) },
+    { label: 'Number all cues 1, 2, 3…', run: () => { if (confirm('Number every cue 1, 2, 3… in list order? (Undo puts the old numbers back.)')) renumberCues(); } },
     { label: 'Rename', run: () => { S.selectedCueId = c.id; renderAll(); setTimeout(() => { const inp = $('#inspector .cname'); if (inp) { if (prefs.inspectorPos === 'swap') setTlView('info'); inp.focus(); inp.select(); } }, 30); } },
     { label: 'Duplicate', run: () => duplicateCue(c) },
     ...(audioCue ? [
@@ -4551,4 +4608,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

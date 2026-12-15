@@ -104,6 +104,7 @@ td { padding: 6px 8px; border-bottom: 1px solid var(--row); }
 #cuelist tr.flash td { background: color-mix(in srgb, var(--gold) 22%, transparent); }
 #cuelist tr.missing .c-name { color: var(--danger); }
 .c-sb { width: 18px; color: var(--acc); } .c-num { width: 46px; font-weight: 600; } .c-type { width: 54px; color: var(--muted); }
+#cuelist .numedit { width: 100%; box-sizing: border-box; font: inherit; font-weight: 600; padding: 1px 4px; border: 1px solid var(--gold); border-radius: 4px; background: var(--bg, #111); color: inherit; }
 .c-dur { width: 80px; font-variant-numeric: tabular-nums; color: var(--muted); } .c-follow { width: 90px; color: var(--muted); font-size: 11px; }
 .c-state { width: 196px; }
 .cstate { display: flex; align-items: center; gap: 6px; }

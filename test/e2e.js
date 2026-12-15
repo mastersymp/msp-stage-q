@@ -122,6 +122,13 @@ app.whenReady().then(async () => {
     await sleep(1300);
     check('End loop finishes this pass, then the cue ends', ended === true && (await js(`window.__msp.S.runs.size`)) === 0, String(ended));
     await js(`(() => { const m = window.__msp; const c = m.S.show.cues[0]; m.mutate(() => { c.startAt = 0; c.endAt = 0; c.loop = false; c.loopTimes = 0; }); })()`);
+    // Cue numbers: double-click the number, type, Enter. Doesn't fire the cue or change the order.
+    await js(`(() => { const td = document.querySelector('#cuelist tbody tr .c-num'); td.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); })()`);
+    await sleep(100);
+    const numOk = await js(`(() => { const inp = document.querySelector('#cuelist .numedit'); if (!inp) return 'no editor'; inp.value = '2A'; inp.dispatchEvent(new Event('input')); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); const m = window.__msp; return { num: m.S.show.cues[0].number, cell: document.querySelector('#cuelist tbody tr .c-num').textContent, runs: m.S.runs.size, remote: JSON.parse(m.remoteStateJson()).cues[0].number }; })()`);
+    check('cue number typed in the cue list', numOk && numOk.num === '2A' && numOk.cell === '2A' && numOk.runs === 0 && numOk.remote === '2A', JSON.stringify(numOk));
+    await js(`window.__msp.renumberCues()`);
+    check('number all cues', (await js(`window.__msp.S.show.cues[0].number`)) === '1');
     // Tabs render without errors
     for (const tab of ['scenes', 'stage', 'patch', 'settings', 'show']) {
       await js(`document.querySelector('#tabs button[data-tab="${tab}"]').click()`);
