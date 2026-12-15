@@ -13,30 +13,18 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icon-256.png" />
   <link rel="icon" href="icon-256.png" />
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="MSP StageQ" />
-  <meta property="og:url" content="https://mastersymp.github.io/msp-stage-q/app/" />
-  <meta property="og:title" content="MSP StageQ GO" />
-  <meta property="og:description" content="Audio cue playback for shows on a tablet or phone, and a Remote for StageQ on your computer." />
-  <meta property="og:image" content="https://mastersymp.github.io/msp-stage-q/assets/og-image.jpg" />
-  <meta property="og:image:secure_url" content="https://mastersymp.github.io/msp-stage-q/assets/og-image.jpg" />
-  <meta property="og:image:type" content="image/jpeg" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="MSP StageQ logo" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="MSP StageQ GO" />
-  <meta name="twitter:description" content="Audio cue playback for shows on a tablet or phone, and a Remote for StageQ on your computer." />
-  <meta name="twitter:image" content="https://mastersymp.github.io/msp-stage-q/assets/og-image.jpg" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div id="splash">
+  <div id="splash" title="Click to skip">
+    <div class="sp-beams" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="lockA">
       <img class="mlogo" src="brand/msp-logo.png" alt="MSP" />
       <i class="vbar"></i>
       <div class="aw"><b>STAGE<em>Q</em> GO</b><span>PLAYBACK · REMOTE</span></div>
     </div>
+    <div class="sp-load" aria-hidden="true"><i></i></div>
+    <div class="sp-foot"><span id="sp-ver"></span>MasterSym Productions</div>
   </div>
   <header id="topbar">
     <div class="brand" title="MSP StageQ GO"><img class="mlogo" src="brand/msp-logo.png" alt="MSP" /><i class="lrule"></i><span class="mword">STAGE<em>Q</em><span class="go-tag">GO</span></span></div>

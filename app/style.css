@@ -190,8 +190,32 @@ table.keys td { padding: 3px 8px; } table.keys td:first-child { font-family: 'IB
 .mword { font: 900 12px/1 Figtree, sans-serif; letter-spacing: 2.5px; margin-right: -2.5px; color: var(--ch); }
 em { font-style: normal; }
 .mword em, .lockA em { color: light-dark(#d4a800, #7fae1e); }
-#splash { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: flex; align-items: center; justify-content: center; transition: opacity .5s; }
+/* Splash (StageQ and StageQ GO): stage beams fade up behind the logo, a gradient bar fills while it loads. */
+#splash { position: fixed; inset: 0; z-index: 100; background: radial-gradient(ellipse at 50% 120%, light-dark(#e6e6dc, #1a1a12) 0%, var(--bg) 60%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; transition: opacity .5s; overflow: hidden; cursor: default; }
 #splash.hide { opacity: 0; pointer-events: none; }
+#splash .lockA { position: relative; animation: sp-in .9s cubic-bezier(.2,.8,.2,1) both; }
+.sp-beams { position: absolute; inset: 0; pointer-events: none; }
+.sp-beams i { position: absolute; top: -10%; width: 46vmin; height: 120%; transform-origin: 50% 0; clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); filter: blur(28px); opacity: 0; animation: sp-beam 1.4s ease-out .15s forwards; }
+.sp-beams i:nth-child(1) { left: calc(50% - 23vmin - 32vmin); transform: rotate(-16deg); background: linear-gradient(#d4a80066, #d4a80000 85%); }
+.sp-beams i:nth-child(2) { left: calc(50% - 23vmin); background: linear-gradient(#7d8f0055, #7d8f0000 85%); animation-delay: .3s; }
+.sp-beams i:nth-child(3) { left: calc(50% - 23vmin + 32vmin); transform: rotate(16deg); background: linear-gradient(#3f730066, #3f730000 85%); animation-delay: .45s; }
+.sp-load { position: relative; width: min(320px, 60vw); height: 3px; border-radius: 3px; background: light-dark(#0000000f, #ffffff12); overflow: hidden; }
+.sp-load i { position: absolute; inset: 0; background: var(--msp-gradient); transform-origin: 0 50%; transform: scaleX(0); animation: sp-load 1.3s cubic-bezier(.4,0,.2,1) .2s forwards; }
+.sp-foot { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; font: 600 11px/1.4 Figtree, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); opacity: .75; }
+.sp-foot span:not(:empty)::after { content: '·'; margin: 0 .7em; }
+@keyframes sp-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes sp-beam { to { opacity: 1; } }
+@keyframes sp-load { to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { #splash .lockA, .sp-beams i, .sp-load i { animation-duration: .01s; animation-delay: 0s; } }
+/* Phones: logo above the name. */
+@media (max-width: 640px) {
+  #splash .lockA { flex-direction: column; gap: 14px; text-align: center; }
+  #splash .lockA .mlogo { height: 84px; }
+  #splash .lockA .vbar { width: 120px; height: 4px; align-self: center; margin: 0; background: var(--msp-gradient); }
+  #splash .lockA .aw { align-items: center; }
+  #splash .lockA .aw b { font-size: 40px; }
+  #splash .lockA .aw span { font-size: 12px; }
+}
 .lockA { display: flex; align-items: center; gap: 22px; }
 .lockA .mlogo { height: 120px; }
 .lockA .vbar { display: block; width: 5px; align-self: stretch; margin: 10px 0; border-radius: 3px; background: linear-gradient(#d4a800, #2e5000); }
