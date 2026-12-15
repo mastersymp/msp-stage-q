@@ -617,6 +617,12 @@ app.whenReady().then(async () => {
     if (dU) await drag(dU, 0, -600);
     const iu = await js(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { slot: r('#insp-slot-under').height, slotBottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom, canvas: r('#tl-canvas').height, saved: window.__msp.prefs.panelSizes['show-insp-under'] }; })()`);
     check('dragging the cue info divider up grows it without cutting it off', !!dU && iu.slot > iu0 + 20 && iu.slotBottom <= iu.panelBottom + 1 && iu.canvas >= 139 && Math.abs(iu.saved - iu.slot) < 3, JSON.stringify({ iu0, iu }));
+    const iuUp = await js(`(() => ({ top: document.querySelector('#show-top').getBoundingClientRect().height, tl: window.__msp.prefs.panelSizes['show-timeline'] || 0 }))()`);
+    check('past the waveform, the cue info keeps going up by making the timeline taller (cue list stays usable)', iuUp.tl > 0 && iuUp.top >= 159, JSON.stringify(iuUp));
+    const dU2 = await divAt('show-insp-under');
+    if (dU2) await drag(dU2, 0, 600);
+    const iuDown = await js(`(() => { const i = document.querySelector('#inspector'); const r = (s) => document.querySelector(s).getBoundingClientRect(); return { cut: i.scrollHeight - i.clientHeight, bottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom }; })()`);
+    check('dragging the cue info divider down never hides its fields', !!dU2 && iuDown.cut <= 1 && iuDown.bottom <= iuDown.panelBottom + 1, JSON.stringify(iuDown));
     const others = await js(`(() => { const out = {}; for (const t of ['live', 'scenes', 'stage']) { document.querySelector('#tabs button[data-tab="' + t + '"]').click(); out[t] = [...document.querySelectorAll('#tab-' + t + ' .divider')].filter((d) => d.style.display !== 'none' && d.getBoundingClientRect().width > 0).length; } document.querySelector('#tabs button[data-tab="show"]').click(); return out; })()`);
     check('every page has dividers between its panels', others.live >= 2 && others.scenes >= 3 && others.stage >= 1, JSON.stringify(others));
     await js(`document.querySelector('.divider[data-split="show-right"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
