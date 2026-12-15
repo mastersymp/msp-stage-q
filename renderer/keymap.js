@@ -7,6 +7,7 @@ export const ACTIONS = [
   { id: 'pause', group: 'Show', label: 'Pause / resume all audio', keys: ['KeyP'] },
   { id: 'stopAll', group: 'Show', label: 'Fade out all audio', keys: ['Period'] },
   { id: 'stopCue', group: 'Show', label: 'Stop one cue (the selected one if playing, else the last one started)', keys: ['Comma'] },
+  { id: 'endLoop', group: 'Show', label: 'End loop: a looping cue finishes this time through, then ends', keys: ['KeyL'] },
   { id: 'house', group: 'Show', label: 'House lights on / off', keys: ['KeyH'] },
   { id: 'blackout', group: 'Show', label: 'Blackout on / off', keys: ['KeyB'] },
   { id: 'standbyUp', group: 'Cue list', label: 'Move standby up', keys: ['ArrowUp'] },

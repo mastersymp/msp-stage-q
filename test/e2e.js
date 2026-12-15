@@ -107,6 +107,21 @@ app.whenReady().then(async () => {
     const running = await js(`window.__msp.S.runs.size`);
     check('cue ends by itself', running === 0, `runs=${running}`);
     check('art-net packets flowing', packets > 100, `packets=${packets}`);
+    // Loop: plays 1.5-2.5 s three times, the lights follow each pass, End loop finishes this pass.
+    await js(`(() => { const m = window.__msp; const c = m.S.show.cues[0]; m.mutate(() => { c.startAt = 1.5; c.endAt = 2.5; c.loop = true; c.loopTimes = 3; }); m.S.selectedCueId = c.id; m.renderAll(); })()`);
+    await sleep(200);
+    const loopUi = await js(`!!document.querySelector('#inspector [data-f="loop"]:checked') && document.querySelector('#inspector [data-f="loopTimes"]').value === '3' && !!document.querySelector('#cuelist .chip.loop')`);
+    check('loop toggle + times in cue info, ↻ in the cue list', loopUi === true, String(loopUi));
+    await js(`window.__msp.fireCue(window.__msp.S.show.cues[0])`);
+    await sleep(1400);
+    const lp = await js(`(() => { const m = window.__msp; const r = m.S.runs.get(m.S.show.cues[0].id); const st = r && m.audio.state(r); return st ? { pos: st.pos, pass: st.pass, txt: document.querySelector('#cuelist tr .ptxt').textContent, remote: JSON.parse(m.remoteStateJson()).runs[0] } : null; })()`);
+    check('loop jumps back to the start and counts passes', lp && lp.pass === 1 && lp.pos >= 1.5 && lp.pos < 2.5 && lp.txt.includes('↻ 2/3') && lp.remote.loopsLeft === 1, JSON.stringify(lp));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/loop.png', img.toPNG()));
+    check('lights follow the looped position (red at 1.5-2.5 s)', last && last[1] === 255 && last[3] === 0, last && `[${last[0]},${last[1]},${last[3]}]`);
+    const ended = await js(`window.__msp.endLoopShortcut()`);
+    await sleep(1300);
+    check('End loop finishes this pass, then the cue ends', ended === true && (await js(`window.__msp.S.runs.size`)) === 0, String(ended));
+    await js(`(() => { const m = window.__msp; const c = m.S.show.cues[0]; m.mutate(() => { c.startAt = 0; c.endAt = 0; c.loop = false; c.loopTimes = 0; }); })()`);
     // Tabs render without errors
     for (const tab of ['scenes', 'stage', 'patch', 'settings', 'show']) {
       await js(`document.querySelector('#tabs button[data-tab="${tab}"]').click()`);

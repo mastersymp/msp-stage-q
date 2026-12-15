@@ -117,6 +117,7 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 .prog .ptxt { position: absolute; left: 6px; top: 1px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .chip { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 8px; margin-left: 6px; }
 .chip.lt { background: color-mix(in srgb, var(--gold) 20%, var(--panel)); color: var(--ch); }
+.chip.loop { background: color-mix(in srgb, var(--acc, #3f7300) 28%, var(--panel)); color: var(--ch); font-weight: 600; }
 .warn { color: var(--danger); font-size: 11px; margin-left: 6px; }
 
 #right-col { flex: 1; min-width: 320px; display: flex; flex-direction: column; gap: 10px; }
