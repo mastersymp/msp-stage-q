@@ -93,6 +93,10 @@ function buildMenu() {
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenu('save-as') },
         { label: 'Save Show with Audio…', click: () => sendMenu('save-with-audio') },
         { type: 'separator' },
+        { label: 'Save Lighting Template…', click: () => sendMenu('save-rig') },
+        { label: 'Load Lighting Template…', click: () => sendMenu('load-rig') },
+        { label: 'New Show from Lighting Template…', click: () => sendMenu('new-from-rig') },
+        { type: 'separator' },
         { label: 'Add Audio Cues…', accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenu('add-audio') },
         { type: 'separator' },
         { label: 'Restore from Backup…', click: () => sendMenu('restore-backup') },
@@ -224,6 +228,43 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs, withAudio }) =>
   await fs.rename(tmp, target);
   app.addRecentDocument(target);
   return { path: target, audio };
+});
+
+// Lighting templates (renderer/rig-template.js): the patch, stage and looks on their own.
+ipcMain.handle('rig:save', async (_e, { data, name }) => {
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Save lighting template',
+    message: 'Saves the patch, stage layout, scenes, chases, effects and live page, so you can load them into other shows.',
+    defaultPath: path.join(app.getPath('documents'), `${String(name || 'Lighting').replace(/[\\/:*?"<>|]/g, '-')}.stageqlights`),
+    filters: [{ name: 'MSP StageQ lighting template', extensions: ['stageqlights'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const tmp = `${r.filePath}.saving`;
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
+  await fs.rename(tmp, r.filePath);
+  log('info', 'show', `lighting template saved: ${path.basename(r.filePath)}`);
+  return { path: r.filePath };
+});
+
+ipcMain.handle('rig:open', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Load lighting template',
+    properties: ['openFile'],
+    filters: [{ name: 'MSP StageQ lighting template', extensions: ['stageqlights', 'json'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  let data;
+  try { data = JSON.parse(await fs.readFile(r.filePaths[0], 'utf8')); } catch { data = null; }
+  return { path: r.filePaths[0], data };
+});
+
+ipcMain.handle('rig:confirm-replace', async (_e, { name, what }) => {
+  const r = await dialog.showMessageBox(win, {
+    type: 'question', buttons: ['Load Template', 'Cancel'], defaultId: 0, cancelId: 1,
+    message: `Load "${name}" into this show?`,
+    detail: `This show's fixtures and stage layout will be replaced by the template's (${what}). The template's scenes, chases and effects are added to this show's (older copies from the same template are updated). Audio cues and their timelines are kept.\n\nYou can undo this with Undo (Cmd/Ctrl+Z).`,
+  });
+  return r.response === 0;
 });
 
 ipcMain.handle('show:confirm-discard', async () => {

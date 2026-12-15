@@ -905,6 +905,48 @@ app.whenReady().then(async () => {
     const rec = await js(`({ bar: !document.querySelector('#notice-bar').classList.contains('hidden'), name: window.__msp.S.show.scenes[0].name, text: document.querySelector('#notice-bar').textContent })`);
     check('crash recovery restores unsaved changes', rec.bar && rec.name === 'Unsaved name', rec.text.slice(0, 80));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/recovery.png', img.toPNG()));
+    // Lighting templates: save the rig + looks, start a new show from it, load it into a show.
+    {
+      const rigFile = path.join(tmp, 'My rig.stageqlights');
+      const before = await js(`(() => { const s = window.__msp.S.show; return { fx: s.fixtures.length, scenes: s.scenes.map((x) => x.id), cues: s.cues.length, trusses: (s.stage.trusses || []).length }; })()`);
+      const realSave = dialog.showSaveDialog; const realOpen2 = dialog.showOpenDialog; const realBox2 = dialog.showMessageBox;
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: rigFile });
+      await js(`window.__msp.onMenu('save-rig')`);
+      for (let i = 0; i < 30 && !fs.existsSync(rigFile); i++) await sleep(100);
+      const rig = JSON.parse(fs.readFileSync(rigFile, 'utf8'));
+      check('Save Lighting Template writes the rig and looks, no audio', rig.format === 'stageq-lighting' && rig.fixtures.length === before.fx && rig.scenes.length === before.scenes.length && !rig.cues && before.fx > 0,
+        JSON.stringify({ before, fx: rig.fixtures.length, scenes: rig.scenes.length }));
+      let boxes = [];
+      dialog.showMessageBox = async (_w, o) => { boxes.push(o.message); return { response: o.buttons[0] === 'Save' ? 1 : 0 }; }; // Don't Save / Load Template
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [rigFile] });
+      await js(`window.__msp.onMenu('new-from-rig')`);
+      await sleep(600);
+      const fresh = await js(`(() => { const S = window.__msp.S; return { fx: S.show.fixtures.length, scenes: S.show.scenes.map((x) => x.id), cues: S.show.cues.length, path: S.filePath, dirty: S.dirty, trusses: S.show.stage.trusses.length, undo: S.undo.length }; })()`);
+      check('New Show from Lighting Template has the rig and looks, no cues', fresh.fx === before.fx && JSON.stringify(fresh.scenes) === JSON.stringify(before.scenes) && fresh.cues === 0 && fresh.path === null && fresh.trusses === before.trusses && fresh.undo === 0,
+        JSON.stringify(fresh));
+      await js(`document.querySelector('#tabs button[data-tab="patch"]').click()`);
+      await sleep(300);
+      check('Patch has Save as template / Load template buttons', await js(`!!document.querySelector('#rig-save') && !!document.querySelector('#rig-load')`));
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/rig-patch.png', img.toPNG()));
+      // Into a show that already has lighting: asks first, replaces the patch, keeps its own extra scene, and can be undone.
+      boxes = [];
+      await js(`window.__msp.mutate(() => { const s = window.__msp.S.show; s.fixtures = [{ id: 'fx_other', name: 'Other', profile: 'dimmer', universe: 1, address: 100, channels: ['Dimmer'] }]; s.scenes.push({ id: 'sc_mine', name: 'Mine', values: {} }); })`);
+      await js(`window.__msp.onMenu('load-rig')`);
+      await sleep(600);
+      const merged = await js(`(() => { const s = window.__msp.S.show; return { fx: s.fixtures.map((f) => f.id), scenes: s.scenes.map((x) => x.id) }; })()`);
+      check('Load Lighting Template asks, replaces the patch and keeps the show\'s own looks', boxes.some((m) => /Load "My rig"/.test(m)) && merged.fx.length === before.fx && !merged.fx.includes('fx_other')
+        && merged.scenes.includes('sc_mine') && before.scenes.every((id) => merged.scenes.includes(id)), JSON.stringify({ merged, boxes }));
+      await js(`window.__msp.undo()`);
+      const undone = await js(`window.__msp.S.show.fixtures.map((f) => f.id)`);
+      check('Undo takes a loaded lighting template back out', undone.length === 1 && undone[0] === 'fx_other', JSON.stringify(undone));
+      await js(`window.__msp.S.show.cues = []; window.__msp.S.show.stage.trusses = []; window.__msp.S.show.fixtures = []`);
+      fs.writeFileSync(path.join(tmp, 'not-a-rig.stageqlights'), JSON.stringify({ format: 'msp-show', cues: [] }));
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(tmp, 'not-a-rig.stageqlights')] });
+      await js(`window.__msp.onMenu('load-rig')`);
+      await sleep(300);
+      check('a show file is refused as a lighting template', /show file, not a lighting template/.test(await js(`document.querySelector('#toast').textContent`)));
+      dialog.showSaveDialog = realSave; dialog.showOpenDialog = realOpen2; dialog.showMessageBox = realBox2;
+    }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
   } catch (e) {
     check('exception', false, e.stack || String(e));
