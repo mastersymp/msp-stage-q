@@ -29,6 +29,9 @@ function copy(from, rel = '') {
   }
 }
 copy(src);
+// The phone Perform screen (renderer/phone.js) shares the Remote's timing helpers.
+fs.copyFileSync(path.join(root, 'remote', 'core.js'), path.join(out, 'remote-core.js'));
+files.push('remote-core.js');
 
 // Version into the web platform file.
 const wp = path.join(out, 'web-platform.js');
