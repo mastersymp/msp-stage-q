@@ -295,8 +295,9 @@ app.whenReady().then(async () => {
     const tx = (t) => Math.round(r.l + ((t - r.vs) / r.dur) * r.w);
     win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(r.x) + 3, y: Math.round(r.y), button: 'left', clickCount: 1 });
     for (const t of [2.7, 2.9, 3.05, 3.08]) { win.webContents.sendInputEvent({ type: 'mouseMove', x: tx(t) + 3, y: Math.round(r.y), button: 'left' }); await sleep(40); }
-    await sleep(100);
-    const guide = await js(`JSON.stringify(window.__msp.timeline.guide)`);
+    // Mouse moves arrive with the next painted frame, which can lag on a software-rendered test box.
+    let guide = 'null';
+    for (let i = 0; i < 20 && guide === 'null'; i++) { await sleep(50); guide = await js(`JSON.stringify(window.__msp.timeline.guide)`); }
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/timeline-guide.png', img.toPNG()));
     win.webContents.sendInputEvent({ type: 'mouseUp', x: tx(3.08) + 3, y: Math.round(r.y), button: 'left', clickCount: 1 });
     await sleep(150);

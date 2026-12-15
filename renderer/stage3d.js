@@ -126,7 +126,7 @@ export class Stage3D {
   // ---------------------------------------------------------------- set-up
   init() {
     try {
-      this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+      this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'default' });
     } catch (e) {
       console.warn('3D view unavailable', e);
       this.failed = true;
