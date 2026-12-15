@@ -58,3 +58,10 @@ test('move takes the originals out of their folders', async () => {
   assert.equal(fs.existsSync(src), false);
   assert.equal(fs.readFileSync(r.map[src]).length, 50);
 });
+
+test('a new show is saved in a folder named after it', () => {
+  assert.equal(sf.projectPath(path.join('/Shows', 'Gig.stageq')), path.join('/Shows', 'Gig', 'Gig.stageq'));
+  assert.equal(sf.projectPath(path.join('/Shows', 'Gig')), path.join('/Shows', 'Gig', 'Gig.stageq'));
+  // already inside a folder with the show's name: no folder inside the folder
+  assert.equal(sf.projectPath(path.join('/Shows', 'Gig', 'Gig.stageq')), path.join('/Shows', 'Gig', 'Gig.stageq'));
+});

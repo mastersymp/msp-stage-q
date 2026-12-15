@@ -8,10 +8,29 @@ export function fmt(sec) {
 }
 
 // Where a playing cue is now: the last position StageQ sent, moved on by the time since.
+// A looping cue jumps back to its loop start when it reaches the end.
 export function livePos(run, receivedAt, now) {
-  if (!run) return 0;
-  if (run.paused) return run.pos;
-  return Math.min(run.end, run.pos + Math.max(0, (now - receivedAt) / 1000));
+  return liveLoop(run, receivedAt, now).pos;
+}
+
+// Same, with which time through a looping cue is on.
+export function liveLoop(run, receivedAt, now) {
+  if (!run) return { pos: 0, pass: 0 };
+  const pass = run.pass || 0;
+  if (run.paused) return { pos: run.pos, pass };
+  const p = run.pos + Math.max(0, (now - receivedAt) / 1000);
+  const left = run.loopsLeft || 0;
+  const len = run.end - (run.loopStart || 0);
+  if (p < run.end || !left || !(len > 0.001)) return { pos: Math.min(run.end, p), pass };
+  let k = Math.floor((p - run.end) / len);
+  if (left > 0 && k >= left) return { pos: run.end, pass: pass + left };
+  return { pos: (run.loopStart || 0) + (p - run.end - k * len), pass: pass + 1 + k };
+}
+
+// "↻ 2/4" (or "↻ 3" when it loops until stopped) for a looping cue; '' otherwise.
+export function loopText(run, pass) {
+  if (!run || !run.loopsLeft) return '';
+  return run.loopsLeft < 0 ? `↻ ${pass + 1}` : `↻ ${pass + 1}/${(run.pass || 0) + run.loopsLeft + 1}`;
 }
 
 // The pairing code can come from the QR code (?pin=1234) or from what was typed last time.

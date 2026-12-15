@@ -1,5 +1,5 @@
 // StageQ Remote: shows the cue list and sends GO / stop / panic to StageQ over the network.
-import { fmt, livePos, pinFrom, retryDelay, inkOn } from './core.js';
+import { fmt, livePos, liveLoop, loopText, pinFrom, retryDelay, inkOn } from './core.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -170,7 +170,7 @@ function render() {
         <span class="arrow">${c.id === state.standbyId ? '▶' : ''}</span>
         <span class="num">${esc(c.number)}</span>
         <span class="name"><span class="nm">${esc(c.name)}<small>${c.type === 'audio' ? '' : c.type === 'light' ? 'lights' : esc(c.type)}</small></span>${lightLine(c)}</span>
-        <span class="meta"><span class="mono tm"></span><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
+        <span class="meta"><span class="mono tm"></span><button class="endloop hidden" data-endloop="${esc(c.id)}" aria-label="End loop" title="End loop: finish this time through">↻ End</button><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
         <span class="bar"></span>
       </li>`).join('');
     const el = document.querySelector('.cue.sb');
@@ -206,13 +206,15 @@ function tick() {
     const w = waitOf(id);
     li.classList.toggle('running', !!run);
     li.querySelector('.stop').classList.toggle('hidden', !run && !w);
+    li.querySelector('.endloop').classList.toggle('hidden', !(run && run.loopsLeft));
     const tm = li.querySelector('.tm');
     const bar = li.querySelector('.bar');
     if (run) {
-      const pos = livePos(run, receivedAt, now);
+      const { pos, pass } = liveLoop(run, receivedAt, now);
       const st = c ? c.startAt : 0;
       bar.style.width = `${Math.max(0, Math.min(1, (pos - st) / Math.max(0.01, run.end - st))) * 100}%`;
-      tm.textContent = `${run.paused ? '❚❚ ' : ''}-${fmt(run.end - pos)}`;
+      const lt = loopText(run, pass);
+      tm.textContent = `${run.paused ? '❚❚ ' : ''}${lt ? `${lt} ` : ''}-${fmt(run.end - pos)}`;
     } else if (w) {
       bar.style.width = '0';
       tm.textContent = `${w.kind === 'pre' ? 'wait' : 'next in'} ${Math.max(0, w.left - (now - receivedAt) / 1000).toFixed(1)}s`;
@@ -247,6 +249,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (t.dataset.stop) { send('stop', t.dataset.stop); return; }
+  if (t.dataset.endloop) { send('endLoop', t.dataset.endloop); return; }
   if (t.dataset.cmd === 'go') {
     // Same GO protection as StageQ: the button goes red, a second tap is ignored.
     const guard = (state && state.guardMs) || 0;

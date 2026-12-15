@@ -99,4 +99,15 @@ async function relinkFromFolder(show, showDir) {
   return fixed;
 }
 
-module.exports = { AUDIO_DIR, collectAudio, applyMap, relinkFromFolder, audioFiles };
+// Where a new show is saved: in a folder named after the show, inside the place picked.
+// "/Shows/Gig.stageq" -> "/Shows/Gig/Gig.stageq". If the place picked is already a folder
+// with the show's name, don't make another one inside it.
+function projectPath(picked) {
+  const ext = path.extname(picked).toLowerCase() === '.stageq' ? '' : '.stageq';
+  const name = path.basename(picked) + ext;
+  const stem = path.basename(name, '.stageq');
+  const dir = path.dirname(picked);
+  return path.basename(dir) === stem ? path.join(dir, name) : path.join(dir, stem, name);
+}
+
+module.exports = { AUDIO_DIR, projectPath, collectAudio, applyMap, relinkFromFolder, audioFiles };

@@ -1,5 +1,6 @@
 // Web Audio playback engine with multichannel routing (music pair + LTC channel).
 import { renderLtc, parseTimecode } from './ltc.js';
+import { loopCount, loopState, loopTime, loopTotal } from './loop.js';
 
 export const dbToGain = (db) => (db <= -60 ? 0 : Math.pow(10, db / 20));
 
@@ -131,6 +132,8 @@ export class AudioEngine {
     const run = {
       cueId: cue.id, entry, gain, end, vol, sources: [], paused: false, pausePos: 0,
       startCtx: 0, offset: from, stopping: false, onEnded, ltc: null,
+      // Looping: plays Start→End `count` times (Infinity = until stopped); `pass` counts from 0.
+      loopStart: Math.max(0, Math.min(end, cue.startAt || 0)), count: loopCount(cue), pass: 0,
     };
     if (cue.timecode && cue.timecode.enabled && this.ltcEnabled) {
       run.ltc = this.ltcBufferFor(cue, buffer.duration);
@@ -141,22 +144,37 @@ export class AudioEngine {
     return run;
   }
 
+  // Where a run is now: file position + which pass of its loop.
+  state(run) {
+    if (run.paused) return { pos: run.pausePos, pass: run.pass, done: false };
+    return loopState(run, this.ctx.currentTime - run.startCtx);
+  }
+
   _startSources(run, from) {
     const ctx = this.ctx;
     const when = ctx.currentTime + 0.02;
     const dur = Math.max(0, run.end - from);
-    const src = ctx.createBufferSource();
-    src.buffer = run.entry.buffer;
-    src.connect(run.gain);
-    src.start(when, from, dur);
+    const len = run.end - run.loopStart;
+    // More passes to come: let the buffer loop itself (gapless, sample accurate) and stop it
+    // when the last pass ends.
+    const loops = run.count - run.pass > 1 && len > 0.05;
+    const stopAt = loops && run.count !== Infinity ? when + dur + (run.count - run.pass - 1) * len : null;
+    const play = (buffer, dest) => {
+      const s = ctx.createBufferSource();
+      s.buffer = buffer;
+      s.connect(dest);
+      if (loops) {
+        s.loop = true; s.loopStart = run.loopStart; s.loopEnd = run.end;
+        s.start(when, from);
+        if (stopAt != null) s.stop(stopAt);
+      } else {
+        s.start(when, from, dur);
+      }
+      return s;
+    };
+    const src = play(run.entry.buffer, run.gain);
     const sources = [src];
-    if (run.ltc) {
-      const l = ctx.createBufferSource();
-      l.buffer = run.ltc;
-      l.connect(this.ltcBus);
-      l.start(when, from, dur);
-      sources.push(l);
-    }
+    if (run.ltc) sources.push(play(run.ltc, this.ltcBus));
     src.onended = () => {
       if (run.sources[0] !== src) return; // replaced by seek/pause
       if (!run.stopping && !run.paused) run.onEnded && run.onEnded(run, 'ended');
@@ -164,26 +182,35 @@ export class AudioEngine {
     run.sources = sources;
     run.startCtx = when;
     run.offset = from;
-    this._scheduleEnvelope(run, from, when);
+    this._scheduleEnvelope(run, loopTime(run, from, run.pass), when);
   }
 
-  // Level at file position `pos`: volume x fade in x fade out (linear ramps).
-  envelopeAt(run, pos) {
+  // Level at "loop time" `v` (seconds since the Start point, counting every pass):
+  // volume x fade in (first pass only) x fade out (end of the last pass only), linear ramps.
+  envelopeAt(run, v) {
     const e = run.env || {};
     let k = 1;
-    if (e.fadeIn > 0) k *= Math.max(0, Math.min(1, (pos - e.startAt) / e.fadeIn));
-    if (e.fadeOut > 0) k *= Math.max(0, Math.min(1, (run.end - pos) / e.fadeOut));
+    if (e.fadeIn > 0) k *= Math.max(0, Math.min(1, v / e.fadeIn));
+    const total = loopTotal(run);
+    if (e.fadeOut > 0 && total !== Infinity) k *= Math.max(0, Math.min(1, (total - v) / e.fadeOut));
     return run.vol * k;
   }
 
-  // Schedule the gain from file position `pos` (heard at context time `at`) to the end.
-  _scheduleEnvelope(run, pos, at) {
+  // Schedule the gain from loop time `v` (heard at context time `at`) to the end.
+  _scheduleEnvelope(run, v, at) {
     if (run.stopping) return;
     const g = run.gain.gain, e = run.env || {};
+    const total = loopTotal(run);
     g.cancelScheduledValues(this.ctx.currentTime);
-    g.setValueAtTime(this.envelopeAt(run, pos), Math.max(this.ctx.currentTime, at));
-    const pts = [e.startAt + (e.fadeIn || 0), run.end - (e.fadeOut || 0), run.end].filter((p) => p > pos + 0.001).sort((a, b) => a - b);
-    for (const p of pts) g.linearRampToValueAtTime(this.envelopeAt(run, p), at + (p - pos));
+    g.setValueAtTime(this.envelopeAt(run, v), Math.max(this.ctx.currentTime, at));
+    const pts = [e.fadeIn || 0, total - (e.fadeOut || 0), total].filter((p) => Number.isFinite(p) && p > v + 0.001).sort((a, b) => a - b);
+    for (const p of pts) g.linearRampToValueAtTime(this.envelopeAt(run, p), at + (p - v));
+  }
+
+  _rescheduleNow(run) {
+    if (run.paused) return;
+    const s = this.state(run);
+    this._scheduleEnvelope(run, loopTime(run, s.pos, s.pass), this.ctx.currentTime);
   }
 
   // Change fades while it plays (dragging the handles on the waveform).
@@ -191,7 +218,42 @@ export class AudioEngine {
     if (!run.env) return;
     if (fadeIn != null && run.env.fadeIn !== 0) run.env.fadeIn = Math.max(0, fadeIn);
     if (fadeOut != null) run.env.fadeOut = Math.max(0, fadeOut);
-    if (!run.paused) this._scheduleEnvelope(run, this.position(run), this.ctx.currentTime);
+    this._rescheduleNow(run);
+  }
+
+  // Loop turned on/off or the number of times changed while it plays.
+  setLoop(run, cue) {
+    const s = this.state(run);
+    let count = loopCount(cue);
+    if (count <= s.pass) count = s.pass + 1; // already past that many: finish this pass
+    if (count === run.count) return;
+    run.count = count;
+    run.pass = s.pass;
+    if (run.paused) return;
+    this._stopSources(run);
+    this._startSources(run, s.pos);
+  }
+
+  // Let a looping cue play to the end of this pass and then stop (or follow on), with no gap.
+  endLoop(run) {
+    const s = this.state(run);
+    if (run.count - s.pass <= 1) return false;
+    run.count = s.pass + 1;
+    if (run.paused) { run.pass = s.pass; return true; }
+    const at = this.ctx.currentTime + Math.max(0, run.end - s.pos);
+    // The sources keep their own loop count; moving their stop time ends them after this pass.
+    // run.offset/pass stay as they were so state() still counts from the start of the sources.
+    try {
+      for (const src of run.sources) src.stop(at);
+    } catch {
+      // Older engines refuse a second stop(): restart from here instead (a tiny skip).
+      run.pass = s.pass;
+      this._stopSources(run);
+      this._startSources(run, s.pos);
+      return true;
+    }
+    this._scheduleEnvelope(run, loopTime(run, s.pos, s.pass), this.ctx.currentTime);
+    return true;
   }
 
   _stopSources(run) {
@@ -201,12 +263,13 @@ export class AudioEngine {
   }
 
   position(run) {
-    if (run.paused) return run.pausePos;
-    return Math.min(run.end, run.offset + Math.max(0, this.ctx.currentTime - run.startCtx));
+    return this.state(run).pos;
   }
 
   seek(run, pos) {
     pos = Math.max(0, Math.min(run.end - 0.01, pos));
+    const s = this.state(run);
+    run.pass = s.pass; // a seek stays in the same pass of a loop
     if (run.paused) { run.pausePos = pos; return; }
     this._stopSources(run);
     this._startSources(run, pos);
@@ -214,7 +277,9 @@ export class AudioEngine {
 
   pause(run) {
     if (run.paused) return;
-    run.pausePos = this.position(run);
+    const s = this.state(run);
+    run.pausePos = s.pos;
+    run.pass = s.pass;
     run.paused = true;
     this._stopSources(run);
   }
@@ -227,7 +292,7 @@ export class AudioEngine {
 
   setVolume(run, db) {
     run.vol = dbToGain(db);
-    if (!run.paused) this._scheduleEnvelope(run, this.position(run), this.ctx.currentTime);
+    this._rescheduleNow(run);
   }
 
   stop(run, fade = 0) {
