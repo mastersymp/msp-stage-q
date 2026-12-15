@@ -159,7 +159,7 @@ if (!window.msp) {
     },
 
     // Open: pick the show file, and its audio (select them all together, e.g. the whole
-    // folder from "Save Show with Audio" on the computer). Cues find their audio by file name.
+    // show folder saved with its audio on the computer). Cues find their audio by file name.
     async openShow() {
       const files = await pick({ multiple: true });
       if (!files.length) return null;

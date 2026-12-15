@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('msp', {
   savePeaks: (p, peaks) => ipcRenderer.invoke('peaks:save', p, peaks),
   fileExists: (p) => ipcRenderer.invoke('file:exists', p),
   openShow: () => ipcRenderer.invoke('show:open'),
-  saveShow: (filePath, data, saveAs, withAudio) => ipcRenderer.invoke('show:save', { filePath, data, saveAs, withAudio }),
+  saveShow: (filePath, data, saveAs) => ipcRenderer.invoke('show:save', { filePath, data, saveAs }),
   onCopyProgress: (fn) => ipcRenderer.on('show:copy-progress', (_e, p) => fn(p)),
   saveRig: (data, name) => ipcRenderer.invoke('rig:save', { data, name }),
   openRig: () => ipcRenderer.invoke('rig:open'),
