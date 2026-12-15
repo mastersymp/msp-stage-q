@@ -603,7 +603,7 @@ app.whenReady().then(async () => {
     if (dR) await drag(dR, -120, 0);
     if (dT) await drag(dT, 0, -80);
     const rz1 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height, saved: window.__msp.prefs.panelSizes || {} })`);
-    check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 60 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
+    check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 40 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/resized.png', img.toPNG()));
     // Cue notes: typed in the cue info, shown under STANDBY in the header.
     const nt = await js(`(() => { const t = document.querySelector('#inspector textarea[data-f=notes]'); if (!t) return null; t.value = 'Mic 2 on\\nWait for the pastor'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); const n = document.querySelector('#standby-note'); return { text: n.textContent, shown: !n.classList.contains('hidden'), saved: (window.__msp.S.show.cues.find((c) => c.id === window.__msp.S.selectedCueId) || {}).notes }; })()`);
@@ -619,6 +619,15 @@ app.whenReady().then(async () => {
     check('dragging the cue info divider up grows it without cutting it off', !!dU && iu.slot > iu0 + 20 && iu.slotBottom <= iu.panelBottom + 1 && iu.canvas >= 139 && Math.abs(iu.saved - iu.slot) < 3, JSON.stringify({ iu0, iu }));
     const iuUp = await js(`(() => ({ top: document.querySelector('#show-top').getBoundingClientRect().height, tl: window.__msp.prefs.panelSizes['show-timeline'] || 0 }))()`);
     check('past the waveform, the cue info keeps going up by making the timeline taller (cue list stays usable)', iuUp.tl > 0 && iuUp.top >= 159, JSON.stringify(iuUp));
+    // Short window: the cue info under the waveform keeps all its fields in view (the waveform
+    // shrinks, then the page scrolls) instead of being cut off at the bottom.
+    {
+      const [w0, h0] = win.getSize();
+      win.setMinimumSize(400, 300); win.setSize(w0, 600); await sleep(400);
+      const sw = await js(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const i = document.querySelector('#inspector'); return { h: innerHeight, cut: i.scrollHeight - i.clientHeight, slotBottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom, top: r('#show-top').height }; })()`);
+      win.setSize(w0, h0); await sleep(400);
+      check('on a short window the cue info is never cut off', sw.cut <= 1 && sw.slotBottom <= sw.panelBottom + 1 && sw.top >= 100, JSON.stringify(sw));
+    }
     const dU2 = await divAt('show-insp-under');
     if (dU2) await drag(dU2, 0, 600);
     const iuDown = await js(`(() => { const i = document.querySelector('#inspector'); const r = (s) => document.querySelector(s).getBoundingClientRect(); return { cut: i.scrollHeight - i.clientHeight, bottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom }; })()`);

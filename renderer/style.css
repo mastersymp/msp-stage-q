@@ -483,6 +483,11 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 #insp-slot-bottom.sized, #insp-slot-under.sized { display: flex; flex-direction: column; min-height: 0; }
 #insp-slot-bottom.sized #inspector, #insp-slot-under.sized #inspector { flex: 1; max-height: none; min-height: 0; align-content: flex-start; }
 #fx-stage-panel.sized { max-height: none; }
+/* Short windows: the waveform can get smaller, the cue list keeps a strip, and if it still
+   doesn't fit the Show page scrolls rather than hiding the cue info at the bottom. */
+@media (max-height: 760px) { #tl-canvas { min-height: 60px; } }
+#show-top { min-height: 120px; }
+#tab-show { overflow-y: auto; }
 
 /* type an exact value: click a slider's number */
 .rv { cursor: text; border-bottom: 1px dotted color-mix(in srgb, var(--muted) 60%, transparent); font-variant-numeric: tabular-nums; }
