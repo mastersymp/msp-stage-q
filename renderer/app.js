@@ -2500,6 +2500,7 @@ function renderRemoteSection() {
         <ul>
           <li><b>"Address unreachable"</b> or nothing loads: the tablet isn't on the same network as this computer. Put both on the same WiFi (not a guest network, not mobile data). Compare the tablet's IP address (Android: Settings, Wi-Fi, the network's ⚙; iPad: Settings, Wi-Fi, ⓘ) with the address above. The first three numbers must match.</li>
           <li>Same WiFi but still unreachable: the router may keep devices apart ("AP isolation", "client isolation" or "guest mode"). Turn it off in the router, or use a phone hotspot or a small travel router for both.</li>
+          <li>WiFi extenders and mesh points often block this too, even with the same network name and address range. Join both the tablet and this computer to the main router's WiFi.</li>
           <li><b>Times out</b>: the computer's firewall is blocking it. Mac: System Settings, Network, Firewall, Options: set MSP StageQ to allow incoming connections. Windows: allow MSP StageQ on private networks.</li>
           <li>Test on this computer first: open <b>http://localhost:${Number(st.port) || Number(prefs.remotePort) || 8640}</b> in a browser. If that loads, StageQ is fine and the problem is the network. (On a Mac, Chrome needs System Settings, Privacy &amp; Security, Local Network turned on to open this computer's own network address.)</li>
           <li>The page loads but says wrong code: type the pairing code shown here.</li>
