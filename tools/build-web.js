@@ -60,7 +60,22 @@ html = html.replace('<title>MSP StageQ</title>', `<title>MSP StageQ</title>
   <meta name="theme-color" content="#0e0e0b" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icon-256.png" />
-  <link rel="icon" href="icon-256.png" />`);
+  <link rel="icon" href="icon-256.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="MSP StageQ" />
+  <meta property="og:url" content="https://mastersymp.github.io/msp-stage-q/app/" />
+  <meta property="og:title" content="MSP StageQ GO" />
+  <meta property="og:description" content="Audio cue playback for shows on a tablet or phone, and a Remote for StageQ on your computer." />
+  <meta property="og:image" content="https://mastersymp.github.io/msp-stage-q/assets/og-image.jpg" />
+  <meta property="og:image:secure_url" content="https://mastersymp.github.io/msp-stage-q/assets/og-image.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="MSP StageQ logo" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="MSP StageQ GO" />
+  <meta name="twitter:description" content="Audio cue playback for shows on a tablet or phone, and a Remote for StageQ on your computer." />
+  <meta name="twitter:image" content="https://mastersymp.github.io/msp-stage-q/assets/og-image.jpg" />`);
 // Web pages may reach the computer's remote page and service worker; Electron's stricter policy stays in the desktop app.
 // Branding: StageQ GO (no lighting, so no "Lighting" in the tagline).
 html = html.replace('<b>STAGE<em>Q</em></b><span>PLAYBACK · LIGHTING · TIMECODE</span>', '<b>STAGE<em>Q</em> GO</b><span>PLAYBACK · REMOTE</span>');
