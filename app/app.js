@@ -4394,6 +4394,13 @@ function wireWeb() {
   const resume = () => { if (audio.ctx.state !== 'running') audio.ctx.resume(); };
   window.addEventListener('touchend', resume, { passive: true });
   window.addEventListener('pointerdown', resume, { passive: true });
+  // iPad: tell them once about the silent switch, in case this iPad's Safari is too old to
+  // play through it (StageQ GO asks to play like a music app; see web-platform.js).
+  if (window.msp.ios && !localStorage.getItem('stageq-silent-tip')) {
+    showBanner('silent', `<b>Sound check</b> <span>${window.msp.iosAudioSession ? 'StageQ GO plays even when the silent switch is on.' : 'If you hear nothing, check the silent switch (or Control Centre bell) and the volume.'} Turn off Focus / Do Not Disturb during a show so notifications don't interrupt.</span>`, [
+      { label: 'Got it', primary: true, run: () => localStorage.setItem('stageq-silent-tip', '1') },
+    ]);
+  }
   // Keep the screen awake during a show (where the browser allows it).
   let lock = null;
   const wake = async () => { try { if (navigator.wakeLock && document.visibilityState === 'visible' && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch { /* */ } };

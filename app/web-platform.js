@@ -3,7 +3,7 @@
 // browser's own storage (IndexedDB) on the tablet, so the app works with no network.
 // Lighting, DMX and the desktop-only bits are switched off (the page gets class "web").
 
-const WEB_VERSION = '1.2.1';
+const WEB_VERSION = '1.2.2';
 
 if (!window.msp) {
   const DB_NAME = 'stageq';
@@ -28,6 +28,36 @@ if (!window.msp) {
   const get = (store, key) => tx(store, 'readonly', (s) => s.get(key));
   const del = (store, key) => tx(store, 'readwrite', (s) => s.delete(key));
   const keys = (store) => tx(store, 'readonly', (s) => s.getAllKeys());
+
+  // iPad / iPhone: play like a music app, so the silent (ring/mute) switch doesn't mute the show.
+  // Safari 16.4+ has the Audio Session API; older ones need an <audio> element playing (silence)
+  // to switch the sound over to the "playback" channel. Done on the first touch.
+  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document);
+  const hasSession = !!(navigator.audioSession && 'type' in navigator.audioSession);
+  try { if (hasSession) navigator.audioSession.type = 'playback'; } catch { /* */ }
+  let silentEl = null;
+  function silentWavUrl() {
+    const sr = 8000, n = sr; // 1 s of silence
+    const buf = new ArrayBuffer(44 + n * 2); const v = new DataView(buf);
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  function unmuteIOS() {
+    try { if (hasSession) navigator.audioSession.type = 'playback'; } catch { /* */ }
+    if (!IS_IOS || silentEl) return;
+    silentEl = document.createElement('audio');
+    silentEl.setAttribute('x-webkit-airplay', 'deny');
+    silentEl.setAttribute('playsinline', '');
+    silentEl.loop = true;
+    silentEl.preload = 'auto';
+    silentEl.src = silentWavUrl();
+    silentEl.play().catch(() => { silentEl = null; });
+  }
+  for (const ev of ['touchend', 'pointerdown', 'keydown']) window.addEventListener(ev, unmuteIOS, { capture: true, passive: true });
+  // Coming back to the app: iOS may have paused the silent player.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && silentEl && silentEl.paused) silentEl.play().catch(() => {}); });
 
   // Ask the browser not to clear our storage when space runs low.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -102,6 +132,8 @@ if (!window.msp) {
 
   window.msp = {
     web: true,
+    ios: IS_IOS,
+    iosAudioSession: hasSession,
     version: WEB_VERSION.startsWith('__') ? '' : WEB_VERSION,
 
     async openAudioDialog() {
