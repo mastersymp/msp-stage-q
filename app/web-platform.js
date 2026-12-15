@@ -3,7 +3,7 @@
 // browser's own storage (IndexedDB) on the tablet, so the app works with no network.
 // Lighting, DMX and the desktop-only bits are switched off (the page gets class "web").
 
-const WEB_VERSION = '1.2.8';
+const WEB_VERSION = '1.3.0';
 
 if (!window.msp) {
   const DB_NAME = 'stageq';
@@ -159,7 +159,7 @@ if (!window.msp) {
     },
 
     // Open: pick the show file, and its audio (select them all together, e.g. the whole
-    // folder from "Save Show with Audio" on the computer). Cues find their audio by file name.
+    // show folder saved with its audio on the computer). Cues find their audio by file name.
     async openShow() {
       const files = await pick({ multiple: true });
       if (!files.length) return null;
