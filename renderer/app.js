@@ -35,6 +35,9 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'under', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
+// Before 1.4.1 StageQ GO turned the splash off and saved that with any other setting, so
+// turn it back on once; after that, Settings → "Show the splash screen" is theirs to change.
+if (IS_WEB && !prefs.splashOnGo) { prefs.splash = true; prefs.splashOnGo = true; localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 if (IS_WEB) { prefs.showStage = false; prefs.panicLights = false; prefs.ltcInEnabled = false; } // no lighting on a tablet
 function savePrefs() { localStorage.setItem('msp-prefs', JSON.stringify(prefs)); }
 let keymap = mergeKeymap(JSON.parse(localStorage.getItem('msp-keymap') || 'null'));
