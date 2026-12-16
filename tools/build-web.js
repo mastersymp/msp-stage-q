@@ -10,7 +10,10 @@ const crypto = require('crypto');
 const root = path.join(__dirname, '..');
 const src = path.join(root, 'renderer');
 const out = path.join(root, 'dist-web');
-const version = require(path.join(root, 'package.json')).version;
+// StageQ GO has its own version number ("goVersion"), so a fix only for the tablet app can
+// ship without a new computer release. Falls back to the computer app's version.
+const pkg = require(path.join(root, 'package.json'));
+const version = pkg.goVersion || pkg.version;
 
 // The fixture library is only for lighting, which the tablet app doesn't have.
 const SKIP = new Set(['fixtures', 'package.json']);

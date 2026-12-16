@@ -9,7 +9,8 @@ test('builds StageQ GO with an offline copy of every file', () => {
   const root = path.join(__dirname, '..');
   execFileSync(process.execPath, [path.join(root, 'tools', 'build-web.js')], { cwd: root });
   const out = path.join(root, 'dist-web');
-  const version = require('../package.json').version;
+  const pkg = require('../package.json');
+  const version = pkg.goVersion || pkg.version;
   const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
   assert.match(html, /manifest\.webmanifest/);
   assert.match(html, /apple-mobile-web-app-capable/);
