@@ -12,26 +12,26 @@
       "sceneId": "sc-preshow",
       "fade": 3,
       "follow": "none",
-      "notes": "Welcome to the StageQ demo! Press GO (Space) to run each cue. Every song has its lighting on the timeline under the waveform."
+      "notes": "Welcome to the StageQ demo! Press GO (Space) to run each cue. Every song has its lighting on the timeline under the waveform. Demo songs by Omar Symister Music, produced by MasterSym Productions."
     },
     {
       "id": "cue-song-1",
       "number": "2",
-      "name": "Song 1",
+      "name": "Stormy Nights",
       "type": "audio",
-      "file": "Audio/Placeholder 1.m4a",
+      "file": "Audio/Stormy Nights.mp3",
       "volumeDb": 0,
       "fadeIn": 0,
       "startAt": 0,
       "endAt": 0,
       "follow": "none",
-      "duration": 80,
-      "bpm": 120,
+      "duration": 230.405,
+      "bpm": 123,
       "timecode": {
         "enabled": true,
         "start": "01:00:00:00"
       },
-      "notes": "Opener. The lights follow the song by themselves: just press GO.",
+      "notes": "Opener. Storm blues, lightning on the hits. The lights follow the song by themselves.",
       "events": [
         {
           "id": "ev1-1",
@@ -42,87 +42,371 @@
         {
           "id": "ev1-2",
           "time": 0,
-          "fade": 1,
+          "fade": 0.98,
           "kind": "effect",
           "refId": "s1-pulse",
-          "length": 8
+          "length": 9.62
         },
         {
           "id": "ev1-3",
-          "time": 8,
-          "fade": 2,
-          "sceneId": "s1-verse"
+          "time": 9.62,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-5",
+          "time": 9.62,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
         },
         {
           "id": "ev1-4",
-          "time": 24,
+          "time": 9.86,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-6",
+          "time": 11.85,
+          "fade": 0.49,
+          "sceneId": "s1-break"
+        },
+        {
+          "id": "ev1-7",
+          "time": 11.85,
+          "fade": 0.49,
+          "kind": "effect",
+          "refId": "s1-pulse",
+          "length": 16.15
+        },
+        {
+          "id": "ev1-8",
+          "time": 28,
+          "fade": 1.5,
+          "sceneId": "s1-verse"
+        },
+        {
+          "id": "ev1-9",
+          "time": 44.3,
           "fade": 0.5,
           "sceneId": "s1-verse"
         },
         {
-          "id": "ev1-5",
-          "time": 24,
-          "fade": 0.25,
+          "id": "ev1-10",
+          "time": 44.3,
+          "fade": 0.24,
           "kind": "chase",
           "refId": "s1-build",
-          "length": 8
-        },
-        {
-          "id": "ev1-6",
-          "time": 32,
-          "fade": 0,
-          "sceneId": "s1-chorus-hit"
-        },
-        {
-          "id": "ev1-7",
-          "time": 32.25,
-          "fade": 1,
-          "sceneId": "s1-chorus"
-        },
-        {
-          "id": "ev1-8",
-          "time": 34,
-          "fade": 2,
-          "kind": "effect",
-          "refId": "s1-sweep",
-          "length": 14
-        },
-        {
-          "id": "ev1-9",
-          "time": 48,
-          "fade": 2,
-          "sceneId": "s1-verse"
-        },
-        {
-          "id": "ev1-10",
-          "time": 56,
-          "fade": 0,
-          "sceneId": "s1-chorus-hit"
+          "length": 13.82
         },
         {
           "id": "ev1-11",
-          "time": 56.25,
-          "fade": 1,
-          "sceneId": "s1-chorus"
+          "time": 58.12,
+          "fade": 0,
+          "sceneId": "s1-drop"
         },
         {
           "id": "ev1-12",
-          "time": 58,
-          "fade": 2,
-          "kind": "effect",
-          "refId": "s1-sweep",
-          "length": 14
-        },
-        {
-          "id": "ev1-13",
-          "time": 72,
-          "fade": 4,
-          "sceneId": "s1-intro"
+          "time": 58.12,
+          "fade": 0,
+          "sceneId": "sc-hit"
         },
         {
           "id": "ev1-14",
-          "time": 76,
-          "fade": 4,
+          "time": 58.12,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-15",
+          "time": 58.12,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-strobe",
+          "length": 1.95
+        },
+        {
+          "id": "ev1-13",
+          "time": 58.36,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-16",
+          "time": 60.07,
+          "fade": 0.49,
+          "kind": "effect",
+          "refId": "s1-sweep",
+          "length": 28.77
+        },
+        {
+          "id": "ev1-17",
+          "time": 88.84,
+          "fade": 0,
+          "sceneId": "s1-chorus"
+        },
+        {
+          "id": "ev1-18",
+          "time": 88.84,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-20",
+          "time": 88.84,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-19",
+          "time": 89.08,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-21",
+          "time": 90.79,
+          "fade": 1.95,
+          "kind": "effect",
+          "refId": "s1-sweep",
+          "length": 30.21
+        },
+        {
+          "id": "ev1-22",
+          "time": 121,
+          "fade": 0.49,
+          "sceneId": "s1-break"
+        },
+        {
+          "id": "ev1-23",
+          "time": 121,
+          "fade": 0.49,
+          "kind": "effect",
+          "refId": "s1-pulse",
+          "length": 13.4
+        },
+        {
+          "id": "ev1-24",
+          "time": 134.4,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-26",
+          "time": 134.4,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-25",
+          "time": 134.64,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-27",
+          "time": 143.57,
+          "fade": 0.5,
+          "sceneId": "s1-verse"
+        },
+        {
+          "id": "ev1-28",
+          "time": 143.57,
+          "fade": 0.24,
+          "kind": "chase",
+          "refId": "s1-build",
+          "length": 11.03
+        },
+        {
+          "id": "ev1-29",
+          "time": 154.6,
+          "fade": 0,
+          "sceneId": "s1-drop"
+        },
+        {
+          "id": "ev1-30",
+          "time": 154.6,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-32",
+          "time": 154.6,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-33",
+          "time": 154.6,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-strobe",
+          "length": 1.95
+        },
+        {
+          "id": "ev1-31",
+          "time": 154.84,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-34",
+          "time": 156.55,
+          "fade": 0.49,
+          "kind": "effect",
+          "refId": "s1-sweep",
+          "length": 12.47
+        },
+        {
+          "id": "ev1-35",
+          "time": 169.02,
+          "fade": 0,
+          "sceneId": "s1-chorus"
+        },
+        {
+          "id": "ev1-36",
+          "time": 169.02,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-38",
+          "time": 169.02,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-37",
+          "time": 169.26,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-39",
+          "time": 170.97,
+          "fade": 1.95,
+          "kind": "effect",
+          "refId": "s1-sweep",
+          "length": 13.4
+        },
+        {
+          "id": "ev1-40",
+          "time": 184.37,
+          "fade": 0,
+          "sceneId": "s1-drop"
+        },
+        {
+          "id": "ev1-41",
+          "time": 184.37,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-43",
+          "time": 184.37,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-44",
+          "time": 184.37,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-strobe",
+          "length": 1.95
+        },
+        {
+          "id": "ev1-42",
+          "time": 184.61,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-45",
+          "time": 186.32,
+          "fade": 0.49,
+          "kind": "effect",
+          "refId": "s1-sweep",
+          "length": 13.42
+        },
+        {
+          "id": "ev1-46",
+          "time": 199.74,
+          "fade": 0,
+          "sceneId": "s1-chorus"
+        },
+        {
+          "id": "ev1-47",
+          "time": 199.74,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-49",
+          "time": 199.74,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-48",
+          "time": 199.98,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-50",
+          "time": 201.69,
+          "fade": 1.95,
+          "kind": "effect",
+          "refId": "s1-sweep",
+          "length": 17.25
+        },
+        {
+          "id": "ev1-51",
+          "time": 218.94,
+          "fade": 3.43,
+          "sceneId": "s1-outro"
+        },
+        {
+          "id": "ev1-52",
+          "time": 225.8,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-54",
+          "time": 225.8,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-53",
+          "time": 226.04,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-55",
+          "time": 227.5,
+          "fade": 1.5,
           "sceneId": "__blackout"
         }
       ]
@@ -130,106 +414,128 @@
     {
       "id": "cue-song-2",
       "number": "3",
-      "name": "Song 2",
+      "name": "Sweet Pea",
       "type": "audio",
-      "file": "Audio/Placeholder 2.m4a",
+      "file": "Audio/Sweet Pea.mp3",
       "volumeDb": 0,
       "fadeIn": 0,
       "startAt": 0,
       "endAt": 0,
       "follow": "none",
-      "duration": 96,
-      "bpm": 90,
+      "duration": 104.977,
+      "bpm": 80.75,
       "timecode": {
         "enabled": true,
         "start": "02:00:00:00"
       },
-      "notes": "Slow one. Watch the moving heads cross on the bridge.",
+      "notes": "Bring it down. Pinks and lavender, slow fades, no strobe.",
       "events": [
         {
           "id": "ev2-1",
           "time": 0,
-          "fade": 3,
+          "fade": 7.5,
           "sceneId": "s2-intro"
         },
         {
           "id": "ev2-2",
           "time": 0,
-          "fade": 1.33,
+          "fade": 1.49,
           "kind": "effect",
           "refId": "s2-pulse",
-          "length": 10.67
+          "length": 14.33
         },
         {
           "id": "ev2-3",
-          "time": 10.67,
-          "fade": 2,
-          "sceneId": "s2-verse"
+          "time": 14.33,
+          "fade": 1.86,
+          "sceneId": "s2-break"
         },
         {
           "id": "ev2-4",
-          "time": 32,
-          "fade": 0,
-          "sceneId": "s2-chorus-hit"
+          "time": 14.33,
+          "fade": 0.74,
+          "kind": "effect",
+          "refId": "s2-pulse",
+          "length": 6.71
         },
         {
           "id": "ev2-5",
-          "time": 32.33,
-          "fade": 1.33,
+          "time": 21.04,
+          "fade": 2.25,
           "sceneId": "s2-chorus"
         },
         {
           "id": "ev2-6",
-          "time": 34.67,
-          "fade": 2.67,
-          "kind": "effect",
-          "refId": "s2-sweep",
-          "length": 18.66
-        },
-        {
-          "id": "ev2-7",
-          "time": 53.33,
-          "fade": 2.67,
-          "sceneId": "s2-bridge"
-        },
-        {
-          "id": "ev2-8",
-          "time": 53.33,
-          "fade": 2.67,
-          "kind": "effect",
-          "refId": "s2-fade",
-          "length": 10.67
-        },
-        {
-          "id": "ev2-9",
-          "time": 64,
+          "time": 23.29,
           "fade": 0,
-          "sceneId": "s2-chorus-hit"
-        },
-        {
-          "id": "ev2-10",
-          "time": 64.33,
-          "fade": 1.33,
           "sceneId": "s2-chorus"
         },
         {
-          "id": "ev2-11",
-          "time": 66.67,
-          "fade": 2.67,
+          "id": "ev2-7",
+          "time": 26.26,
+          "fade": 2.97,
           "kind": "effect",
           "refId": "s2-sweep",
-          "length": 18.66
+          "length": 9.8
+        },
+        {
+          "id": "ev2-8",
+          "time": 36.06,
+          "fade": 3.75,
+          "sceneId": "s2-verse"
+        },
+        {
+          "id": "ev2-9",
+          "time": 48.81,
+          "fade": 1.5,
+          "sceneId": "s2-chorus"
+        },
+        {
+          "id": "ev2-10",
+          "time": 51.78,
+          "fade": 2.97,
+          "kind": "effect",
+          "refId": "s2-sweep",
+          "length": 8.27
+        },
+        {
+          "id": "ev2-11",
+          "time": 60.05,
+          "fade": 2.97,
+          "sceneId": "s2-bridge"
         },
         {
           "id": "ev2-12",
-          "time": 85.33,
-          "fade": 4,
-          "sceneId": "s2-intro"
+          "time": 60.05,
+          "fade": 2.97,
+          "kind": "effect",
+          "refId": "s2-fade",
+          "length": 10.49
         },
         {
           "id": "ev2-13",
-          "time": 92,
-          "fade": 4,
+          "time": 70.54,
+          "fade": 1.5,
+          "sceneId": "s2-chorus"
+        },
+        {
+          "id": "ev2-14",
+          "time": 73.51,
+          "fade": 2.97,
+          "kind": "effect",
+          "refId": "s2-sweep",
+          "length": 19.53
+        },
+        {
+          "id": "ev2-15",
+          "time": 93.04,
+          "fade": 10,
+          "sceneId": "s2-outro"
+        },
+        {
+          "id": "ev2-16",
+          "time": 100.29,
+          "fade": 3,
           "sceneId": "__blackout"
         }
       ]
@@ -237,21 +543,21 @@
     {
       "id": "cue-song-3",
       "number": "4",
-      "name": "Song 3",
+      "name": "Neon Daze",
       "type": "audio",
-      "file": "Audio/Placeholder 3.m4a",
+      "file": "Audio/Neon Daze.mp3",
       "volumeDb": 0,
       "fadeIn": 0,
       "startAt": 0,
       "endAt": 0,
       "follow": "none",
-      "duration": 82.5,
-      "bpm": 128,
+      "duration": 164.746,
+      "bpm": 117.45,
       "timecode": {
         "enabled": true,
         "start": "03:00:00:00"
       },
-      "notes": "Closer. Strobe and blinders on the drops.",
+      "notes": "The peak. Neon magenta and cyan, chases on the builds, strobe on the drops.",
       "events": [
         {
           "id": "ev3-1",
@@ -262,126 +568,463 @@
         {
           "id": "ev3-2",
           "time": 0,
-          "fade": 0.94,
+          "fade": 1.02,
           "kind": "effect",
           "refId": "s3-pulse",
-          "length": 7.5
+          "length": 6.15
         },
         {
           "id": "ev3-3",
-          "time": 7.5,
-          "fade": 0.5,
+          "time": 6.15,
+          "fade": 1.5,
           "sceneId": "s3-verse"
         },
         {
           "id": "ev3-4",
-          "time": 7.5,
-          "fade": 0.23,
-          "kind": "chase",
-          "refId": "s3-build",
-          "length": 7.5
-        },
-        {
-          "id": "ev3-5",
-          "time": 15,
-          "fade": 0,
-          "sceneId": "s3-drop-hit"
-        },
-        {
-          "id": "ev3-7",
-          "time": 15,
-          "fade": 0,
-          "kind": "effect",
-          "refId": "ef-strobe",
-          "length": 1.88
-        },
-        {
-          "id": "ev3-6",
-          "time": 15.23,
-          "fade": 0.94,
-          "sceneId": "s3-drop"
-        },
-        {
-          "id": "ev3-8",
-          "time": 16.88,
-          "fade": 0.47,
-          "kind": "effect",
-          "refId": "s3-sweep",
-          "length": 20.63
-        },
-        {
-          "id": "ev3-9",
-          "time": 37.5,
-          "fade": 0.47,
-          "sceneId": "s3-break"
-        },
-        {
-          "id": "ev3-10",
-          "time": 37.5,
-          "fade": 0.47,
-          "kind": "effect",
-          "refId": "s3-pulse",
-          "length": 7.5
-        },
-        {
-          "id": "ev3-11",
-          "time": 45,
+          "time": 22.41,
           "fade": 0.5,
           "sceneId": "s3-verse"
         },
         {
-          "id": "ev3-12",
-          "time": 45,
-          "fade": 0.23,
+          "id": "ev3-5",
+          "time": 22.41,
+          "fade": 0.26,
           "kind": "chase",
           "refId": "s3-build",
-          "length": 7.5
+          "length": 16.27
         },
         {
-          "id": "ev3-13",
-          "time": 52.5,
+          "id": "ev3-6",
+          "time": 38.68,
           "fade": 0,
-          "sceneId": "s3-drop-hit"
+          "sceneId": "s3-chorus"
         },
         {
-          "id": "ev3-15",
-          "time": 52.5,
+          "id": "ev3-7",
+          "time": 38.68,
           "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev3-8",
+          "time": 38.94,
+          "fade": 1.02,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev3-9",
+          "time": 40.72,
+          "fade": 2.04,
           "kind": "effect",
-          "refId": "ef-strobe",
-          "length": 1.88
+          "refId": "s3-sweep",
+          "length": 21.35
         },
         {
-          "id": "ev3-14",
-          "time": 52.73,
-          "fade": 0.94,
+          "id": "ev3-10",
+          "time": 62.07,
+          "fade": 0,
           "sceneId": "s3-drop"
         },
         {
-          "id": "ev3-16",
-          "time": 54.38,
-          "fade": 0.47,
+          "id": "ev3-11",
+          "time": 62.07,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev3-13",
+          "time": 62.07,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-strobe",
+          "length": 2.04
+        },
+        {
+          "id": "ev3-12",
+          "time": 62.33,
+          "fade": 1.02,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev3-14",
+          "time": 64.11,
+          "fade": 0.51,
           "kind": "effect",
           "refId": "s3-sweep",
-          "length": 20.63
+          "length": 26.45
+        },
+        {
+          "id": "ev3-15",
+          "time": 90.56,
+          "fade": 2.04,
+          "sceneId": "s3-bridge"
+        },
+        {
+          "id": "ev3-16",
+          "time": 90.56,
+          "fade": 2.04,
+          "kind": "effect",
+          "refId": "s3-fade",
+          "length": 16.28
         },
         {
           "id": "ev3-17",
-          "time": 75,
-          "fade": 3.75,
-          "sceneId": "s3-intro"
+          "time": 106.84,
+          "fade": 0.5,
+          "sceneId": "s3-verse"
         },
         {
           "id": "ev3-18",
-          "time": 78.5,
-          "fade": 4,
+          "time": 106.84,
+          "fade": 0.26,
+          "kind": "chase",
+          "refId": "s3-build",
+          "length": 5.06
+        },
+        {
+          "id": "ev3-19",
+          "time": 111.9,
+          "fade": 0,
+          "sceneId": "s3-chorus"
+        },
+        {
+          "id": "ev3-20",
+          "time": 111.9,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev3-21",
+          "time": 112.16,
+          "fade": 1.02,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev3-22",
+          "time": 113.94,
+          "fade": 2.04,
+          "kind": "effect",
+          "refId": "s3-sweep",
+          "length": 9.15
+        },
+        {
+          "id": "ev3-23",
+          "time": 123.09,
+          "fade": 1,
+          "sceneId": "s3-verse"
+        },
+        {
+          "id": "ev3-24",
+          "time": 123.09,
+          "fade": 0.51,
+          "kind": "effect",
+          "refId": "s3-pulse",
+          "length": 16.28
+        },
+        {
+          "id": "ev3-25",
+          "time": 139.37,
+          "fade": 0.5,
+          "sceneId": "s3-verse"
+        },
+        {
+          "id": "ev3-26",
+          "time": 139.37,
+          "fade": 0.26,
+          "kind": "chase",
+          "refId": "s3-build",
+          "length": 7.1
+        },
+        {
+          "id": "ev3-27",
+          "time": 146.47,
+          "fade": 0.51,
+          "sceneId": "s3-break"
+        },
+        {
+          "id": "ev3-28",
+          "time": 146.47,
+          "fade": 0.51,
+          "kind": "effect",
+          "refId": "s3-pulse",
+          "length": 6.62
+        },
+        {
+          "id": "ev3-29",
+          "time": 153.09,
+          "fade": 0,
+          "sceneId": "s3-drop"
+        },
+        {
+          "id": "ev3-30",
+          "time": 153.09,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev3-32",
+          "time": 153.09,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-strobe",
+          "length": 2.04
+        },
+        {
+          "id": "ev3-31",
+          "time": 153.35,
+          "fade": 1.02,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev3-33",
+          "time": 155.13,
+          "fade": 0.51,
+          "kind": "effect",
+          "refId": "s3-sweep",
+          "length": 7.68
+        },
+        {
+          "id": "ev3-34",
+          "time": 161.31,
+          "fade": 1.5,
+          "sceneId": "__blackout"
+        }
+      ]
+    },
+    {
+      "id": "cue-song-4",
+      "number": "5",
+      "name": "Shy King",
+      "type": "audio",
+      "file": "Audio/Shy King.mp3",
+      "volumeDb": 0,
+      "fadeIn": 0,
+      "startAt": 0,
+      "endAt": 0,
+      "follow": "none",
+      "duration": 125.333,
+      "bpm": 89.1,
+      "timecode": {
+        "enabled": true,
+        "start": "04:00:00:00"
+      },
+      "notes": "Closer. Royal gold and purple. Watch the stops: dark for a bar, then the blinders.",
+      "events": [
+        {
+          "id": "ev4-1",
+          "time": 0,
+          "fade": 2.04,
+          "sceneId": "s4-intro"
+        },
+        {
+          "id": "ev4-2",
+          "time": 0,
+          "fade": 1.35,
+          "kind": "effect",
+          "refId": "s4-pulse",
+          "length": 2.04
+        },
+        {
+          "id": "ev4-3",
+          "time": 2.04,
+          "fade": 1.5,
+          "sceneId": "s4-verse"
+        },
+        {
+          "id": "ev4-4",
+          "time": 16.02,
+          "fade": 1,
+          "sceneId": "s4-verse"
+        },
+        {
+          "id": "ev4-5",
+          "time": 16.02,
+          "fade": 0.67,
+          "kind": "effect",
+          "refId": "s4-pulse",
+          "length": 21.36
+        },
+        {
+          "id": "ev4-6",
+          "time": 37.38,
+          "fade": 0,
+          "sceneId": "s4-stop"
+        },
+        {
+          "id": "ev4-7",
+          "time": 40.05,
+          "fade": 0,
+          "sceneId": "s4-chorus"
+        },
+        {
+          "id": "ev4-8",
+          "time": 40.05,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev4-9",
+          "time": 40.39,
+          "fade": 1.35,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev4-10",
+          "time": 42.74,
+          "fade": 2.69,
+          "kind": "effect",
+          "refId": "s4-sweep",
+          "length": 9.97
+        },
+        {
+          "id": "ev4-11",
+          "time": 52.71,
+          "fade": 0,
+          "sceneId": "s4-drop"
+        },
+        {
+          "id": "ev4-12",
+          "time": 55.4,
+          "fade": 0.67,
+          "kind": "effect",
+          "refId": "s4-sweep",
+          "length": 16.98
+        },
+        {
+          "id": "ev4-13",
+          "time": 72.38,
+          "fade": 0.67,
+          "sceneId": "s4-break"
+        },
+        {
+          "id": "ev4-14",
+          "time": 72.38,
+          "fade": 0.67,
+          "kind": "effect",
+          "refId": "s4-pulse",
+          "length": 4.85
+        },
+        {
+          "id": "ev4-15",
+          "time": 77.23,
+          "fade": 0.5,
+          "sceneId": "s4-verse"
+        },
+        {
+          "id": "ev4-16",
+          "time": 77.23,
+          "fade": 0.34,
+          "kind": "chase",
+          "refId": "s4-build",
+          "length": 5.48
+        },
+        {
+          "id": "ev4-17",
+          "time": 82.71,
+          "fade": 0,
+          "sceneId": "s4-chorus"
+        },
+        {
+          "id": "ev4-18",
+          "time": 82.71,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev4-19",
+          "time": 83.05,
+          "fade": 1.35,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev4-20",
+          "time": 85.4,
+          "fade": 2.69,
+          "kind": "effect",
+          "refId": "s4-sweep",
+          "length": 4.65
+        },
+        {
+          "id": "ev4-21",
+          "time": 90.05,
+          "fade": 0,
+          "sceneId": "s4-stop"
+        },
+        {
+          "id": "ev4-22",
+          "time": 93.37,
+          "fade": 0,
+          "sceneId": "s4-drop"
+        },
+        {
+          "id": "ev4-23",
+          "time": 93.37,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev4-24",
+          "time": 93.71,
+          "fade": 1.35,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev4-25",
+          "time": 96.06,
+          "fade": 0.67,
+          "kind": "effect",
+          "refId": "s4-sweep",
+          "length": 12.66
+        },
+        {
+          "id": "ev4-26",
+          "time": 108.72,
+          "fade": 0,
+          "sceneId": "s4-stop"
+        },
+        {
+          "id": "ev4-27",
+          "time": 111.39,
+          "fade": 0,
+          "sceneId": "s4-drop"
+        },
+        {
+          "id": "ev4-28",
+          "time": 111.39,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev4-29",
+          "time": 111.73,
+          "fade": 1.35,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev4-30",
+          "time": 114.08,
+          "fade": 0.67,
+          "kind": "effect",
+          "refId": "s4-sweep",
+          "length": 5.29
+        },
+        {
+          "id": "ev4-31",
+          "time": 119.37,
+          "fade": 1.9,
+          "sceneId": "s4-outro"
+        },
+        {
+          "id": "ev4-32",
+          "time": 121.67,
+          "fade": 1.5,
           "sceneId": "__blackout"
         }
       ]
     },
     {
       "id": "cue-bows",
-      "number": "5",
+      "number": "6",
       "name": "Bows",
       "type": "light",
       "sceneId": "sc-bows",
@@ -391,7 +1034,7 @@
     },
     {
       "id": "cue-house",
-      "number": "6",
+      "number": "7",
       "name": "House lights",
       "type": "light",
       "sceneId": "sc-house",
@@ -902,49 +1545,65 @@
       }
     },
     {
+      "id": "sc-hit-out",
+      "name": "Blinders out",
+      "color": "#464646",
+      "values": {
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
       "id": "s1-intro",
-      "name": "Song 1: Intro",
-      "color": "#992400",
+      "name": "Stormy Nights: Intro",
+      "color": "#001899",
       "values": {
         "fx-back-1": {
-          "0": 89,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 77,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 89,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 77,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 89,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 77,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 89,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 77,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
-          "0": 102,
-          "1": 0,
-          "2": 90,
+          "0": 89,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 102,
-          "1": 0,
-          "2": 90,
+          "0": 89,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
@@ -965,20 +1624,20 @@
         "fx-mh-l": {
           "0": 159,
           "1": 234,
-          "2": 102,
-          "3": 255,
-          "4": 60,
-          "5": 0,
+          "2": 89,
+          "3": 0,
+          "4": 40,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 96,
           "1": 234,
-          "2": 102,
-          "3": 255,
-          "4": 60,
-          "5": 0,
+          "2": 89,
+          "3": 0,
+          "4": 40,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -995,82 +1654,82 @@
     },
     {
       "id": "s1-verse",
-      "name": "Song 1: Verse",
-      "color": "#ff3c00",
+      "name": "Stormy Nights: Verse",
+      "color": "#0028ff",
       "values": {
         "fx-back-1": {
-          "0": 179,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 166,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 179,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 166,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 179,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 166,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 179,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "0": 166,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 153,
-          "1": 128,
-          "2": 75,
-          "3": 128,
+          "1": 55,
+          "2": 20,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
           "0": 153,
-          "1": 128,
-          "2": 75,
-          "3": 128,
+          "1": 55,
+          "2": 20,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 166,
+          "0": 153,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 117
+          "4": 108
         },
         "fx-front-r": {
-          "0": 166,
+          "0": 153,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 117
+          "4": 108
         },
         "fx-mh-l": {
           "0": 157,
           "1": 168,
-          "2": 153,
-          "3": 255,
-          "4": 60,
-          "5": 0,
+          "2": 140,
+          "3": 0,
+          "4": 40,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 98,
           "1": 168,
-          "2": 153,
-          "3": 255,
-          "4": 60,
-          "5": 0,
+          "2": 140,
+          "3": 0,
+          "4": 40,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -1087,49 +1746,49 @@
     },
     {
       "id": "s1-chorus",
-      "name": "Song 1: Chorus",
-      "color": "#005aff",
+      "name": "Stormy Nights: Chorus",
+      "color": "#6e00ff",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 0,
-          "2": 90,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-2": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
           "0": 255,
-          "1": 0,
-          "2": 90,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-4": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
@@ -1150,8 +1809,8 @@
           "0": 116,
           "1": 194,
           "2": 255,
-          "3": 0,
-          "4": 90,
+          "3": 110,
+          "4": 0,
           "5": 255,
           "6": 0,
           "7": 0
@@ -1160,8 +1819,8 @@
           "0": 139,
           "1": 194,
           "2": 255,
-          "3": 0,
-          "4": 90,
+          "3": 110,
+          "4": 0,
           "5": 255,
           "6": 0,
           "7": 0
@@ -1178,91 +1837,91 @@
       }
     },
     {
-      "id": "s1-chorus-hit",
-      "name": "Song 1: Chorus hit",
-      "color": "#ffffff",
+      "id": "s1-drop",
+      "name": "Stormy Nights: Drop",
+      "color": "#6e00ff",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 0,
-          "2": 90,
+          "1": 161,
+          "2": 89,
           "3": 255,
           "4": 0
         },
         "fx-back-2": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 161,
+          "2": 89,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
           "0": 255,
-          "1": 0,
-          "2": 90,
+          "1": 161,
+          "2": 89,
           "3": 255,
           "4": 0
         },
         "fx-back-4": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 161,
+          "2": 89,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 217,
+          "0": 255,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 153
+          "4": 180
         },
         "fx-front-r": {
-          "0": 217,
+          "0": 255,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 153
+          "4": 180
         },
         "fx-mh-l": {
-          "0": 116,
-          "1": 194,
+          "0": 131,
+          "1": 190,
           "2": 255,
           "3": 0,
-          "4": 90,
+          "4": 40,
           "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 139,
-          "1": 194,
+          "0": 124,
+          "1": 190,
           "2": 255,
           "3": 0,
-          "4": 90,
+          "4": 40,
           "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-blind-l": {
-          "0": 255
+          "0": 0
         },
         "fx-blind-r": {
-          "0": 255
+          "0": 0
         },
         "fx-strobe": {
           "0": 0
@@ -1271,69 +1930,69 @@
     },
     {
       "id": "s1-bridge",
-      "name": "Song 1: Bridge",
-      "color": "#804b80",
+      "name": "Stormy Nights: Bridge",
+      "color": "#3714ff",
       "values": {
         "fx-back-1": {
-          "0": 153,
-          "1": 128,
-          "2": 75,
-          "3": 128,
+          "0": 140,
+          "1": 55,
+          "2": 20,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 153,
-          "1": 128,
-          "2": 75,
-          "3": 128,
+          "0": 140,
+          "1": 55,
+          "2": 20,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 153,
-          "1": 128,
-          "2": 75,
-          "3": 128,
+          "0": 140,
+          "1": 55,
+          "2": 20,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 153,
-          "1": 128,
-          "2": 75,
-          "3": 128,
+          "0": 140,
+          "1": 55,
+          "2": 20,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
-          "0": 179,
-          "1": 0,
-          "2": 90,
+          "0": 166,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 179,
-          "1": 0,
-          "2": 90,
+          "0": 166,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 102,
+          "0": 89,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 72
+          "4": 63
         },
         "fx-front-r": {
-          "0": 102,
+          "0": 89,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 72
+          "4": 63
         },
         "fx-mh-l": {
           "0": 160,
           "1": 181,
-          "2": 204,
+          "2": 179,
           "3": 255,
           "4": 255,
           "5": 255,
@@ -1343,7 +2002,7 @@
         "fx-mh-r": {
           "0": 95,
           "1": 181,
-          "2": 204,
+          "2": 179,
           "3": 255,
           "4": 255,
           "5": 255,
@@ -1363,71 +2022,71 @@
     },
     {
       "id": "s1-break",
-      "name": "Song 1: Break",
-      "color": "#002d80",
+      "name": "Stormy Nights: Break",
+      "color": "#370080",
       "values": {
         "fx-back-1": {
-          "0": 51,
-          "1": 0,
-          "2": 90,
+          "0": 46,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 51,
-          "1": 0,
-          "2": 90,
+          "0": 46,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 51,
-          "1": 0,
-          "2": 90,
+          "0": 46,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 51,
-          "1": 0,
-          "2": 90,
+          "0": 46,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 77,
-          "1": 0,
-          "2": 90,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-up-r": {
           "0": 77,
-          "1": 0,
-          "2": 90,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 38,
+          "0": 31,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 27
+          "4": 22
         },
         "fx-front-r": {
-          "0": 38,
+          "0": 31,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 27
+          "4": 22
         },
         "fx-mh-l": {
           "0": 159,
           "1": 234,
-          "2": 128,
-          "3": 0,
-          "4": 90,
+          "2": 115,
+          "3": 110,
+          "4": 0,
           "5": 255,
           "6": 0,
           "7": 0
@@ -1435,9 +2094,9 @@
         "fx-mh-r": {
           "0": 96,
           "1": 234,
-          "2": 128,
-          "3": 0,
-          "4": 90,
+          "2": 115,
+          "3": 110,
+          "4": 0,
           "5": 255,
           "6": 0,
           "7": 0
@@ -1454,83 +2113,83 @@
       }
     },
     {
-      "id": "s1-drop",
-      "name": "Song 1: Drop",
-      "color": "#005aff",
+      "id": "s1-stop",
+      "name": "Stormy Nights: Stop",
+      "color": "#3c3c3c",
       "values": {
         "fx-back-1": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-up-l": {
-          "0": 255,
-          "1": 0,
-          "2": 90,
+          "0": 0,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 255,
-          "1": 0,
-          "2": 90,
+          "0": 0,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 255,
+          "0": 0,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 0
         },
         "fx-front-r": {
-          "0": 255,
+          "0": 0,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 0
         },
         "fx-mh-l": {
-          "0": 131,
-          "1": 190,
-          "2": 255,
+          "0": 157,
+          "1": 168,
+          "2": 179,
           "3": 255,
-          "4": 60,
-          "5": 0,
+          "4": 255,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 124,
-          "1": 190,
-          "2": 255,
+          "0": 98,
+          "1": 168,
+          "2": 179,
           "3": 255,
-          "4": 60,
-          "5": 0,
+          "4": 255,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -1546,107 +2205,107 @@
       }
     },
     {
-      "id": "s1-drop-hit",
-      "name": "Song 1: Drop hit",
-      "color": "#ffffff",
+      "id": "s1-outro",
+      "name": "Stormy Nights: Outro",
+      "color": "#001480",
       "values": {
         "fx-back-1": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 64,
+          "1": 0,
+          "2": 40,
           "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 64,
+          "1": 0,
+          "2": 40,
           "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 64,
+          "1": 0,
+          "2": 40,
           "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 64,
+          "1": 0,
+          "2": 40,
           "3": 255,
           "4": 0
         },
         "fx-up-l": {
-          "0": 255,
-          "1": 0,
-          "2": 90,
+          "0": 77,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 255,
-          "1": 0,
-          "2": 90,
+          "0": 77,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 255,
+          "0": 51,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 36
         },
         "fx-front-r": {
-          "0": 255,
+          "0": 51,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 36
         },
         "fx-mh-l": {
-          "0": 131,
-          "1": 190,
-          "2": 255,
-          "3": 255,
-          "4": 60,
-          "5": 0,
+          "0": 159,
+          "1": 234,
+          "2": 77,
+          "3": 110,
+          "4": 0,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 124,
-          "1": 190,
-          "2": 255,
-          "3": 255,
-          "4": 60,
-          "5": 0,
+          "0": 96,
+          "1": 234,
+          "2": 77,
+          "3": 110,
+          "4": 0,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-blind-l": {
-          "0": 255
+          "0": 0
         },
         "fx-blind-r": {
-          "0": 255
+          "0": 0
         },
         "fx-strobe": {
-          "0": 255
+          "0": 0
         }
       }
     },
     {
       "id": "s1-step-a",
-      "name": "Song 1: Step A",
-      "color": "#ff3c00",
+      "name": "Stormy Nights: Step A",
+      "color": "#0028ff",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
@@ -1658,9 +2317,9 @@
         },
         "fx-back-3": {
           "0": 255,
-          "1": 255,
-          "2": 60,
-          "3": 0,
+          "1": 0,
+          "2": 40,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
@@ -1683,8 +2342,8 @@
     },
     {
       "id": "s1-step-b",
-      "name": "Song 1: Step B",
-      "color": "#005aff",
+      "name": "Stormy Nights: Step B",
+      "color": "#6e00ff",
       "values": {
         "fx-back-1": {
           "0": 255,
@@ -1695,8 +2354,8 @@
         },
         "fx-back-2": {
           "0": 255,
-          "1": 0,
-          "2": 90,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
@@ -1709,8 +2368,8 @@
         },
         "fx-back-4": {
           "0": 255,
-          "1": 0,
-          "2": 90,
+          "1": 110,
+          "2": 0,
           "3": 255,
           "4": 0
         },
@@ -1727,49 +2386,49 @@
     },
     {
       "id": "s2-intro",
-      "name": "Song 2: Intro",
-      "color": "#480099",
+      "name": "Sweet Pea: Intro",
+      "color": "#992a5a",
       "values": {
         "fx-back-1": {
-          "0": 89,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 77,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-2": {
-          "0": 89,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 77,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-3": {
-          "0": 89,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 77,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-4": {
-          "0": 89,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 77,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-up-l": {
-          "0": 102,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 89,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 102,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 89,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
@@ -1789,20 +2448,20 @@
         "fx-mh-l": {
           "0": 159,
           "1": 234,
-          "2": 102,
-          "3": 120,
-          "4": 0,
-          "5": 255,
+          "2": 89,
+          "3": 255,
+          "4": 70,
+          "5": 150,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 96,
           "1": 234,
-          "2": 102,
-          "3": 120,
-          "4": 0,
-          "5": 255,
+          "2": 89,
+          "3": 255,
+          "4": 70,
+          "5": 150,
           "6": 0,
           "7": 0
         },
@@ -1819,82 +2478,82 @@
     },
     {
       "id": "s2-verse",
-      "name": "Song 2: Verse",
-      "color": "#7800ff",
+      "name": "Sweet Pea: Verse",
+      "color": "#ff4696",
       "values": {
         "fx-back-1": {
-          "0": 179,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 166,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-2": {
-          "0": 179,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 166,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-3": {
-          "0": 179,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 166,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-4": {
-          "0": 179,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "0": 166,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-up-l": {
           "0": 153,
-          "1": 188,
-          "2": 0,
-          "3": 188,
+          "1": 203,
+          "2": 80,
+          "3": 203,
           "4": 0
         },
         "fx-up-r": {
           "0": 153,
-          "1": 188,
-          "2": 0,
-          "3": 188,
+          "1": 203,
+          "2": 80,
+          "3": 203,
           "4": 0
         },
         "fx-front-l": {
-          "0": 166,
+          "0": 153,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 117
+          "4": 108
         },
         "fx-front-r": {
-          "0": 166,
+          "0": 153,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 117
+          "4": 108
         },
         "fx-mh-l": {
           "0": 157,
           "1": 168,
-          "2": 153,
-          "3": 120,
-          "4": 0,
-          "5": 255,
+          "2": 140,
+          "3": 255,
+          "4": 163,
+          "5": 203,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 98,
           "1": 168,
-          "2": 153,
-          "3": 120,
-          "4": 0,
-          "5": 255,
+          "2": 140,
+          "3": 255,
+          "4": 163,
+          "5": 203,
           "6": 0,
           "7": 0
         },
@@ -1911,49 +2570,49 @@
     },
     {
       "id": "s2-chorus",
-      "name": "Song 2: Chorus",
-      "color": "#ff0078",
+      "name": "Sweet Pea: Chorus",
+      "color": "#965aff",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-3": {
           "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-up-l": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-up-r": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-front-l": {
@@ -1971,22 +2630,22 @@
           "4": 153
         },
         "fx-mh-l": {
-          "0": 116,
-          "1": 194,
-          "2": 255,
-          "3": 255,
-          "4": 0,
-          "5": 120,
+          "0": 160,
+          "1": 181,
+          "2": 204,
+          "3": 150,
+          "4": 90,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 139,
-          "1": 194,
-          "2": 255,
-          "3": 255,
-          "4": 0,
-          "5": 120,
+          "0": 95,
+          "1": 181,
+          "2": 204,
+          "3": 150,
+          "4": 90,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -2002,91 +2661,91 @@
       }
     },
     {
-      "id": "s2-chorus-hit",
-      "name": "Song 2: Chorus hit",
-      "color": "#ffffff",
+      "id": "s2-drop",
+      "name": "Sweet Pea: Drop",
+      "color": "#965aff",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
           "0": 255,
-          "1": 120,
-          "2": 0,
+          "1": 150,
+          "2": 90,
           "3": 255,
           "4": 0
         },
         "fx-back-3": {
           "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
           "0": 255,
-          "1": 120,
-          "2": 0,
+          "1": 150,
+          "2": 90,
           "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-up-r": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-front-l": {
-          "0": 217,
+          "0": 255,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 153
+          "4": 180
         },
         "fx-front-r": {
-          "0": 217,
+          "0": 255,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 153
+          "4": 180
         },
         "fx-mh-l": {
-          "0": 116,
-          "1": 194,
+          "0": 131,
+          "1": 190,
           "2": 255,
           "3": 255,
-          "4": 0,
-          "5": 120,
+          "4": 70,
+          "5": 150,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 139,
-          "1": 194,
+          "0": 124,
+          "1": 190,
           "2": 255,
           "3": 255,
-          "4": 0,
-          "5": 120,
+          "4": 70,
+          "5": 150,
           "6": 0,
           "7": 0
         },
         "fx-blind-l": {
-          "0": 255
+          "0": 0
         },
         "fx-blind-r": {
-          "0": 255
+          "0": 0
         },
         "fx-strobe": {
           "0": 0
@@ -2095,69 +2754,69 @@
     },
     {
       "id": "s2-bridge",
-      "name": "Song 2: Bridge",
-      "color": "#bc00bc",
+      "name": "Sweet Pea: Bridge",
+      "color": "#cb50cb",
       "values": {
         "fx-back-1": {
-          "0": 153,
-          "1": 188,
-          "2": 0,
-          "3": 188,
+          "0": 140,
+          "1": 203,
+          "2": 80,
+          "3": 203,
           "4": 0
         },
         "fx-back-2": {
-          "0": 153,
-          "1": 188,
-          "2": 0,
-          "3": 188,
+          "0": 140,
+          "1": 203,
+          "2": 80,
+          "3": 203,
           "4": 0
         },
         "fx-back-3": {
-          "0": 153,
-          "1": 188,
-          "2": 0,
-          "3": 188,
+          "0": 140,
+          "1": 203,
+          "2": 80,
+          "3": 203,
           "4": 0
         },
         "fx-back-4": {
-          "0": 153,
-          "1": 188,
-          "2": 0,
-          "3": 188,
+          "0": 140,
+          "1": 203,
+          "2": 80,
+          "3": 203,
           "4": 0
         },
         "fx-up-l": {
-          "0": 179,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 166,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 179,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 166,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 102,
+          "0": 89,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 72
+          "4": 63
         },
         "fx-front-r": {
-          "0": 102,
+          "0": 89,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 72
+          "4": 63
         },
         "fx-mh-l": {
           "0": 160,
           "1": 181,
-          "2": 204,
+          "2": 179,
           "3": 255,
           "4": 255,
           "5": 255,
@@ -2167,7 +2826,7 @@
         "fx-mh-r": {
           "0": 95,
           "1": 181,
-          "2": 204,
+          "2": 179,
           "3": 255,
           "4": 255,
           "5": 255,
@@ -2187,173 +2846,81 @@
     },
     {
       "id": "s2-break",
-      "name": "Song 2: Break",
-      "color": "#80003c",
+      "name": "Sweet Pea: Break",
+      "color": "#4b2d80",
       "values": {
         "fx-back-1": {
-          "0": 51,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 46,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 51,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 46,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 51,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 46,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 51,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 46,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 77,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
           "0": 77,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 38,
+          "0": 31,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 27
+          "4": 22
         },
         "fx-front-r": {
-          "0": 38,
+          "0": 31,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 27
+          "4": 22
         },
         "fx-mh-l": {
           "0": 159,
           "1": 234,
-          "2": 128,
-          "3": 255,
-          "4": 0,
-          "5": 120,
+          "2": 115,
+          "3": 150,
+          "4": 90,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 96,
           "1": 234,
-          "2": 128,
-          "3": 255,
-          "4": 0,
-          "5": 120,
-          "6": 0,
-          "7": 0
-        },
-        "fx-blind-l": {
-          "0": 0
-        },
-        "fx-blind-r": {
-          "0": 0
-        },
-        "fx-strobe": {
-          "0": 0
-        }
-      }
-    },
-    {
-      "id": "s2-drop",
-      "name": "Song 2: Drop",
-      "color": "#ff0078",
-      "values": {
-        "fx-back-1": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
-          "3": 255,
-          "4": 0
-        },
-        "fx-back-2": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
-          "3": 255,
-          "4": 0
-        },
-        "fx-back-3": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
-          "3": 255,
-          "4": 0
-        },
-        "fx-back-4": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
-          "3": 255,
-          "4": 0
-        },
-        "fx-up-l": {
-          "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
-          "4": 0
-        },
-        "fx-up-r": {
-          "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
-          "4": 0
-        },
-        "fx-front-l": {
-          "0": 255,
-          "1": 255,
-          "2": 170,
-          "3": 90,
-          "4": 180
-        },
-        "fx-front-r": {
-          "0": 255,
-          "1": 255,
-          "2": 170,
-          "3": 90,
-          "4": 180
-        },
-        "fx-mh-l": {
-          "0": 131,
-          "1": 190,
-          "2": 255,
-          "3": 120,
-          "4": 0,
-          "5": 255,
-          "6": 0,
-          "7": 0
-        },
-        "fx-mh-r": {
-          "0": 124,
-          "1": 190,
-          "2": 255,
-          "3": 120,
-          "4": 0,
+          "2": 115,
+          "3": 150,
+          "4": 90,
           "5": 255,
           "6": 0,
           "7": 0
@@ -2370,107 +2937,199 @@
       }
     },
     {
-      "id": "s2-drop-hit",
-      "name": "Song 2: Drop hit",
-      "color": "#ffffff",
+      "id": "s2-stop",
+      "name": "Sweet Pea: Stop",
+      "color": "#3c3c3c",
       "values": {
         "fx-back-1": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 150,
+          "2": 90,
           "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 150,
+          "2": 90,
           "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 150,
+          "2": 90,
           "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 150,
+          "2": 90,
           "3": 255,
           "4": 0
         },
         "fx-up-l": {
-          "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 0,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "0": 0,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 255,
+          "0": 0,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 0
         },
         "fx-front-r": {
-          "0": 255,
+          "0": 0,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 0
         },
         "fx-mh-l": {
-          "0": 131,
-          "1": 190,
-          "2": 255,
-          "3": 120,
-          "4": 0,
+          "0": 157,
+          "1": 168,
+          "2": 179,
+          "3": 255,
+          "4": 255,
           "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 124,
-          "1": 190,
-          "2": 255,
-          "3": 120,
-          "4": 0,
+          "0": 98,
+          "1": 168,
+          "2": 179,
+          "3": 255,
+          "4": 255,
           "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-blind-l": {
-          "0": 255
+          "0": 0
         },
         "fx-blind-r": {
-          "0": 255
+          "0": 0
         },
         "fx-strobe": {
-          "0": 255
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s2-outro",
+      "name": "Sweet Pea: Outro",
+      "color": "#80234b",
+      "values": {
+        "fx-back-1": {
+          "0": 64,
+          "1": 255,
+          "2": 70,
+          "3": 150,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 64,
+          "1": 255,
+          "2": 70,
+          "3": 150,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 64,
+          "1": 255,
+          "2": 70,
+          "3": 150,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 64,
+          "1": 255,
+          "2": 70,
+          "3": 150,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 77,
+          "1": 150,
+          "2": 90,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 77,
+          "1": 150,
+          "2": 90,
+          "3": 255,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 51,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 36
+        },
+        "fx-front-r": {
+          "0": 51,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 36
+        },
+        "fx-mh-l": {
+          "0": 159,
+          "1": 234,
+          "2": 77,
+          "3": 150,
+          "4": 90,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 96,
+          "1": 234,
+          "2": 77,
+          "3": 150,
+          "4": 90,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
         }
       }
     },
     {
       "id": "s2-step-a",
-      "name": "Song 2: Step A",
-      "color": "#7800ff",
+      "name": "Sweet Pea: Step A",
+      "color": "#ff4696",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-2": {
@@ -2482,9 +3141,9 @@
         },
         "fx-back-3": {
           "0": 255,
-          "1": 120,
-          "2": 0,
-          "3": 255,
+          "1": 255,
+          "2": 70,
+          "3": 150,
           "4": 0
         },
         "fx-back-4": {
@@ -2507,8 +3166,8 @@
     },
     {
       "id": "s2-step-b",
-      "name": "Song 2: Step B",
-      "color": "#ff0078",
+      "name": "Sweet Pea: Step B",
+      "color": "#965aff",
       "values": {
         "fx-back-1": {
           "0": 255,
@@ -2519,9 +3178,9 @@
         },
         "fx-back-2": {
           "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
@@ -2533,9 +3192,9 @@
         },
         "fx-back-4": {
           "0": 255,
-          "1": 255,
-          "2": 0,
-          "3": 120,
+          "1": 150,
+          "2": 90,
+          "3": 255,
           "4": 0
         },
         "fx-blind-l": {
@@ -2551,49 +3210,49 @@
     },
     {
       "id": "s3-intro",
-      "name": "Song 3: Intro",
-      "color": "#009954",
+      "name": "Neon Daze: Intro",
+      "color": "#990078",
       "values": {
         "fx-back-1": {
-          "0": 89,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 77,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-2": {
-          "0": 89,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 77,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-3": {
-          "0": 89,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 77,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-4": {
-          "0": 89,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 77,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-up-l": {
-          "0": 102,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 89,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 102,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 89,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
@@ -2613,20 +3272,20 @@
         "fx-mh-l": {
           "0": 159,
           "1": 234,
-          "2": 102,
-          "3": 0,
-          "4": 255,
-          "5": 140,
+          "2": 89,
+          "3": 255,
+          "4": 0,
+          "5": 200,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 96,
           "1": 234,
-          "2": 102,
-          "3": 0,
-          "4": 255,
-          "5": 140,
+          "2": 89,
+          "3": 255,
+          "4": 0,
+          "5": 200,
           "6": 0,
           "7": 0
         },
@@ -2643,82 +3302,82 @@
     },
     {
       "id": "s3-verse",
-      "name": "Song 3: Verse",
-      "color": "#00ff8c",
+      "name": "Neon Daze: Verse",
+      "color": "#ff00c8",
       "values": {
         "fx-back-1": {
-          "0": 179,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 166,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-2": {
-          "0": 179,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 166,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-3": {
-          "0": 179,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 166,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-4": {
-          "0": 179,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "0": 166,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-up-l": {
           "0": 153,
           "1": 128,
-          "2": 228,
-          "3": 70,
+          "2": 115,
+          "3": 228,
           "4": 0
         },
         "fx-up-r": {
           "0": 153,
           "1": 128,
-          "2": 228,
-          "3": 70,
+          "2": 115,
+          "3": 228,
           "4": 0
         },
         "fx-front-l": {
-          "0": 166,
+          "0": 153,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 117
+          "4": 108
         },
         "fx-front-r": {
-          "0": 166,
+          "0": 153,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 117
+          "4": 108
         },
         "fx-mh-l": {
           "0": 157,
           "1": 168,
-          "2": 153,
-          "3": 0,
-          "4": 255,
-          "5": 140,
+          "2": 140,
+          "3": 255,
+          "4": 0,
+          "5": 200,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 98,
           "1": 168,
-          "2": 153,
-          "3": 0,
-          "4": 255,
-          "5": 140,
+          "2": 140,
+          "3": 255,
+          "4": 0,
+          "5": 200,
           "6": 0,
           "7": 0
         },
@@ -2735,49 +3394,49 @@
     },
     {
       "id": "s3-chorus",
-      "name": "Song 3: Chorus",
-      "color": "#ffc800",
+      "name": "Neon Daze: Chorus",
+      "color": "#00e6ff",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-3": {
           "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-up-l": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-up-r": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-front-l": {
@@ -2798,9 +3457,9 @@
           "0": 116,
           "1": 194,
           "2": 255,
-          "3": 255,
-          "4": 200,
-          "5": 0,
+          "3": 0,
+          "4": 230,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -2808,9 +3467,9 @@
           "0": 139,
           "1": 194,
           "2": 255,
-          "3": 255,
-          "4": 200,
-          "5": 0,
+          "3": 0,
+          "4": 230,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -2826,91 +3485,91 @@
       }
     },
     {
-      "id": "s3-chorus-hit",
-      "name": "Song 3: Chorus hit",
-      "color": "#ffffff",
+      "id": "s3-drop",
+      "name": "Neon Daze: Drop",
+      "color": "#00e6ff",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "1": 89,
+          "2": 239,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 89,
+          "2": 239,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
           "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "1": 89,
+          "2": 239,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 89,
+          "2": 239,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-up-r": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-front-l": {
-          "0": 217,
+          "0": 255,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 153
+          "4": 180
         },
         "fx-front-r": {
-          "0": 217,
+          "0": 255,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 153
+          "4": 180
         },
         "fx-mh-l": {
-          "0": 116,
-          "1": 194,
+          "0": 131,
+          "1": 190,
           "2": 255,
           "3": 255,
-          "4": 200,
-          "5": 0,
+          "4": 0,
+          "5": 200,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 139,
-          "1": 194,
+          "0": 124,
+          "1": 190,
           "2": 255,
           "3": 255,
-          "4": 200,
-          "5": 0,
+          "4": 0,
+          "5": 200,
           "6": 0,
           "7": 0
         },
         "fx-blind-l": {
-          "0": 255
+          "0": 0
         },
         "fx-blind-r": {
-          "0": 255
+          "0": 0
         },
         "fx-strobe": {
           "0": 0
@@ -2919,69 +3578,69 @@
     },
     {
       "id": "s3-bridge",
-      "name": "Song 3: Bridge",
-      "color": "#80e446",
+      "name": "Neon Daze: Bridge",
+      "color": "#8073e4",
       "values": {
         "fx-back-1": {
-          "0": 153,
+          "0": 140,
           "1": 128,
-          "2": 228,
-          "3": 70,
+          "2": 115,
+          "3": 228,
           "4": 0
         },
         "fx-back-2": {
-          "0": 153,
+          "0": 140,
           "1": 128,
-          "2": 228,
-          "3": 70,
+          "2": 115,
+          "3": 228,
           "4": 0
         },
         "fx-back-3": {
-          "0": 153,
+          "0": 140,
           "1": 128,
-          "2": 228,
-          "3": 70,
+          "2": 115,
+          "3": 228,
           "4": 0
         },
         "fx-back-4": {
-          "0": 153,
+          "0": 140,
           "1": 128,
-          "2": 228,
-          "3": 70,
+          "2": 115,
+          "3": 228,
           "4": 0
         },
         "fx-up-l": {
-          "0": 179,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 166,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 179,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 166,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 102,
+          "0": 89,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 72
+          "4": 63
         },
         "fx-front-r": {
-          "0": 102,
+          "0": 89,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 72
+          "4": 63
         },
         "fx-mh-l": {
           "0": 160,
           "1": 181,
-          "2": 204,
+          "2": 179,
           "3": 255,
           "4": 255,
           "5": 255,
@@ -2991,7 +3650,7 @@
         "fx-mh-r": {
           "0": 95,
           "1": 181,
-          "2": 204,
+          "2": 179,
           "3": 255,
           "4": 255,
           "5": 255,
@@ -3011,82 +3670,82 @@
     },
     {
       "id": "s3-break",
-      "name": "Song 3: Break",
-      "color": "#806400",
+      "name": "Neon Daze: Break",
+      "color": "#007380",
       "values": {
         "fx-back-1": {
-          "0": 51,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 46,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 51,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 46,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 51,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 46,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 51,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 46,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-up-l": {
           "0": 77,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
           "0": 77,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 38,
+          "0": 31,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 27
+          "4": 22
         },
         "fx-front-r": {
-          "0": 38,
+          "0": 31,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 27
+          "4": 22
         },
         "fx-mh-l": {
           "0": 159,
           "1": 234,
-          "2": 128,
-          "3": 255,
-          "4": 200,
-          "5": 0,
+          "2": 115,
+          "3": 0,
+          "4": 230,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
           "0": 96,
           "1": 234,
-          "2": 128,
-          "3": 255,
-          "4": 200,
-          "5": 0,
+          "2": 115,
+          "3": 0,
+          "4": 230,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -3102,83 +3761,83 @@
       }
     },
     {
-      "id": "s3-drop",
-      "name": "Song 3: Drop",
-      "color": "#ffc800",
+      "id": "s3-stop",
+      "name": "Neon Daze: Stop",
+      "color": "#3c3c3c",
       "values": {
         "fx-back-1": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 0,
+          "2": 230,
           "3": 255,
           "4": 0
         },
         "fx-back-2": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 0,
+          "2": 230,
           "3": 255,
           "4": 0
         },
         "fx-back-3": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 0,
+          "2": 230,
           "3": 255,
           "4": 0
         },
         "fx-back-4": {
-          "0": 255,
-          "1": 255,
-          "2": 255,
+          "0": 0,
+          "1": 0,
+          "2": 230,
           "3": 255,
           "4": 0
         },
         "fx-up-l": {
-          "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 0,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 0,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 255,
+          "0": 0,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 0
         },
         "fx-front-r": {
-          "0": 255,
+          "0": 0,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 0
         },
         "fx-mh-l": {
-          "0": 131,
-          "1": 190,
-          "2": 255,
-          "3": 0,
+          "0": 157,
+          "1": 168,
+          "2": 179,
+          "3": 255,
           "4": 255,
-          "5": 140,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 124,
-          "1": 190,
-          "2": 255,
-          "3": 0,
+          "0": 98,
+          "1": 168,
+          "2": 179,
+          "3": 255,
           "4": 255,
-          "5": 140,
+          "5": 255,
           "6": 0,
           "7": 0
         },
@@ -3194,107 +3853,107 @@
       }
     },
     {
-      "id": "s3-drop-hit",
-      "name": "Song 3: Drop hit",
-      "color": "#ffffff",
+      "id": "s3-outro",
+      "name": "Neon Daze: Outro",
+      "color": "#800064",
       "values": {
         "fx-back-1": {
-          "0": 255,
+          "0": 64,
           "1": 255,
-          "2": 255,
-          "3": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-2": {
-          "0": 255,
+          "0": 64,
           "1": 255,
-          "2": 255,
-          "3": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-3": {
-          "0": 255,
+          "0": 64,
           "1": 255,
-          "2": 255,
-          "3": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-4": {
-          "0": 255,
+          "0": 64,
           "1": 255,
-          "2": 255,
-          "3": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-up-l": {
-          "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 77,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-up-r": {
-          "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "0": 77,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-front-l": {
-          "0": 255,
+          "0": 51,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 36
         },
         "fx-front-r": {
-          "0": 255,
+          "0": 51,
           "1": 255,
           "2": 170,
           "3": 90,
-          "4": 180
+          "4": 36
         },
         "fx-mh-l": {
-          "0": 131,
-          "1": 190,
-          "2": 255,
+          "0": 159,
+          "1": 234,
+          "2": 77,
           "3": 0,
-          "4": 255,
-          "5": 140,
+          "4": 230,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-mh-r": {
-          "0": 124,
-          "1": 190,
-          "2": 255,
+          "0": 96,
+          "1": 234,
+          "2": 77,
           "3": 0,
-          "4": 255,
-          "5": 140,
+          "4": 230,
+          "5": 255,
           "6": 0,
           "7": 0
         },
         "fx-blind-l": {
-          "0": 255
+          "0": 0
         },
         "fx-blind-r": {
-          "0": 255
+          "0": 0
         },
         "fx-strobe": {
-          "0": 255
+          "0": 0
         }
       }
     },
     {
       "id": "s3-step-a",
-      "name": "Song 3: Step A",
-      "color": "#00ff8c",
+      "name": "Neon Daze: Step A",
+      "color": "#ff00c8",
       "values": {
         "fx-back-1": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-2": {
@@ -3306,9 +3965,9 @@
         },
         "fx-back-3": {
           "0": 255,
-          "1": 0,
-          "2": 255,
-          "3": 140,
+          "1": 255,
+          "2": 0,
+          "3": 200,
           "4": 0
         },
         "fx-back-4": {
@@ -3331,8 +3990,8 @@
     },
     {
       "id": "s3-step-b",
-      "name": "Song 3: Step B",
-      "color": "#ffc800",
+      "name": "Neon Daze: Step B",
+      "color": "#00e6ff",
       "values": {
         "fx-back-1": {
           "0": 255,
@@ -3343,9 +4002,9 @@
         },
         "fx-back-2": {
           "0": 255,
-          "1": 255,
-          "2": 200,
-          "3": 0,
+          "1": 0,
+          "2": 230,
+          "3": 255,
           "4": 0
         },
         "fx-back-3": {
@@ -3357,9 +4016,833 @@
         },
         "fx-back-4": {
           "0": 255,
+          "1": 0,
+          "2": 230,
+          "3": 255,
+          "4": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-intro",
+      "name": "Shy King: Intro",
+      "color": "#996000",
+      "values": {
+        "fx-back-1": {
+          "0": 77,
           "1": 255,
-          "2": 200,
+          "2": 160,
           "3": 0,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 77,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 77,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 77,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 89,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 89,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 0,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 0
+        },
+        "fx-front-r": {
+          "0": 0,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 0
+        },
+        "fx-mh-l": {
+          "0": 159,
+          "1": 234,
+          "2": 89,
+          "3": 255,
+          "4": 160,
+          "5": 0,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 96,
+          "1": 234,
+          "2": 89,
+          "3": 255,
+          "4": 160,
+          "5": 0,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-verse",
+      "name": "Shy King: Verse",
+      "color": "#ffa000",
+      "values": {
+        "fx-back-1": {
+          "0": 166,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 166,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 166,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 166,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 153,
+          "1": 188,
+          "2": 80,
+          "3": 128,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 153,
+          "1": 188,
+          "2": 80,
+          "3": 128,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 153,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 108
+        },
+        "fx-front-r": {
+          "0": 153,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 108
+        },
+        "fx-mh-l": {
+          "0": 157,
+          "1": 168,
+          "2": 140,
+          "3": 255,
+          "4": 160,
+          "5": 0,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 98,
+          "1": 168,
+          "2": 140,
+          "3": 255,
+          "4": 160,
+          "5": 0,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-chorus",
+      "name": "Shy King: Chorus",
+      "color": "#7800ff",
+      "values": {
+        "fx-back-1": {
+          "0": 255,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 255,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 217,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 153
+        },
+        "fx-front-r": {
+          "0": 217,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 153
+        },
+        "fx-mh-l": {
+          "0": 116,
+          "1": 194,
+          "2": 255,
+          "3": 120,
+          "4": 0,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 139,
+          "1": 194,
+          "2": 255,
+          "3": 120,
+          "4": 0,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-drop",
+      "name": "Shy King: Drop",
+      "color": "#7800ff",
+      "values": {
+        "fx-back-1": {
+          "0": 255,
+          "1": 167,
+          "2": 89,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 255,
+          "1": 167,
+          "2": 89,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 255,
+          "1": 167,
+          "2": 89,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 255,
+          "1": 167,
+          "2": 89,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 255,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 180
+        },
+        "fx-front-r": {
+          "0": 255,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 180
+        },
+        "fx-mh-l": {
+          "0": 131,
+          "1": 190,
+          "2": 255,
+          "3": 255,
+          "4": 160,
+          "5": 0,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 124,
+          "1": 190,
+          "2": 255,
+          "3": 255,
+          "4": 160,
+          "5": 0,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-bridge",
+      "name": "Shy King: Bridge",
+      "color": "#bc5080",
+      "values": {
+        "fx-back-1": {
+          "0": 140,
+          "1": 188,
+          "2": 80,
+          "3": 128,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 140,
+          "1": 188,
+          "2": 80,
+          "3": 128,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 140,
+          "1": 188,
+          "2": 80,
+          "3": 128,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 140,
+          "1": 188,
+          "2": 80,
+          "3": 128,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 166,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 166,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 89,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 63
+        },
+        "fx-front-r": {
+          "0": 89,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 63
+        },
+        "fx-mh-l": {
+          "0": 160,
+          "1": 181,
+          "2": 179,
+          "3": 255,
+          "4": 255,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 95,
+          "1": 181,
+          "2": 179,
+          "3": 255,
+          "4": 255,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-break",
+      "name": "Shy King: Break",
+      "color": "#3c0080",
+      "values": {
+        "fx-back-1": {
+          "0": 46,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 46,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 46,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 46,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 77,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 77,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 31,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 22
+        },
+        "fx-front-r": {
+          "0": 31,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 22
+        },
+        "fx-mh-l": {
+          "0": 159,
+          "1": 234,
+          "2": 115,
+          "3": 120,
+          "4": 0,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 96,
+          "1": 234,
+          "2": 115,
+          "3": 120,
+          "4": 0,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-stop",
+      "name": "Shy King: Stop",
+      "color": "#3c3c3c",
+      "values": {
+        "fx-back-1": {
+          "0": 0,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 0,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 0,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 0,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 0,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 0,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 0,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 0
+        },
+        "fx-front-r": {
+          "0": 0,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 0
+        },
+        "fx-mh-l": {
+          "0": 157,
+          "1": 168,
+          "2": 179,
+          "3": 255,
+          "4": 255,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 98,
+          "1": 168,
+          "2": 179,
+          "3": 255,
+          "4": 255,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-outro",
+      "name": "Shy King: Outro",
+      "color": "#805000",
+      "values": {
+        "fx-back-1": {
+          "0": 64,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 64,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 64,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 64,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-up-l": {
+          "0": 77,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-r": {
+          "0": 77,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-front-l": {
+          "0": 51,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 36
+        },
+        "fx-front-r": {
+          "0": 51,
+          "1": 255,
+          "2": 170,
+          "3": 90,
+          "4": 36
+        },
+        "fx-mh-l": {
+          "0": 159,
+          "1": 234,
+          "2": 77,
+          "3": 120,
+          "4": 0,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-mh-r": {
+          "0": 96,
+          "1": 234,
+          "2": 77,
+          "3": 120,
+          "4": 0,
+          "5": 255,
+          "6": 0,
+          "7": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-step-a",
+      "name": "Shy King: Step A",
+      "color": "#ffa000",
+      "values": {
+        "fx-back-1": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 255,
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 255,
+          "1": 255,
+          "2": 160,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 255,
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0
+        },
+        "fx-blind-l": {
+          "0": 0
+        },
+        "fx-blind-r": {
+          "0": 0
+        },
+        "fx-strobe": {
+          "0": 0
+        }
+      }
+    },
+    {
+      "id": "s4-step-b",
+      "name": "Shy King: Step B",
+      "color": "#7800ff",
+      "values": {
+        "fx-back-1": {
+          "0": 255,
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-2": {
+          "0": 255,
+          "1": 120,
+          "2": 0,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-3": {
+          "0": 255,
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0
+        },
+        "fx-back-4": {
+          "0": 255,
+          "1": 120,
+          "2": 0,
+          "3": 255,
           "4": 0
         },
         "fx-blind-l": {
@@ -3377,48 +4860,77 @@
   "chases": [
     {
       "id": "s1-build",
-      "name": "Song 1: Build chase",
-      "color": "#ff3c00",
+      "name": "Stormy Nights: Build chase",
+      "color": "#0028ff",
       "steps": [
         "s1-step-a",
         "s1-step-b"
       ],
-      "bpm": 120,
+      "bpm": 123,
       "beatsPerStep": 1,
-      "fade": 0.2,
+      "fade": 0.15,
       "mode": "loop",
       "useTempo": false
     },
     {
       "id": "s2-build",
-      "name": "Song 2: Build chase",
-      "color": "#7800ff",
+      "name": "Sweet Pea: Build chase",
+      "color": "#ff4696",
       "steps": [
         "s2-step-a",
         "s2-step-b"
       ],
-      "bpm": 90,
-      "beatsPerStep": 1,
-      "fade": 0.2,
+      "bpm": 80.75,
+      "beatsPerStep": 2,
+      "fade": 0.6,
       "mode": "loop",
       "useTempo": false
     },
     {
       "id": "s3-build",
-      "name": "Song 3: Build chase",
-      "color": "#00ff8c",
+      "name": "Neon Daze: Build chase",
+      "color": "#ff00c8",
       "steps": [
         "s3-step-a",
         "s3-step-b"
       ],
-      "bpm": 128,
+      "bpm": 117.45,
       "beatsPerStep": 1,
-      "fade": 0.2,
+      "fade": 0.15,
+      "mode": "loop",
+      "useTempo": false
+    },
+    {
+      "id": "s4-build",
+      "name": "Shy King: Build chase",
+      "color": "#ffa000",
+      "steps": [
+        "s4-step-a",
+        "s4-step-b"
+      ],
+      "bpm": 89.1,
+      "beatsPerStep": 1,
+      "fade": 0.15,
       "mode": "loop",
       "useTempo": false
     }
   ],
   "effects": [
+    {
+      "id": "ef-lightning",
+      "name": "Lightning",
+      "type": "strobe",
+      "color": "#dfe8ff",
+      "fixtures": [],
+      "bpm": 123,
+      "beats": 0.375,
+      "useTempo": false,
+      "colors": [],
+      "spread": 0,
+      "depth": 0.9,
+      "duty": 0.25,
+      "dimmerFull": true
+    },
     {
       "id": "ef-strobe",
       "name": "Strobe all",
@@ -3458,16 +4970,16 @@
     },
     {
       "id": "s1-sweep",
-      "name": "Song 1: Sweep",
+      "name": "Stormy Nights: Sweep",
       "type": "sweep",
-      "color": "#005aff",
+      "color": "#6e00ff",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
         "fx-back-3",
         "fx-back-4"
       ],
-      "bpm": 120,
+      "bpm": 123,
       "beats": 4,
       "useTempo": false,
       "colors": [],
@@ -3478,9 +4990,9 @@
     },
     {
       "id": "s1-pulse",
-      "name": "Song 1: Pulse",
+      "name": "Stormy Nights: Pulse",
       "type": "pulse",
-      "color": "#ff3c00",
+      "color": "#0028ff",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
@@ -3489,7 +5001,7 @@
         "fx-up-l",
         "fx-up-r"
       ],
-      "bpm": 120,
+      "bpm": 123,
       "beats": 2,
       "useTempo": false,
       "colors": [],
@@ -3500,21 +5012,21 @@
     },
     {
       "id": "s1-fade",
-      "name": "Song 1: Colour fade",
+      "name": "Stormy Nights: Colour fade",
       "type": "colorfade",
-      "color": "#804b80",
+      "color": "#3714ff",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
         "fx-back-3",
         "fx-back-4"
       ],
-      "bpm": 120,
+      "bpm": 123,
       "beats": 16,
       "useTempo": false,
       "colors": [
-        "#ff3c00",
-        "#005aff"
+        "#0028ff",
+        "#6e00ff"
       ],
       "spread": 1,
       "depth": 1,
@@ -3523,17 +5035,17 @@
     },
     {
       "id": "s2-sweep",
-      "name": "Song 2: Sweep",
+      "name": "Sweet Pea: Sweep",
       "type": "sweep",
-      "color": "#ff0078",
+      "color": "#965aff",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
         "fx-back-3",
         "fx-back-4"
       ],
-      "bpm": 90,
-      "beats": 4,
+      "bpm": 80.75,
+      "beats": 8,
       "useTempo": false,
       "colors": [],
       "spread": 1,
@@ -3543,9 +5055,9 @@
     },
     {
       "id": "s2-pulse",
-      "name": "Song 2: Pulse",
+      "name": "Sweet Pea: Pulse",
       "type": "pulse",
-      "color": "#7800ff",
+      "color": "#ff4696",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
@@ -3554,32 +5066,32 @@
         "fx-up-l",
         "fx-up-r"
       ],
-      "bpm": 90,
-      "beats": 2,
+      "bpm": 80.75,
+      "beats": 4,
       "useTempo": false,
       "colors": [],
       "spread": 0.5,
-      "depth": 0.6,
+      "depth": 0.4,
       "duty": 0.5,
       "dimmerFull": false
     },
     {
       "id": "s2-fade",
-      "name": "Song 2: Colour fade",
+      "name": "Sweet Pea: Colour fade",
       "type": "colorfade",
-      "color": "#bc00bc",
+      "color": "#cb50cb",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
         "fx-back-3",
         "fx-back-4"
       ],
-      "bpm": 90,
+      "bpm": 80.75,
       "beats": 16,
       "useTempo": false,
       "colors": [
-        "#7800ff",
-        "#ff0078"
+        "#ff4696",
+        "#965aff"
       ],
       "spread": 1,
       "depth": 1,
@@ -3588,16 +5100,16 @@
     },
     {
       "id": "s3-sweep",
-      "name": "Song 3: Sweep",
+      "name": "Neon Daze: Sweep",
       "type": "sweep",
-      "color": "#ffc800",
+      "color": "#00e6ff",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
         "fx-back-3",
         "fx-back-4"
       ],
-      "bpm": 128,
+      "bpm": 117.45,
       "beats": 4,
       "useTempo": false,
       "colors": [],
@@ -3608,9 +5120,9 @@
     },
     {
       "id": "s3-pulse",
-      "name": "Song 3: Pulse",
+      "name": "Neon Daze: Pulse",
       "type": "pulse",
-      "color": "#00ff8c",
+      "color": "#ff00c8",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
@@ -3619,7 +5131,7 @@
         "fx-up-l",
         "fx-up-r"
       ],
-      "bpm": 128,
+      "bpm": 117.45,
       "beats": 2,
       "useTempo": false,
       "colors": [],
@@ -3630,21 +5142,86 @@
     },
     {
       "id": "s3-fade",
-      "name": "Song 3: Colour fade",
+      "name": "Neon Daze: Colour fade",
       "type": "colorfade",
-      "color": "#80e446",
+      "color": "#8073e4",
       "fixtures": [
         "fx-back-1",
         "fx-back-2",
         "fx-back-3",
         "fx-back-4"
       ],
-      "bpm": 128,
+      "bpm": 117.45,
       "beats": 16,
       "useTempo": false,
       "colors": [
-        "#00ff8c",
-        "#ffc800"
+        "#ff00c8",
+        "#00e6ff"
+      ],
+      "spread": 1,
+      "depth": 1,
+      "duty": 0.5,
+      "dimmerFull": false
+    },
+    {
+      "id": "s4-sweep",
+      "name": "Shy King: Sweep",
+      "type": "sweep",
+      "color": "#7800ff",
+      "fixtures": [
+        "fx-back-1",
+        "fx-back-2",
+        "fx-back-3",
+        "fx-back-4"
+      ],
+      "bpm": 89.1,
+      "beats": 4,
+      "useTempo": false,
+      "colors": [],
+      "spread": 1,
+      "depth": 0.8,
+      "duty": 0.5,
+      "dimmerFull": false
+    },
+    {
+      "id": "s4-pulse",
+      "name": "Shy King: Pulse",
+      "type": "pulse",
+      "color": "#ffa000",
+      "fixtures": [
+        "fx-back-1",
+        "fx-back-2",
+        "fx-back-3",
+        "fx-back-4",
+        "fx-up-l",
+        "fx-up-r"
+      ],
+      "bpm": 89.1,
+      "beats": 2,
+      "useTempo": false,
+      "colors": [],
+      "spread": 0.5,
+      "depth": 0.6,
+      "duty": 0.5,
+      "dimmerFull": false
+    },
+    {
+      "id": "s4-fade",
+      "name": "Shy King: Colour fade",
+      "type": "colorfade",
+      "color": "#bc5080",
+      "fixtures": [
+        "fx-back-1",
+        "fx-back-2",
+        "fx-back-3",
+        "fx-back-4"
+      ],
+      "bpm": 89.1,
+      "beats": 16,
+      "useTempo": false,
+      "colors": [
+        "#ffa000",
+        "#7800ff"
       ],
       "spread": 1,
       "depth": 1,
@@ -3676,9 +5253,9 @@
         "w": 1,
         "h": 1,
         "speed": 1,
-        "label": "Song 1 chorus",
+        "label": "Stormy Nights",
         "ref": "s1-chorus",
-        "color": "#005aff",
+        "color": "#6e00ff",
         "mode": "toggle",
         "fade": 1,
         "key": "",
@@ -3689,9 +5266,9 @@
         "w": 1,
         "h": 1,
         "speed": 1,
-        "label": "Song 2 chorus",
+        "label": "Sweet Pea",
         "ref": "s2-chorus",
-        "color": "#ff0078",
+        "color": "#965aff",
         "mode": "toggle",
         "fade": 1,
         "key": "",
@@ -3702,9 +5279,22 @@
         "w": 1,
         "h": 1,
         "speed": 1,
-        "label": "Song 3 chorus",
+        "label": "Neon Daze",
         "ref": "s3-chorus",
-        "color": "#ffc800",
+        "color": "#00e6ff",
+        "mode": "toggle",
+        "fade": 1,
+        "key": "",
+        "group": "look"
+      },
+      {
+        "id": "lb-c4",
+        "w": 1,
+        "h": 1,
+        "speed": 1,
+        "label": "Shy King",
+        "ref": "s4-chorus",
+        "color": "#7800ff",
         "mode": "toggle",
         "fade": 1,
         "key": "",
@@ -3747,11 +5337,28 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": ""
+        "group": "",
+        "row": 3,
+        "col": 0
+      },
+      {
+        "id": "lb-light",
+        "w": 1,
+        "h": 1,
+        "speed": 1,
+        "label": "Lightning",
+        "ref": "fx:ef-lightning",
+        "color": "#dfe8ff",
+        "mode": "flash",
+        "fade": 0,
+        "key": "",
+        "group": "",
+        "row": 3,
+        "col": 2
       },
       {
         "id": "lb-strobe",
-        "w": 2,
+        "w": 1,
         "h": 1,
         "speed": 1,
         "label": "Strobe",
@@ -3760,7 +5367,9 @@
         "mode": "flash",
         "fade": 0,
         "key": "",
-        "group": ""
+        "group": "",
+        "row": 3,
+        "col": 3
       },
       {
         "id": "lb-hit",
@@ -3773,7 +5382,9 @@
         "mode": "flash",
         "fade": 0,
         "key": "",
-        "group": ""
+        "group": "",
+        "row": 3,
+        "col": 4
       }
     ]
   },

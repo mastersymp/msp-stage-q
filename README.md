@@ -17,7 +17,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 - **Grand master and blackout.** Both only touch intensity and colour channels, so movers don't drop.
 - **Tablet / phone remote.** Settings → Remote control serves a remote page over WiFi or LAN. Scan the QR code on an iPad, Android tablet or phone to get the cue list, GO, stop, pause, panic and the Live buttons. A pairing code keeps others out.
 - **Show files** (`.stageq`, JSON; older `.mspshow` files still open) with undo/redo, plus autosave if the app closes unexpectedly.
-- **Demo show.** Open Demo Show (start screen or File menu) opens a short show with songs, a rig with moving heads, and lighting already cued, to try StageQ out. It's built by `node tools/build-demo.mjs` from `demo/`.
+- **Demo show.** Open Demo Show (start screen or File menu) opens a short show with songs, a rig with moving heads, and lighting already cued, to try StageQ out. It's built by `node tools/build-demo.mjs` from `demo/`. Demo songs by Omar Symister Music, produced by MasterSym Productions (see `demo/README.md`).
 
 ## Install
 
