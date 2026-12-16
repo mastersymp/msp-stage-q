@@ -345,7 +345,10 @@ body.insp-under #inspector .insp-head { flex: 0 1 460px; min-width: 300px; }
 body.insp-under #inspector .file { flex: 1 1 100%; order: 9; }
 body.insp-under #inspector p.muted { margin: 0; }
 body.insp-swap #inspector { flex: 1; border: 0; border-radius: 0; }
-body.insp-swap #timeline-panel.view-info #insp-slot-swap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The slot takes the room and the cue info fills it exactly and scrolls. (A nested flex:1 here
+   collapsed to a sliver in tablet Safari/WebView when the panel was small.) */
+body.insp-swap #timeline-panel.view-info #insp-slot-swap { flex: 1 1 auto; min-height: 96px; position: relative; }
+body.insp-swap #timeline-panel.view-info #insp-slot-swap > #inspector { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
 body.insp-swap #timeline-panel.view-info #tl-wrap, body.insp-swap #timeline-panel.view-info #tl-events-scroll { display: none; }
 body.insp-swap #timeline-panel:not(.view-info) #inspector { display: none; }
 body.insp-swap #timeline-panel.view-info #tl-toolbar > *:not(#tl-view):not(#tl-title):not(.spacer):not(#insp-pos):not(#tl-hide) { display: none; }
