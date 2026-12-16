@@ -72,6 +72,10 @@ h1 { font-size: 44px; line-height: 1.08; margin: 0 0 14px; font-weight: 900; let
 .btn.primary .t b { font-size: 19px; }
 .btn .rec { white-space: nowrap; display: inline-block; font: 700 10px Figtree; letter-spacing: 1.5px; text-transform: uppercase; background: #d4a800; color: #151510; border-radius: 4px; padding: 2px 6px; margin-left: 8px; vertical-align: 2px; }
 .which { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.manual { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; text-decoration: none; font-size: 14px; }
+.manual:hover { border-color: var(--q); }
+.manual svg { width: 18px; height: 18px; fill: #d4a800; flex: none; }
+.manual small { white-space: nowrap; font: 400 12px 'IBM Plex Mono', monospace; color: var(--muted); }
 .shot { border-radius: 12px; border: 1px solid var(--line); width: 100%; box-shadow: 0 20px 60px #0006; display: block; }
 section { padding: 26px 0; }
 h2 { font-size: 13px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--ch); margin: 0 0 14px; }
@@ -159,6 +163,7 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
           <span class="t"><b>Windows</b><span>Windows 10 and 11, 64-bit</span></span><span class="sz"></span></a>
       </div>
       <div class="which">Not sure which Mac you have? Click the Apple menu  → <b>About This Mac</b>. It says <i>Chip: Apple M…</i> or <i>Processor: Intel</i>.</div>
+      <a class="manual" href="manual/MSP-StageQ-User-Manual.pdf" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.6H8V12zm0 3.4h8V17H8v-1.6zm0-6.8h4v1.6H8V8.6z"/></svg><span><b>StageQ User Manual</b> <small>PDF · 36 pages</small></span></a>
     </div>
     <img class="shot" src="assets/screenshot.png" alt="MSP StageQ showing a song timeline with lighting looks and a chase block" />
   </div>
@@ -184,8 +189,9 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
           <div class="card"><h4>StageQ GO<span class="pill new">New in 1.2</span></h4><p>StageQ for iPad and Android tablets: run a whole show (audio cues, waveform, show files) with no lighting. Works offline.</p>
             <p style="margin-top:10px"><a class="btn primary" href="app/" style="padding:10px 14px;display:inline-flex"><span class="t"><b style="font-size:15px">Open StageQ GO</b></span></a></p>
             <div class="gover" id="gover"></div></div>
-          <div class="card"><h4>Install StageQ GO</h4><p>Open the link on the tablet, then Share → <b>Add to Home Screen</b> (Android: <b>Install app</b>). Its <b>Control a computer</b> button switches StageQ GO into Remote mode for StageQ on your Mac or PC.</p></div>
+          <div class="card"><h4>Install StageQ GO</h4><p>Open the link on the tablet, then Share → <b>Add to Home Screen</b> (Android: <b>Install app</b>). Its <b>StageQ Remote</b> button switches StageQ GO into Remote mode for StageQ on your Mac or PC.</p></div>
         </div>
+        <a class="manual" href="manual/StageQ-GO-User-Manual.pdf" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.6H8V12zm0 3.4h8V17H8v-1.6zm0-6.8h4v1.6H8V8.6z"/></svg><span><b>StageQ GO User Manual</b> <small>PDF · 15 pages</small></span></a>
       </div>
     </div>
   </section>
@@ -213,7 +219,7 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
       <div class="card">
         <h3>First steps</h3>
         <ul>
-          <li>Press <kbd>F1</kbd> in the app for the How to Use guide.</li>
+          <li>Press <kbd>F1</kbd> in the app for the How to Use guide, or read the <a href="manual/MSP-StageQ-User-Manual.pdf">StageQ User Manual (PDF)</a>.</li>
           <li>Pick your DMX interface (DMXking ultraDMX, eDMX / Art-Net, sACN) in <b>Settings → DMX output</b>.</li>
           <li>Your show files (<b>.stageq</b>) open in every newer version.</li>
         </ul>
