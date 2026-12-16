@@ -237,7 +237,7 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
       : 'the show\'s folder isn\'t there any more (moved, renamed or on a drive that isn\'t connected). Use Save As to save somewhere else.');
   }
   if (!target || saveAs) {
-    // Like QLab: a new show gets its own folder, with the show file and an Audio folder inside.
+    // A new show gets its own folder, with the show file and an Audio folder inside.
     const r = await dialog.showSaveDialog(win, {
       title: 'Save show',
       message: 'StageQ makes a folder with this name for the show and its audio.',

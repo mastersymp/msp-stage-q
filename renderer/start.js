@@ -1,4 +1,4 @@
-// Start screen (like QLab / Lightkey / Resolve): recent shows, New Show, Open, New from a
+// Start screen: recent shows, New Show, Open, New from a
 // lighting template. Shows on an external drive that isn't plugged in are listed as
 // unavailable rather than failing, and show up as available again once the drive is back.
 
