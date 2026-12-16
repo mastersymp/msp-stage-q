@@ -256,7 +256,7 @@ function redo() {
 }
 
 function updateTitle() {
-  const name = S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show';
+  const name = S.filePath ? stripExt(basename(S.filePath)) : (S.show.name || 'Untitled show');
   // e.g. "test (edited) — MSP StageQ 0.13.1"
   document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
   $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
@@ -429,7 +429,7 @@ async function go() {
   await fireCue(c);
 }
 
-// Pre-wait and post-wait (like QLab). A cue with a pre-wait counts down before it starts;
+// Pre-wait and post-wait. A cue with a pre-wait counts down before it starts;
 // the post-wait is how long after it the next cue fires (auto-continue: after this one
 // starts; auto-follow: after it ends). Stop all and Panic cancel any waits.
 const waits = new Map(); // cueId -> { kind: 'pre' | 'post', until, timer }
@@ -718,7 +718,7 @@ function fireLive(id) {
   const now = performance.now() / 1000;
   // Exclusive group: firing one releases the others in the same group.
   if (b.group) for (const [oid, L] of S.layers) { const o = buttonById(oid); if (oid !== id && o && o.group === b.group && L.releasedAt == null) releaseLive(oid); }
-  // Touching buttons take turns (like Lightkey): firing one releases the ones it touches.
+  // Touching buttons take turns: firing one releases the ones it touches.
   if (S.show.live.touchExclusive !== false) for (const oid of clusterOf(liveButtons(), id)) if (isLiveOn(oid)) releaseLive(oid);
   S.layers.delete(id); // re-insert so it's applied last (latest wins)
   S.layers.set(id, { start: now, fade: Math.max(0, Number(b.fade) || 0), releasedAt: null });
@@ -2940,6 +2940,18 @@ async function openShowDialog() {
   openedShow(r);
   return true;
 }
+// The demo show that comes with StageQ. It opens untitled, so Save asks where to keep your own copy.
+async function openDemoShow() {
+  if (!window.msp.openDemo || !(await confirmDiscard())) return false;
+  let r;
+  try { r = await window.msp.openDemo(); } catch (e) {
+    toast(`Could not open the demo show: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
+    return false;
+  }
+  loadShowData({ ...r.data, name: r.data.name || 'Demo Show' }, null);
+  toast('Demo show opened. Press GO (Space) to run each cue. Save to keep your own copy.');
+  return true;
+}
 async function restoreBackup() {
   if (!(await confirmDiscard())) return false;
   const r = await window.msp.openBackup();
@@ -2958,6 +2970,7 @@ function wireStartScreen() {
       newShow: async () => { if (!(await confirmDiscard())) return false; loadShowData(newShow(), null); return true; },
       openShow: openShowDialog,
       newFromTemplate: () => loadLightingTemplate(true),
+      openDemo: openDemoShow,
       restoreBackup,
       openPath: (p) => openShowPath(p),
       reveal: (p) => window.msp.reveal(p),
@@ -2983,6 +2996,7 @@ async function saveShow(saveAs) {
   if (r.audioFolder !== undefined) S.show.audioFolder = r.audioFolder;
   applyAudioMoves(r.audio ? r.audio.map : {});
   S.filePath = r.path; S.dirty = false;
+  delete S.show.name; // the demo's name was only the suggested file name
   updateTitle();
   writeAutosave();
   backupNow('save');
@@ -3066,6 +3080,7 @@ async function onMenu(cmd) {
   if (cmd === 'new') { if (await confirmDiscard()) { loadShowData(newShow(), null); } }
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
+  else if (cmd === 'open-demo') openDemoShow();
   else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
   else if (cmd === 'save-rig') saveLightingTemplate();
@@ -4704,7 +4719,7 @@ async function boot() {
       restored = !!r.ok;
       if (!r.ok) { toast(`Could not open ${basename(launchFile)}`, 'error'); showStart = !!startScreen; }
     } else if (startScreen && prefs.startScreen !== false) {
-      // Like QLab: pick a recent show or start a new one, rather than reopening the last one
+      // Pick a recent show or start a new one, rather than reopening the last one
       // (which may be on a drive that isn't plugged in).
       showStart = true;
     } else if (saved && saved.filePath && (await window.msp.fileExists(saved.filePath))) {

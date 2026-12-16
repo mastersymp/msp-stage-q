@@ -1,5 +1,5 @@
 // Live page button grid: every button has a cell (col, row) and a size (w, h) in cells.
-// Buttons that touch (share an edge) take turns, like Lightkey: turning one on turns
+// Buttons that touch (share an edge) take turns: turning one on turns
 // the others it touches (directly or through a chain) off.
 
 export const cellsOf = (b) => {
