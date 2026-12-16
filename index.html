@@ -97,6 +97,20 @@ kbd { font: 600 12px 'IBM Plex Mono', monospace; background: var(--panel2); bord
 .notes h1, .notes h2, .notes h3, .notes h4 { font-size: 15px; color: var(--text); letter-spacing: 0; text-transform: none; margin: 12px 0 4px; }
 .notes ul { padding-left: 18px; margin: 4px 0; }
 .err { color: var(--muted); }
+.vgroup + .vgroup { margin-top: 28px; }
+.vgroup h3 { font-size: 18px; font-weight: 900; margin: 0 0 10px; }
+.vgroup h3 span { font-weight: 600; font-size: 14px; color: var(--muted); margin-left: 6px; }
+.older { margin-top: 4px; }
+.older > summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-weight: 700; font-size: 14px; color: var(--ch);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; background: var(--panel2); }
+.older > summary::-webkit-details-marker { display: none; }
+.older > summary::before { content: '▸'; transition: transform .15s; }
+.older[open] > summary::before { transform: rotate(90deg); }
+.older > summary:hover { border-color: var(--q); }
+.older .list { margin-top: 10px; }
+.older .rel { background: var(--panel2); }
+.gover { font: 600 12px 'IBM Plex Mono', monospace; color: var(--muted); margin-top: 8px; }
+.gover a { color: var(--muted); }
 #support .card p { margin-bottom: 12px; color: var(--muted); font-size: 14.5px; }
 #support .dl { margin-top: 0; flex-direction: row; flex-wrap: wrap; }
 #support .dl .btn { flex: 1 1 260px; }
@@ -125,7 +139,7 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
   <header>
     <div class="brand"><img src="assets/msp-logo.png" alt="MSP" /><i></i><span class="mword">STAGE<em>Q</em></span></div>
     <div class="tag">Playback · Lighting · Timecode</div>
-    <nav><a href="#tablet">Tablet</a><a href="#install">Install</a><a href="#versions">All versions</a><a href="#support">Support</a><a href="https://github.com/mastersymp/msp-stage-q">GitHub</a></nav>
+    <nav><a href="#tablet">Tablet</a><a href="#install">Install</a><a href="#versions">Versions</a><a href="#support">Support</a><a href="https://github.com/mastersymp/msp-stage-q">GitHub</a></nav>
   </header>
 
   <div class="hero">
@@ -168,7 +182,8 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
         </ul>
         <div class="modes">
           <div class="card"><h4>StageQ GO<span class="pill new">New in 1.2</span></h4><p>StageQ for iPad and Android tablets: run a whole show (audio cues, waveform, show files) with no lighting. Works offline.</p>
-            <p style="margin-top:10px"><a class="btn primary" href="app/" style="padding:10px 14px;display:inline-flex"><span class="t"><b style="font-size:15px">Open StageQ GO</b></span></a></p></div>
+            <p style="margin-top:10px"><a class="btn primary" href="app/" style="padding:10px 14px;display:inline-flex"><span class="t"><b style="font-size:15px">Open StageQ GO</b></span></a></p>
+            <div class="gover" id="gover"></div></div>
           <div class="card"><h4>Install StageQ GO</h4><p>Open the link on the tablet, then Share → <b>Add to Home Screen</b> (Android: <b>Install app</b>). Its <b>Control a computer</b> button switches StageQ GO into Remote mode for StageQ on your Mac or PC.</p></div>
         </div>
       </div>
@@ -218,8 +233,15 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
   </section>
 
   <section id="versions">
-    <h2>All versions</h2>
-    <div id="releases"><p class="err">Loading releases…</p></div>
+    <h2>Versions</h2>
+    <div class="vgroup">
+      <h3>StageQ <span>Mac &amp; Windows</span></h3>
+      <div id="releases"><p class="err">Loading releases…</p></div>
+    </div>
+    <div class="vgroup">
+      <h3>StageQ GO <span>iPad, Android &amp; phone</span></h3>
+      <div id="goReleases"><p class="err">Loading StageQ GO versions…</p></div>
+    </div>
   </section>
 
   <footer>
@@ -297,6 +319,7 @@ async function main() {
     document.getElementById('ver').innerHTML = `Couldn't reach GitHub just now. The buttons open the <a href="${RELEASES}/latest">latest release page</a>.`;
     document.getElementById('releases').innerHTML = `<p class="err">See every version on <a href="${RELEASES}">GitHub Releases</a>.</p>`;
     highlight(await osP);
+    goVersions([]);
     return;
   }
   const latest = releases[0];
@@ -309,13 +332,82 @@ async function main() {
   }
   highlight(await osP);
   const label = { 'mac-arm': 'Mac (Apple silicon)', 'mac-intel': 'Mac (Intel)', win: 'Windows' };
-  document.getElementById('releases').innerHTML = releases.map((rel, i) => `
+  const relHtml = (rel, i) => `
     <details class="rel" ${i === 0 ? 'open' : ''}>
       <summary><span class="tagn">${esc(rel.tag_name)}</span>${i === 0 ? '<span class="latest">Latest</span>' : ''}<span class="date">${fmtDate(rel.published_at)}</span>
         <span class="assets">${['mac-arm', 'mac-intel', 'win'].map((os) => { const a = pick(rel.assets, os); return a ? `<a href="${esc(a.browser_download_url)}" title="${esc(a.name)} · ${mb(a.size)}">${label[os]}</a>` : ''; }).join('')}
         <a href="${esc(rel.html_url)}">Notes on GitHub</a></span></summary>
       <div class="notes">${md(rel.body) || '<p>No notes for this version.</p>'}</div>
-    </details>`).join('') || `<p class="err">No releases yet.</p>`;
+    </details>`;
+  document.getElementById('releases').innerHTML = releases.length
+    ? relHtml(releases[0], 0) + olderHtml(releases.slice(1).map((r, i) => relHtml(r, i + 1)))
+    : `<p class="err">No releases yet.</p>`;
+  goVersions(releases);
+}
+
+// "Previous versions" dropdown: older entries stay folded away until asked for.
+function olderHtml(items) {
+  if (!items.length) return '';
+  return `<details class="older"><summary>Previous versions (${items.length})</summary><div class="list">${items.join('')}</div></details>`;
+}
+
+// StageQ GO has its own version number. Each update to the web app is a commit on the
+// download site named "StageQ GO v1.2.3", so its history comes from those commits.
+// GO updates that came with a computer release point at that release's notes; GO-only
+// updates show the change that triggered them (the latest commit on main at that time).
+async function goVersions(releases) {
+  const box = document.getElementById('goReleases');
+  let list;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/commits?sha=gh-pages&path=app&per_page=100`, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error(r.status);
+    const seen = new Set();
+    list = [];
+    for (const c of await r.json()) {
+      const m = /^StageQ GO v(\d+\.\d+\.\d+)/i.exec(c.commit.message);
+      if (!m || seen.has(m[1])) continue;
+      seen.add(m[1]);
+      list.push({ v: m[1], date: c.commit.committer.date });
+    }
+  } catch (e) {
+    box.innerHTML = `<p class="err">Couldn't reach GitHub just now. <a href="app/">Open StageQ GO</a> always runs the latest version.</p>`;
+    return;
+  }
+  if (!list.length) { box.innerHTML = `<p class="err">No StageQ GO versions yet.</p>`; return; }
+  const byTag = new Map(releases.map((x) => [String(x.tag_name).replace(/^v/i, ''), x]));
+  const gover = document.getElementById('gover');
+  if (gover) gover.innerHTML = `Latest: <b>v${esc(list[0].v)}</b> · ${fmtDate(list[0].date)} · <a href="#versions">versions</a>`;
+  const item = (g, i) => {
+    const rel = byTag.get(g.v);
+    const body = rel
+      ? `<p>Came with <a href="${esc(rel.html_url)}">StageQ ${esc(rel.tag_name)}</a> for Mac and Windows (same changes, minus lighting).</p>`
+      : `<p class="gonote" data-until="${esc(g.date)}">StageQ GO-only update.</p>`;
+    return `
+    <details class="rel" ${i === 0 ? 'open' : ''}>
+      <summary><span class="tagn">GO v${esc(g.v)}</span>${i === 0 ? '<span class="latest">Latest</span>' : ''}<span class="date">${fmtDate(g.date)}</span>
+        ${i === 0 ? '<span class="assets"><a href="app/">Open StageQ GO</a></span>' : ''}</summary>
+      <div class="notes">${body}</div>
+    </details>`;
+  };
+  box.innerHTML = item(list[0], 0) + olderHtml(list.slice(1).map((g, i) => item(g, i + 1)))
+    + `<p class="err" style="font-size:13px;margin-top:10px">StageQ GO updates itself: the link and the home-screen app always open the latest version.</p>`;
+  // Fill in GO-only notes when they're shown (one GitHub call each, only when opened).
+  const fill = async (p) => {
+    if (!p || p.dataset.done) return;
+    p.dataset.done = '1';
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/commits?sha=main&until=${encodeURIComponent(p.dataset.until)}&per_page=1`, { headers: { Accept: 'application/vnd.github+json' } });
+      const c = r.ok && (await r.json())[0];
+      if (!c) return;
+      const title = c.commit.message.split('\n')[0].replace(/\s*\(#\d+\)$/, '').replace(/^(StageQ GO\s+)?v?\d+\.\d+\.\d+:\s*/i, '');
+      p.innerHTML = `GO-only update: ${esc(title)} · <a href="${esc(c.html_url)}">change on GitHub</a>`;
+    } catch { /* keep the plain line */ }
+  };
+  for (const d of box.querySelectorAll('details.rel')) {
+    const p = d.querySelector('.gonote');
+    if (!p) continue;
+    if (d.open) fill(p); else d.addEventListener('toggle', () => d.open && fill(p), { once: true });
+  }
 }
 
 function highlight(os) {
