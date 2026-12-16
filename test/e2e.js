@@ -301,17 +301,36 @@ app.whenReady().then(async () => {
       return hidden && tl.offsetHeight > 0 && document.querySelector('#tl-show').classList.contains('hidden');
     })()`);
     check('Hide panel gives the page to the cue list, Show waveform brings it back', hideOk);
-    // Dragging the bottom panel small never cuts off the lighting under the waveform (the list of looks stays in view).
+    // The bottom panel can be dragged small; what's under the waveform then scrolls instead of being cut off.
     const keepOk = await js(`(async () => {
       const m = window.__msp, keep = { ...(m.prefs.panelSizes || {}) };
-      m.prefs.panelSizes = { ...keep, 'show-timeline': 120 }; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click();
+      m.prefs.panelSizes = { ...keep, 'show-timeline': 160 }; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click();
       await new Promise((r) => setTimeout(r, 300));
-      const p = document.querySelector('#timeline-panel').getBoundingClientRect(), ev = document.querySelector('#tl-events-scroll').getBoundingClientRect();
-      const res = { rows: document.querySelectorAll('#tl-events tbody tr').length, evH: ev.height, inside: ev.bottom <= p.bottom + 1, canvas: document.querySelector('#tl-canvas').clientHeight };
-      m.prefs.panelSizes = keep; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click();
+      const panel = document.querySelector('#timeline-panel');
+      const h = panel.getBoundingClientRect().height, scrolls = panel.scrollHeight > panel.clientHeight + 20;
+      panel.scrollTop = panel.scrollHeight; await new Promise((r) => setTimeout(r, 50));
+      const p = panel.getBoundingClientRect(), ev = document.querySelector('#tl-events-scroll').getBoundingClientRect(), tb = document.querySelector('#tl-toolbar').getBoundingClientRect();
+      const res = { h: Math.round(h), scrolls, rows: document.querySelectorAll('#tl-events tbody tr').length, listInView: ev.bottom <= p.bottom + 1 && ev.top >= p.top, toolbarStays: Math.abs(tb.top - p.top) < 3 };
+      panel.scrollTop = 0; m.prefs.panelSizes = keep; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click();
       return res;
     })()`);
-    check('a small bottom panel keeps the lighting list and waveform in view', keepOk.rows > 0 && keepOk.evH > 40 && keepOk.inside && keepOk.canvas >= 60, JSON.stringify(keepOk));
+    check('a small bottom panel scrolls to the lighting list, toolbar stays on top', keepOk.h <= 170 && keepOk.scrolls && keepOk.rows > 0 && keepOk.listInView && keepOk.toolbarStays, JSON.stringify(keepOk));
+    // Cue info never drags taller than its fields (no empty band); the cue list gets the room.
+    const capKeep = await js(`(() => { const m = window.__msp, keep = { ...(m.prefs.panelSizes || {}) }; m.prefs.panelSizes = { ...keep, 'show-timeline': 700 }; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click(); document.querySelector('#tl-view button[data-view="info"]').click(); return keep; })()`);
+    await sleep(400);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/cue-info-capped.png', img.toPNG()));
+    const capOk = await js(`(async () => {
+      const panel = document.querySelector('#timeline-panel'), info = panel.getBoundingClientRect().height;
+      const kids = [...document.querySelectorAll('#inspector > *')].filter((e) => e.offsetParent);
+      const last = kids.reduce((a, e) => Math.max(a, e.getBoundingClientRect().bottom), 0);
+      const gap = panel.getBoundingClientRect().bottom - last;
+      const dbg = { mx: panel.style.maxHeight, mn: panel.style.minHeight, kids: kids.map((e) => e.className + ':' + Math.round(e.getBoundingClientRect().bottom)) };
+      document.querySelector('#tl-view button[data-view="wave"]').click(); await new Promise((r) => setTimeout(r, 300));
+      const wave = panel.getBoundingClientRect().height;
+      window.__msp.prefs.panelSizes = ${JSON.stringify(capKeep)}; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click();
+      return { info: Math.round(info), gap: Math.round(gap), wave: Math.round(wave), dbg };
+    })()`);
+    check('cue info stops at its fields when dragged up; the waveform can still be tall', capOk.gap < 40 && capOk.wave > capOk.info + 150, JSON.stringify(capOk));
     await js(`(() => { document.querySelector('#tl-view button[data-view="wave"]').click(); const sel = document.querySelector('#insp-pos'); sel.value = 'under'; sel.dispatchEvent(new Event('change')); })()`);
     await sleep(200);
     {
@@ -831,8 +850,9 @@ app.whenReady().then(async () => {
       await new Promise((r) => setTimeout(r, 300));
       const before = { endAt: c.endAt || 0, volumeDb: c.volumeDb, fadeOut: c.fadeOut || 0 };
       const cv = document.querySelector('#tl-canvas'), r = cv.getBoundingClientRect();
-      const ev = (type, x, y, el) => (el || window).dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + y, button: 0 }));
-      const drag = (x0, y0, x1, y1) => { ev('mousedown', x0, y0, cv); ev('mousemove', (x0 + x1) / 2, (y0 + y1) / 2); ev('mousemove', x1, y1); ev('mouseup', x1, y1); };
+      // the timeline listens for pointer events (mouse, finger and pen)
+      const ev = (type, x, y, el) => (el || window).dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + x, clientY: r.top + y, button: 0, pointerType: 'mouse', pointerId: 1, isPrimary: true }));
+      const drag = (x0, y0, x1, y1) => { ev('pointerdown', x0, y0, cv); ev('pointermove', (x0 + x1) / 2, (y0 + y1) / 2); ev('pointermove', x1, y1); ev('pointerup', x1, y1); };
       let p = tl.trimPoints();
       const mid = (tl.waveTop + tl.waveBot) / 2;
       drag(p.end, mid + 20, p.end - tl.w * 0.2, mid + 20);
