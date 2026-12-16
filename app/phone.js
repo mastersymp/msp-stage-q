@@ -196,15 +196,65 @@ export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp,
         setText(tm, c && c.length ? (c.type === 'audio' ? fmt(c.length) : `${c.length}s`) : '');
       }
     }
-    const html = state.runs.slice(-2).reverse().map((r) => {
-      const c = state.cues.find((x) => x.id === r.id);
-      const pos = livePos(r, receivedAt, now);
-      return `<div class="now ${r.paused ? 'paused' : ''}"><div class="n">${c ? `${esc(c.number)}  ${esc(c.name)}` : ''}${r.paused ? ' (paused)' : ''}</div>
-        <div class="t mono"><span>${fmt(pos - (c ? c.startAt : 0))}</span><span class="rem">-${fmt(r.end - pos)}</span></div></div>`;
-    }).join('');
-    const playing = $('#p-playing');
-    if (playing.innerHTML !== html) playing.innerHTML = html;
+    drawPlaying(now);
   }
+
+  // ---- what's playing: name, a seek bar with a playhead (tap or drag it to jump), times
+  let playKey = null, seekDrag = null;
+  const playing = $('#p-playing');
+  function drawPlaying(now) {
+    const runs = state.runs.slice(-2).reverse();
+    const key = runs.map((r) => r.id).join('|');
+    if (key !== playKey) {
+      playKey = key;
+      playing.innerHTML = runs.map((r) => `<div class="now" data-id="${esc(r.id)}"><div class="n"></div>
+        <div class="p-seek" data-seek="${esc(r.id)}" title="Tap or drag to jump to a point in the song"><span class="fill"></span><span class="knob"></span></div>
+        <div class="t mono"><span class="el"></span><span class="rem"></span></div></div>`).join('');
+    }
+    for (const el of playing.querySelectorAll('.now')) {
+      const r = runOf(el.dataset.id);
+      if (!r) continue;
+      const c = state.cues.find((x) => x.id === r.id);
+      const st = c ? c.startAt || 0 : 0;
+      const dragging = seekDrag && seekDrag.id === r.id;
+      const pos = dragging ? seekDrag.pos : livePos(r, receivedAt, now);
+      const frac = Math.max(0, Math.min(1, (pos - st) / Math.max(0.01, r.end - st)));
+      el.classList.toggle('paused', !!r.paused);
+      el.classList.toggle('seeking', !!dragging);
+      setText(el.querySelector('.n'), `${c ? `${c.number}  ${c.name}` : ''}${r.paused ? ' (paused)' : ''}`);
+      setText(el.querySelector('.el'), fmt(pos - st));
+      setText(el.querySelector('.rem'), `-${fmt(r.end - pos)}`);
+      const pct = `${(frac * 100).toFixed(2)}%`;
+      el.querySelector('.fill').style.width = pct;
+      el.querySelector('.knob').style.left = pct;
+    }
+  }
+  function seekAt(e) {
+    const r = runOf(seekDrag.id);
+    if (!r) return;
+    const c = state.cues.find((x) => x.id === r.id);
+    const st = c ? c.startAt || 0 : 0;
+    const box = seekDrag.el.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - box.left) / Math.max(1, box.width)));
+    seekDrag.pos = st + frac * Math.max(0, r.end - st - 0.05);
+  }
+  playing.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.p-seek');
+    if (!el || !state) return;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch { /* */ }
+    seekDrag = { id: el.dataset.seek, el, pos: 0, pointer: e.pointerId };
+    seekAt(e);
+  });
+  playing.addEventListener('pointermove', (e) => { if (seekDrag && e.pointerId === seekDrag.pointer) seekAt(e); });
+  const endSeek = (e, send) => {
+    if (!seekDrag || e.pointerId !== seekDrag.pointer) return;
+    // the song jumps when the finger lets go, so dragging doesn't stutter the audio
+    if (send) command({ cmd: 'seek', id: seekDrag.id, pos: seekDrag.pos });
+    seekDrag = null;
+  };
+  playing.addEventListener('pointerup', (e) => endSeek(e, true));
+  playing.addEventListener('pointercancel', (e) => endSeek(e, false));
   requestAnimationFrame(tick);
 
   return { setPage, isPhone: () => mq.matches };
