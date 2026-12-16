@@ -5,8 +5,9 @@ const RULER = 22;
 
 const ROW = 24;          // height of the chase/effect row inside the lane
 const LANE = 54;         // top row: chase/effect blocks, bottom row: look flags
-// StageQ GO has no lighting, so the waveform gets the lane's room too.
-const laneH = () => (document.documentElement.classList.contains('web') ? 0 : LANE);
+// The lighting lane only takes room once the cue has lighting on it; until then (and always
+// in StageQ GO, which has no lighting) the waveform gets the whole height. Double-click still adds a look.
+const isWeb = () => document.documentElement.classList.contains('web');
 const SNAP_PX = 6;       // magnetic distance to other markers
 const DB_MAX = 12; // the volume handle's top (drag to the bottom for silence)
 export const isLayer = (ev) => ev.kind === 'chase' || ev.kind === 'effect';
@@ -122,7 +123,8 @@ export class Timeline {
   // ---- trim / fade / volume handles on the waveform
   get endEff() { return this.endAt > 0 && this.endAt < this.duration ? this.endAt : this.duration; }
   get waveTop() { return RULER; }
-  get waveBot() { return this.h - laneH(); }
+  laneH() { return isWeb() || !this.events.length ? 0 : LANE; }
+  get waveBot() { return this.h - this.laneH(); }
   // Fader-style taper: more room near 0 dB, silent at the bottom, +12 dB at the top.
   volY(db = this.volumeDb) {
     const gmax = Math.pow(10, DB_MAX / 20);
@@ -157,7 +159,7 @@ export class Timeline {
 
   hitEvent(e) {
     const { x, y } = this.evtX(e);
-    const LANE = laneH();
+    const LANE = this.laneH();
     if (!LANE) return null;
     const laneTop = this.h - LANE;
     if (y >= laneTop && y < laneTop + ROW) {
@@ -348,7 +350,7 @@ export class Timeline {
       g.fillText(document.documentElement.classList.contains('web') ? 'Select an audio cue to see its waveform' : 'Select an audio cue to see its waveform and lighting timeline', 16, H / 2);
       return;
     }
-    const LANE = laneH();
+    const LANE = this.laneH();
     const waveTop = RULER, waveBot = H - LANE;
     const mid = (waveTop + waveBot) / 2, amp = (waveBot - waveTop) / 2 - 4;
 
