@@ -9,11 +9,13 @@ export const SPLITS = [
   { key: 'show-right', parent: 'show-top', target: 'right-col', axis: 'x', side: 'after', min: 280 },
   { key: 'show-mini', parent: 'right-col', target: 'mini-stage-panel', axis: 'y', side: 'after', min: 100 },
   // Drag it as small as you like: below the smallest waveform, what's under it scrolls (style.css).
-  { key: 'show-timeline', parent: 'tab-show', target: 'timeline-panel', axis: 'y', side: 'after', min: 160 },
+  // cap: never taller than what's in it (cue info), so no empty band; the cue list takes the rest.
+  // The waveform stretches to fill, so with the waveform showing it can be as tall as you like.
+  { key: 'show-timeline', parent: 'tab-show', target: 'timeline-panel', axis: 'y', side: 'after', min: 160, cap: true },
   // fit: never smaller than the cue info's own fields, so none get cut off.
   // grow: once the waveform is as small as it goes, keep going by making the timeline taller.
-  { key: 'show-insp-bottom', parent: 'tab-show', target: 'insp-slot-bottom', axis: 'y', side: 'after', min: 60, fit: true },
-  { key: 'show-insp-under', parent: 'timeline-panel', target: 'insp-slot-under', axis: 'y', side: 'after', min: 60, fit: true, grow: 'show-timeline' },
+  { key: 'show-insp-bottom', parent: 'tab-show', target: 'insp-slot-bottom', axis: 'y', side: 'after', min: 60, fit: true, cap: true },
+  { key: 'show-insp-under', parent: 'timeline-panel', target: 'insp-slot-under', axis: 'y', side: 'after', min: 60, fit: true, grow: 'show-timeline', cap: true },
   // Live
   { key: 'live-right', parent: 'tab-live', target: 'live-right', axis: 'x', side: 'after', min: 240 },
   { key: 'live-stage', parent: 'live-right', target: 'live-stage-panel', axis: 'y', side: 'before', min: 120 },
@@ -51,6 +53,24 @@ function contentHeight(slot) {
   return Math.ceil(bottom + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0));
 }
 
+// The tallest a `cap` panel needs to be: its fixed parts plus the cue info's fields. Infinity
+// when something in it stretches to fill (the waveform), since that never leaves empty room.
+function naturalHeight(el) {
+  if (!shown(el)) return Infinity;
+  if (/^insp-slot-/.test(el.id)) return contentHeight(el);
+  const cs = getComputedStyle(el);
+  let h = ['borderTopWidth', 'borderBottomWidth', 'paddingTop', 'paddingBottom'].reduce((a, k) => a + (parseFloat(cs[k]) || 0), 0);
+  let n = 0;
+  for (const ch of el.children) {
+    if (!shown(ch) || ch.classList.contains('divider')) continue;
+    n++;
+    if (/^insp-slot-/.test(ch.id)) { h += contentHeight(ch); continue; }
+    if (parseFloat(getComputedStyle(ch).flexGrow) > 0) return Infinity;
+    h += ch.getBoundingClientRect().height;
+  }
+  return Math.ceil(h + Math.max(0, n - 1) * (parseFloat(cs.rowGap) || 0));
+}
+
 export class PanelResizer {
   constructor({ get, set }) {
     this.get = get;   // () => { key: px }
@@ -73,7 +93,11 @@ export class PanelResizer {
     let fr = 0;
     const refit = () => { if (!fr && !this.dragging) fr = requestAnimationFrame(() => { fr = 0; this.fit(); }); };
     const mo = new MutationObserver(refit);
-    for (const { s, target } of this.items) if (s.fit) mo.observe(target, { childList: true, subtree: true });
+    for (const { s, target } of this.items) if (s.fit || s.cap) mo.observe(target, { childList: true, subtree: true });
+    // switching Waveform / Cue info changes how tall the panel may be
+    // (right away, not on the next frame: a frame can be a long way off in a window in the background)
+    const co = new MutationObserver(() => { if (!this.dragging) this.fit(); });
+    for (const { s, target } of this.items) if (s.cap) co.observe(target, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', refit);
   }
 
@@ -81,6 +105,13 @@ export class PanelResizer {
   // never shorter than what everything inside it needs, so nothing there gets cut off. The room
   // comes from the cue list, and on a very short window the page scrolls instead of hiding it.
   fit() {
+    // `cap` panels: no taller than their contents. (CSS min-height still wins over this.)
+    for (const { s, target } of this.items) {
+      if (!s.cap) continue;
+      target.style.maxHeight = target.classList.contains('sized') ? 'none' : '';
+      const nat = naturalHeight(target);
+      if (Number.isFinite(nat) && nat > 0) target.style.maxHeight = `${nat}px`;
+    }
     for (const { s, target, parent } of this.items) {
       if (!s.fit) continue;
       target.style.minHeight = '';
@@ -156,7 +187,9 @@ export class PanelResizer {
     // The panel next to it (on the far side of the divider) keeps at least OTHER_MIN.
     const nb = neighbour(div, s.side);
     const give = nb ? Math.max(0, (horiz ? nb.getBoundingClientRect().width : nb.getBoundingClientRect().height) - OTHER_MIN) : room - OTHER_MIN - start;
-    const max = Math.max(s.min, start + give + (g ? gMax - gStart : 0));
+    // With `cap`, no taller than what's in it (the room goes to the cue list instead).
+    const nat = s.cap ? naturalHeight(target) : Infinity;
+    const max = Math.max(s.min, Math.min(nat, start + give + (g ? gMax - gStart : 0)));
     // With `fit`, never smaller than what's inside it (cue info fields would get cut off).
     const fitMin = s.fit ? contentHeight(target) : 0;
     const min = Math.max(s.min, Math.min(max, fitMin));
