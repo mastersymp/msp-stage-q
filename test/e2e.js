@@ -1075,6 +1075,30 @@ app.whenReady().then(async () => {
       check('a show file is refused as a lighting template', /show file, not a lighting template/.test(await js(`document.querySelector('#toast').textContent`)));
       dialog.showSaveDialog = realSave; dialog.showOpenDialog = realOpen2; dialog.showMessageBox = realBox2;
     }
+    {
+      // The demo show: opens from the start screen as an untitled show with its songs found,
+      // and Save suggests "Demo Show" and copies its songs out of the app into the new show folder.
+      const { dialog } = require('electron');
+      const realSave = dialog.showSaveDialog, realBox = dialog.showMessageBox;
+      dialog.showMessageBox = async (_w, o) => ({ response: o.buttons.indexOf("Don't Save") >= 0 ? o.buttons.indexOf("Don't Save") : 0 });
+      await js(`window.__msp.S.dirty = false; window.__msp.startScreen.show()`);
+      await sleep(300);
+      await js(`document.querySelector('#start [data-act="demo"]').click()`);
+      await sleep(1500);
+      const demo = await js(`(() => { const S = window.__msp.S; return { start: !document.querySelector('#start').classList.contains('hidden'), path: S.filePath, title: document.querySelector('#showname').textContent, songs: S.show.cues.filter((c) => c.type === 'audio').map((c) => c.file), missing: S.missing.size, fx: S.show.fixtures.length }; })()`);
+      check('Open Demo Show opens the demo untitled, with its songs and rig', !demo.start && demo.path === null && demo.title === 'Demo Show' && demo.songs.length >= 2 && demo.songs.every((f) => path.isAbsolute(f) && fs.existsSync(f)) && demo.missing === 0 && demo.fx > 0, JSON.stringify(demo));
+      let suggested = '';
+      const demoDir = path.join(tmp, 'My Demo');
+      dialog.showSaveDialog = async (_w, o) => { suggested = path.basename(o.defaultPath); return { canceled: false, filePath: path.join(tmp, 'My Demo.stageq') }; };
+      dialog.showMessageBox = async () => ({ response: 0 }); // Copy Audio to Folder
+      await js(`window.__msp.onMenu('save')`);
+      for (let i = 0; i < 50 && !fs.existsSync(path.join(demoDir, 'My Demo.stageq')); i++) await sleep(100);
+      await sleep(300);
+      const copied = fs.existsSync(path.join(demoDir, 'Audio')) ? fs.readdirSync(path.join(demoDir, 'Audio')).length : 0;
+      check('Saving the demo suggests its name and copies its songs into the show folder', suggested === 'Demo Show.stageq' && copied === demo.songs.length
+        && (await js(`window.__msp.S.show.cues.filter((c) => c.type === 'audio').every((c) => c.file.includes('My Demo'))`)), JSON.stringify({ suggested, copied }));
+      dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
+    }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
   } catch (e) {
     check('exception', false, e.stack || String(e));
