@@ -356,10 +356,10 @@ body.insp-swap #inspector { flex: 1; border: 0; border-radius: 0; }
    collapsed to a sliver in tablet Safari/WebView when the panel was small.) */
 body.insp-swap #timeline-panel.view-info #insp-slot-swap { flex: 1 1 auto; min-height: 96px; position: relative; }
 body.insp-swap #timeline-panel.view-info #insp-slot-swap > #inspector { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
-/* Cue info uses the full width: name + notes on top, then the field groups side by side, wrapping. */
+/* Cue info uses the full width: number + name and Notes each on their own full-width row (person asked), then the field groups side by side, wrapping. */
 html:not(.phone) body.insp-swap #timeline-panel.view-info #inspector { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 10px 32px; padding: 12px 14px; }
-html:not(.phone) body.insp-swap #timeline-panel.view-info #inspector .insp-head { flex: 1 1 420px; min-width: 300px; }
-html:not(.phone) body.insp-swap #timeline-panel.view-info #inspector label.notes { flex: 1 1 420px; }
+html:not(.phone) body.insp-swap #timeline-panel.view-info #inspector .insp-head { flex: 1 1 100%; }
+html:not(.phone) body.insp-swap #timeline-panel.view-info #inspector label.notes { flex: 1 1 100%; }
 html:not(.phone) body.insp-swap #timeline-panel.view-info #inspector .file { flex: 1 1 100%; order: 9; }
 html:not(.phone) body.insp-swap #timeline-panel.view-info #inspector p.muted { margin: 0; }
 body.insp-swap #timeline-panel.view-info #tl-wrap, body.insp-swap #timeline-panel.view-info #tl-events-scroll { display: none; }
