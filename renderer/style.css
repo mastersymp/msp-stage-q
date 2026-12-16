@@ -570,6 +570,8 @@ html.web #cuelist td { padding-top: 10px; padding-bottom: 10px; }
 /* no lighting rows in StageQ GO, so the bottom panel can get smaller and the cue list longer */
 html.web #timeline-panel, html.web body.insp-under #timeline-panel { min-height: 160px; }
 html.web #tl-wrap { min-height: 80px; }
+/* a finger dragging on the waveform seeks the song instead of scrolling the page */
+html.web #tl-canvas { touch-action: none; }
 #tl-show.hidden { display: none; }
 /* the cue info layout is chosen in Settings → Appearance (swap is standard, the rest legacy) */
 #insp-pos { display: none !important; }
@@ -655,6 +657,12 @@ html.phone #tab-perform.active { display: grid; grid-template-columns: 1fr; grid
 .p-playing .t { display: flex; justify-content: space-between; font-size: 22px; }
 .p-playing .t .rem { color: var(--ch); }
 .p-playing .now.paused .t { color: var(--muted); }
+.p-seek { position: relative; height: 26px; margin: 4px 0 2px; touch-action: none; cursor: pointer; }
+.p-seek::before { content: ''; position: absolute; left: 0; right: 0; top: 10px; height: 6px; border-radius: 3px; background: var(--panel2); }
+.p-seek .fill { position: absolute; left: 0; top: 10px; height: 6px; width: 0; border-radius: 3px; background: var(--msp-gradient); }
+.p-seek .knob { position: absolute; top: 1px; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px; background: #ff4d4d; box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+.p-playing .now.seeking .knob { width: 8px; margin-left: -4px; }
+.p-playing .now.seeking .t { color: #ff8080; }
 .p-standby { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
 .p-standby .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
 .p-standby .sb-name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-row: 2; }
