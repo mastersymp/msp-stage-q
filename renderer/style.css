@@ -141,6 +141,9 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 #tl-wrap { flex: 1; min-height: 140px; position: relative; }
 #tl-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
 #tl-events-scroll { max-height: 120px; overflow: auto; border-top: 1px solid var(--line); }
+#tl-events-scroll.empty { display: none !important; }
+/* the lighting list keeps its height; the waveform gets smaller first */
+#tl-events-scroll { flex: none; }
 #tl-events tr.sel td { background: var(--sel); }
 #tl-record.armed { background: #c62828; border-color: #c62828; color: #fff; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .6; } }

@@ -1159,6 +1159,7 @@ function renderTimelinePanel() {
     $('#tl-title').textContent = IS_WEB ? 'Waveform' : 'Lighting timeline';
     timeline.setCue({ peaks: null, duration: 0, events: [] });
     $('#tl-events tbody').innerHTML = '';
+    $('#tl-events-scroll').classList.add('empty');
     return;
   }
   $('#tl-title').textContent = `${IS_WEB ? 'Waveform' : 'Lighting timeline'}: ${c.number} ${c.name}`;
@@ -1192,6 +1193,8 @@ function renderEventTable() {
   const c = selectedCue();
   if (!c || c.type !== 'audio') return;
   const evs = [...(c.events || [])].sort((a, b) => a.time - b.time);
+  // no lighting on this cue yet: no empty table under the waveform
+  $('#tl-events-scroll').classList.toggle('empty', !evs.length);
   $('#tl-events tbody').innerHTML = evs.map((ev) => {
     const info = eventInfo(ev);
     const layer = isLayer(ev);

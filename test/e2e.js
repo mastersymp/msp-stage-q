@@ -301,6 +301,17 @@ app.whenReady().then(async () => {
       return hidden && tl.offsetHeight > 0 && document.querySelector('#tl-show').classList.contains('hidden');
     })()`);
     check('Hide panel gives the page to the cue list, Show waveform brings it back', hideOk);
+    // Dragging the bottom panel small never cuts off the lighting under the waveform (the list of looks stays in view).
+    const keepOk = await js(`(async () => {
+      const m = window.__msp, keep = { ...(m.prefs.panelSizes || {}) };
+      m.prefs.panelSizes = { ...keep, 'show-timeline': 120 }; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click();
+      await new Promise((r) => setTimeout(r, 300));
+      const p = document.querySelector('#timeline-panel').getBoundingClientRect(), ev = document.querySelector('#tl-events-scroll').getBoundingClientRect();
+      const res = { rows: document.querySelectorAll('#tl-events tbody tr').length, evH: ev.height, inside: ev.bottom <= p.bottom + 1, canvas: document.querySelector('#tl-canvas').clientHeight };
+      m.prefs.panelSizes = keep; document.querySelector('#tabs button[data-tab=live]').click(); document.querySelector('#tabs button[data-tab=show]').click();
+      return res;
+    })()`);
+    check('a small bottom panel keeps the lighting list and waveform in view', keepOk.rows > 0 && keepOk.evH > 40 && keepOk.inside && keepOk.canvas >= 60, JSON.stringify(keepOk));
     await js(`(() => { document.querySelector('#tl-view button[data-view="wave"]').click(); const sel = document.querySelector('#insp-pos'); sel.value = 'under'; sel.dispatchEvent(new Event('change')); })()`);
     await sleep(200);
     {

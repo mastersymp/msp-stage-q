@@ -8,7 +8,9 @@ export const SPLITS = [
   // Show
   { key: 'show-right', parent: 'show-top', target: 'right-col', axis: 'x', side: 'after', min: 280 },
   { key: 'show-mini', parent: 'right-col', target: 'mini-stage-panel', axis: 'y', side: 'after', min: 100 },
-  { key: 'show-timeline', parent: 'tab-show', target: 'timeline-panel', axis: 'y', side: 'after', min: 160 },
+  // kids: never shorter than its toolbar, the smallest waveform and the lighting list (so the
+  // looks on the timeline don't get cut off when the cue list is made big).
+  { key: 'show-timeline', parent: 'tab-show', target: 'timeline-panel', axis: 'y', side: 'after', min: 160, kids: true },
   // fit: never smaller than the cue info's own fields, so none get cut off.
   // grow: once the waveform is as small as it goes, keep going by making the timeline taller.
   { key: 'show-insp-bottom', parent: 'tab-show', target: 'insp-slot-bottom', axis: 'y', side: 'after', min: 60, fit: true },
@@ -50,6 +52,21 @@ function contentHeight(slot) {
   return Math.ceil(bottom + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0));
 }
 
+// The least height a column panel needs to show all it holds: stretchy parts (the waveform,
+// the cue info) at their smallest, the rest (toolbar, lighting list) at their size now.
+function kidsMin(el) {
+  const cs = getComputedStyle(el);
+  let need = ['borderTopWidth', 'borderBottomWidth', 'paddingTop', 'paddingBottom'].reduce((a, k) => a + (parseFloat(cs[k]) || 0), 0);
+  let n = 0;
+  for (const ch of el.children) {
+    if (!shown(ch) || ch.classList.contains('divider')) continue;
+    const ccs = getComputedStyle(ch);
+    need += parseFloat(ccs.flexGrow) > 0 ? (parseFloat(ccs.minHeight) || 0) : Math.max(parseFloat(ccs.minHeight) || 0, ch.getBoundingClientRect().height);
+    n++;
+  }
+  return Math.ceil(need + Math.max(0, n - 1) * (parseFloat(cs.rowGap) || 0));
+}
+
 export class PanelResizer {
   constructor({ get, set }) {
     this.get = get;   // () => { key: px }
@@ -72,7 +89,7 @@ export class PanelResizer {
     let fr = 0;
     const refit = () => { if (!fr && !this.dragging) fr = requestAnimationFrame(() => { fr = 0; this.fit(); }); };
     const mo = new MutationObserver(refit);
-    for (const { s, target } of this.items) if (s.fit) mo.observe(target, { childList: true, subtree: true });
+    for (const { s, target } of this.items) if (s.fit || s.kids) mo.observe(target, s.kids ? { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] } : { childList: true, subtree: true });
     window.addEventListener('resize', refit);
   }
 
@@ -106,6 +123,14 @@ export class PanelResizer {
         - [...host.children].filter((el) => el !== parent && shown(el) && !el.classList.contains('divider')).reduce((a, el) => a + (parseFloat(getComputedStyle(el).minHeight) || 0), 0);
       const usual = Math.min(parseFloat(cs.minHeight) || 0, Math.max(0, room));
       parent.style.minHeight = `${Math.ceil(Math.max(need, usual))}px`;
+    }
+    // Runs after the cue info's own fit (which also sets the timeline's smallest size), so both hold.
+    for (const { s, target } of this.items) {
+      if (!s.kids) continue;
+      const set = parseFloat(target.style.minHeight) || 0; // from the cue info fit just above
+      target.style.minHeight = '';
+      if (!shown(target)) continue;
+      target.style.minHeight = `${Math.max(set, kidsMin(target), parseFloat(getComputedStyle(target).minHeight) || 0)}px`;
     }
   }
 
@@ -155,7 +180,7 @@ export class PanelResizer {
     const give = nb ? Math.max(0, (horiz ? nb.getBoundingClientRect().width : nb.getBoundingClientRect().height) - OTHER_MIN) : room - OTHER_MIN - start;
     const max = Math.max(s.min, start + give + (g ? gMax - gStart : 0));
     // With `fit`, never smaller than what's inside it (cue info fields would get cut off).
-    const fitMin = s.fit ? contentHeight(target) : 0;
+    const fitMin = s.fit ? contentHeight(target) : s.kids ? kidsMin(target) : 0;
     const min = Math.max(s.min, Math.min(max, fitMin));
     let gLast = gStart;
     const setSize = (el, px) => {
