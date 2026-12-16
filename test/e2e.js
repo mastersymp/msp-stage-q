@@ -979,7 +979,7 @@ app.whenReady().then(async () => {
     await sleep(300);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/help.png', img.toPNG()));
     check('F1 opens help', await js(`!document.querySelector('#help').classList.contains('hidden')`));
-    // Saving a new show makes a show folder (like QLab) and asks what to do with the audio.
+    // Saving a new show makes a show folder and asks what to do with the audio.
     const { dialog } = require('electron');
     const showDir = path.join(tmp, 'My Show');
     const realSave = dialog.showSaveDialog, realBox = dialog.showMessageBox; let asked = '';

@@ -1,6 +1,6 @@
 # MSP StageQ
 
-Show playback for macOS and Windows. It plays audio cues like QLab and runs DMX-512 lighting that follows the song's playhead, much like a Show Buddy or Lightkey timeline. It also sends SMPTE LTC locked to each song.
+Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-512 lighting on a timeline that follows each song's playhead. It also sends SMPTE LTC locked to each song.
 
 ## What it does
 

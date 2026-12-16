@@ -429,7 +429,7 @@ async function go() {
   await fireCue(c);
 }
 
-// Pre-wait and post-wait (like QLab). A cue with a pre-wait counts down before it starts;
+// Pre-wait and post-wait. A cue with a pre-wait counts down before it starts;
 // the post-wait is how long after it the next cue fires (auto-continue: after this one
 // starts; auto-follow: after it ends). Stop all and Panic cancel any waits.
 const waits = new Map(); // cueId -> { kind: 'pre' | 'post', until, timer }
@@ -718,7 +718,7 @@ function fireLive(id) {
   const now = performance.now() / 1000;
   // Exclusive group: firing one releases the others in the same group.
   if (b.group) for (const [oid, L] of S.layers) { const o = buttonById(oid); if (oid !== id && o && o.group === b.group && L.releasedAt == null) releaseLive(oid); }
-  // Touching buttons take turns (like Lightkey): firing one releases the ones it touches.
+  // Touching buttons take turns: firing one releases the ones it touches.
   if (S.show.live.touchExclusive !== false) for (const oid of clusterOf(liveButtons(), id)) if (isLiveOn(oid)) releaseLive(oid);
   S.layers.delete(id); // re-insert so it's applied last (latest wins)
   S.layers.set(id, { start: now, fade: Math.max(0, Number(b.fade) || 0), releasedAt: null });
@@ -4704,7 +4704,7 @@ async function boot() {
       restored = !!r.ok;
       if (!r.ok) { toast(`Could not open ${basename(launchFile)}`, 'error'); showStart = !!startScreen; }
     } else if (startScreen && prefs.startScreen !== false) {
-      // Like QLab: pick a recent show or start a new one, rather than reopening the last one
+      // Pick a recent show or start a new one, rather than reopening the last one
       // (which may be on a drive that isn't plugged in).
       showStart = true;
     } else if (saved && saved.filePath && (await window.msp.fileExists(saved.filePath))) {
