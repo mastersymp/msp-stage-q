@@ -44,6 +44,8 @@ rx.bind(6454, '127.0.0.1');
 
 app.commandLine.appendSwitch('use-angle', 'swiftshader');
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+// Run as the packaged app would: with StageQ's own version, not Electron's.
+app.setVersion(require('../package.json').version);
 require('../main.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -101,6 +103,8 @@ app.whenReady().then(async () => {
       m.mutate(() => { c.events = [{ id: 'e1', time: 1, sceneId: 'red', fade: 0 }, { id: 'e2', time: 3, sceneId: 'blue', fade: 1 }]; });
       m.S.selectedCueId = c.id; m.renderAll(); })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/before.png', img.toPNG()));
+    const hv = await js(`document.getElementById('hdr-ver').textContent`);
+    check('version shown under the header logo', hv === `v${app.getVersion()}`, hv);
     await js(`window.__msp.go()`);
     await sleep(400);
     check('before first event lights are off', last && last[1] === 0, last && `[${last[0]},${last[1]},${last[3]}]`);

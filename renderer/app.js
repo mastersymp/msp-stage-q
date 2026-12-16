@@ -4670,6 +4670,7 @@ function wireBugReport() {
 
 async function boot() {
   if ($('#sp-ver') && window.msp.version) $('#sp-ver').textContent = `Version ${window.msp.version}`;
+  if ($('#hdr-ver') && window.msp.version) $('#hdr-ver').textContent = `v${window.msp.version}`;
   setUiTheme(uiTheme());
   audio = new AudioEngine();
   wireEvents();
