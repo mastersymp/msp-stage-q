@@ -136,19 +136,6 @@ const cueById = (id) => cues().find((c) => c.id === id);
 const cueIndex = (id) => cues().findIndex((c) => c.id === id);
 const scenesById = () => new Map(S.show.scenes.map((s) => [s.id, s]));
 const selectedCue = () => cueById(S.selectedCueId);
-// The cue the waveform shows. On the computer it's the selected cue. In StageQ GO, GO moves
-// standby on to the next cue, so while a song plays the waveform shows that song (with its
-// playhead, tap or drag to seek) and goes back to the standby cue when nothing plays.
-function waveformCue() {
-  const sel = selectedCue();
-  if (!IS_WEB || !S.runs.size || (sel && S.runs.has(sel.id))) return sel;
-  const runs = [...S.runs.values()];
-  for (let i = runs.length - 1; i >= 0; i--) {
-    const c = cueById(runs[i].cueId);
-    if (c && c.type === 'audio' && !runs[i].stopping) return c;
-  }
-  return sel;
-}
 
 const chasesById = () => new Map((S.show.chases || []).map((c) => [c.id, c]));
 const effectsById = () => new Map((S.show.effects || []).map((c) => [c.id, c]));
@@ -1159,7 +1146,7 @@ function onInspectorChange(e) {
 // ---------------------------------------------------------------- UI: timeline panel
 
 function renderTimelinePanel() {
-  const c = waveformCue();
+  const c = selectedCue();
   const panel = $('#timeline-panel');
   const isAudio = c && c.type === 'audio';
   panel.classList.toggle('disabled', !isAudio);
@@ -1170,14 +1157,12 @@ function renderTimelinePanel() {
   applyTimelineSnap();
   if (!isAudio) {
     $('#tl-title').textContent = IS_WEB ? 'Waveform' : 'Lighting timeline';
-    timeline._shownId = c ? c.id : null;
     timeline.setCue({ peaks: null, duration: 0, events: [] });
     $('#tl-events tbody').innerHTML = '';
     $('#tl-events-scroll').classList.add('empty');
     return;
   }
-  $('#tl-title').textContent = `${IS_WEB ? 'Waveform' : 'Lighting timeline'}: ${c.number} ${c.name}${IS_WEB && S.runs.has(c.id) && c.id !== S.selectedCueId ? '  ▶ playing' : ''}`;
-  timeline._shownId = c.id;
+  $('#tl-title').textContent = `${IS_WEB ? 'Waveform' : 'Lighting timeline'}: ${c.number} ${c.name}`;
   const peaks = audio.peaks.get(c.file);
   const sameCue = timeline._cueId === c.id;
   timeline._cueId = c.id;
@@ -1191,7 +1176,7 @@ function renderTimelinePanel() {
 }
 
 function applyTimelineSnap() {
-  const c = waveformCue();
+  const c = selectedCue();
   const g = S.tlGrid;
   let step = 0;
   if (S.tlSnap) {
@@ -1205,7 +1190,7 @@ function applyTimelineSnap() {
 }
 
 function renderEventTable() {
-  const c = waveformCue();
+  const c = selectedCue();
   if (!c || c.type !== 'audio') return;
   const evs = [...(c.events || [])].sort((a, b) => a.time - b.time);
   // no lighting on this cue yet: no empty table under the waveform
@@ -2859,15 +2844,10 @@ function uiLoop() {
     setText($('#clock-tc'), formatTc(chase.tc, S.show.settings.audio.ltcRate));
     if (!shown && S.lightSource.type === 'chase') { setText($('#clock-pos'), formatTime(S.lightSource.pos)); }
   }
-  if (IS_WEB) {
-    // the waveform follows the song that's playing (and goes back to standby after)
-    const wc = waveformCue();
-    if ((wc ? wc.id : null) !== (timeline._shownId ?? null)) renderTimelinePanel();
-  }
-  const wsel = IS_WEB ? waveformCue() : sel;
-  if (wsel && wsel.type === 'audio') {
-    const run = S.runs.get(wsel.id);
-    timeline.setPlayhead(run ? audio.position(run) : S.lightSource.type === 'chase' && S.lightSource.cueId === wsel.id ? S.lightSource.pos : null);
+  // the waveform and Cue info follow the selected cue (StageQ GO too)
+  if (sel && sel.type === 'audio') {
+    const run = S.runs.get(sel.id);
+    timeline.setPlayhead(run ? audio.position(run) : S.lightSource.type === 'chase' && S.lightSource.cueId === sel.id ? S.lightSource.pos : null);
   }
   setText($('#pause-btn'), runs.length && runs.every((r) => r.paused) ? 'Resume' : 'Pause');
   $('#tl-record').classList.toggle('armed', S.record);
@@ -3415,7 +3395,7 @@ function wireEvents() {
   // timeline
   timeline = new Timeline($('#tl-canvas'), {
     onScrub: (t) => {
-      const c = waveformCue(); if (!c) return;
+      const c = selectedCue(); if (!c) return;
       S.focus = 'timeline';
       const run = S.runs.get(c.id);
       if (run) {
@@ -3439,7 +3419,7 @@ function wireEvents() {
     },
     // Start / end / fade / volume handles on the waveform: live while dragging, one undo step at the end.
     onTrimming: (v, what) => {
-      const c = waveformCue(); if (!c || c.type !== 'audio') return;
+      const c = selectedCue(); if (!c || c.type !== 'audio') return;
       Object.assign(c, v);
       const run = S.runs.get(c.id);
       if (run) {
@@ -3449,7 +3429,7 @@ function wireEvents() {
       if (c.id === S.selectedCueId) syncInspectorTrim(c);
     },
     onTrimCommit: (v, before) => {
-      const c = waveformCue(); if (!c) return;
+      const c = selectedCue(); if (!c) return;
       Object.assign(c, before);
       mutate(() => { Object.assign(c, v); });
       const run = S.runs.get(c.id);
@@ -3482,10 +3462,10 @@ function wireEvents() {
     if (!S.tlSnap) { S.tlSnap = true; localStorage.setItem('msp-tl-snap', '1'); }
     applyTimelineSnap(); timeline.draw();
   });
-  $('#tl-add').addEventListener('click', () => { const c = waveformCue(); if (c) addEventAt(currentTimeForCue(c)); });
+  $('#tl-add').addEventListener('click', () => { const c = selectedCue(); if (c) addEventAt(currentTimeForCue(c)); });
   $('#tl-record').addEventListener('click', () => { S.record = !S.record; toast(S.record ? 'Record armed: press 1-9 to drop looks at the playhead' : 'Record off'); });
   $('#tl-preview').addEventListener('change', (e) => setPreview(e.target.checked));
-  $('#tl-play-cursor').addEventListener('click', () => { const c = waveformCue(); if (c && c.type === 'audio') fireCue(c, S.cursor.get(c.id) || 0); });
+  $('#tl-play-cursor').addEventListener('click', () => { const c = selectedCue(); if (c && c.type === 'audio') fireCue(c, S.cursor.get(c.id) || 0); });
   $('#tl-zoom-in').addEventListener('click', () => timeline.zoom(1 / 1.5, timeline.playhead ?? undefined));
   $('#tl-zoom-out').addEventListener('click', () => timeline.zoom(1.5, timeline.playhead ?? undefined));
   $('#tl-fit').addEventListener('click', () => timeline.fit());
