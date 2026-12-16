@@ -35,9 +35,15 @@ export class Timeline {
     this.snapStep = 0;     // seconds; 0 = snapping off
     this.gridOrigin = 0;
     this.guide = null;     // { t, kind: 'grid'|'marker'|null }
-    canvas.addEventListener('mousedown', (e) => this.onDown(e));
-    window.addEventListener('mousemove', (e) => this.onMove(e));
-    window.addEventListener('mouseup', (e) => this.onUp(e));
+    // Pointer events so a finger or pen can drag too (StageQ GO on a tablet): tap or drag on the
+    // waveform to seek. The mouse works exactly as before.
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') { try { canvas.setPointerCapture(e.pointerId); } catch { /* */ } }
+      this.onDown(e);
+    });
+    window.addEventListener('pointermove', (e) => this.onMove(e));
+    window.addEventListener('pointerup', (e) => this.onUp(e));
+    window.addEventListener('pointercancel', (e) => this.onUp(e));
     canvas.addEventListener('dblclick', (e) => this.onDbl(e));
     canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     canvas.addEventListener('contextmenu', (e) => {
@@ -504,9 +510,20 @@ export class Timeline {
     // playhead
     if (this.playhead != null) {
       const px = Math.round(this.tx(this.playhead)) + 0.5;
-      g.strokeStyle = '#ff4d4d'; g.lineWidth = 2;
+      g.strokeStyle = '#ff4d4d'; g.lineWidth = isWeb() ? 3 : 2;
       g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
       g.lineWidth = 1;
+      if (isWeb()) {
+        // StageQ GO: a handle on the ruler and the time, easy to see and to grab on a tablet
+        g.fillStyle = '#ff4d4d';
+        g.beginPath(); g.moveTo(px - 8, 0); g.lineTo(px + 8, 0); g.lineTo(px, 12); g.closePath(); g.fill();
+        const txt = formatTime(Math.max(0, this.playhead));
+        g.font = '600 12px "IBM Plex Mono", monospace';
+        const tw = g.measureText(txt).width + 10;
+        const lx = px + 6 + tw > W ? px - 6 - tw : px + 6;
+        g.fillRect(lx, 2, tw, 17);
+        g.fillStyle = '#fff'; g.fillText(txt, lx + 5, 15);
+      }
     }
   }
 }
