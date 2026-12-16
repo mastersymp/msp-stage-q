@@ -104,6 +104,7 @@ function buildMenu() {
         { label: 'Open Show…', accelerator: 'CmdOrCtrl+O', click: () => sendMenu('open') },
         { label: 'Open Recent', submenu: recentMenu() },
         { label: 'Start Screen…', click: () => sendMenu('start-screen') },
+        { label: 'Open Demo Show', click: () => sendMenu('open-demo') },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenu('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenu('save-as') },
@@ -135,6 +136,7 @@ function buildMenu() {
       submenu: [
         { label: 'How to Use MSP StageQ', accelerator: 'F1', registerAccelerator: false, click: () => sendMenu('help') },
         { label: 'Keyboard Shortcuts', click: () => sendMenu('shortcuts') },
+        { label: 'Open Demo Show', click: () => sendMenu('open-demo') },
         { type: 'separator' },
         { label: 'Check for Updates…', click: () => sendMenu('check-updates') },
         { label: 'MSP StageQ on GitHub', click: () => shell.openExternal('https://github.com/mastersymp/msp-stage-q') },
@@ -213,6 +215,20 @@ ipcMain.handle('show:open-path', async (_e, file) => {
   if (!res.error) rememberShow(res.path, res.data);
   return res;
 });
+// The demo show that ships with the app (demo/, built by tools/build-demo.mjs). It opens as an
+// untitled show, so the copy inside the app is never saved over; its songs are linked from there.
+const demoDir = () => (app.isPackaged ? path.join(process.resourcesPath, 'demo') : path.join(__dirname, 'demo'));
+ipcMain.handle('demo:open', async () => {
+  const dir = demoDir();
+  const data = JSON.parse(await fs.readFile(path.join(dir, 'Demo Show.stageq'), 'utf8'));
+  for (const c of data.cues || []) {
+    if (c && c.type === 'audio' && c.file && !path.isAbsolute(c.file)) c.file = path.join(dir, c.file);
+  }
+  delete data.demo;
+  log('info', 'show', 'demo show opened');
+  return { data, path: null };
+});
+
 ipcMain.handle('recent:list', () => recent.list());
 ipcMain.handle('recent:remove', async (_e, file) => { await recent.remove(String(file || '')); buildMenu(); return true; });
 ipcMain.handle('recent:clear', async () => { await recent.clear(); buildMenu(); return true; });
@@ -242,7 +258,8 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
       title: 'Save show',
       message: 'StageQ makes a folder with this name for the show and its audio.',
       nameFieldLabel: 'Show name:',
-      defaultPath: target ? path.join(path.dirname(path.dirname(target)), path.basename(target)) : path.join(app.getPath('documents'), 'Untitled.stageq'),
+      defaultPath: target ? path.join(path.dirname(path.dirname(target)), path.basename(target))
+        : path.join(app.getPath('documents'), `${String(data.name || 'Untitled').replace(/[\\/:*?"<>|]/g, '-')}.stageq`),
       filters: [{ name: 'MSP StageQ show', extensions: ['stageq'] }],
     });
     if (r.canceled || !r.filePath) return null;

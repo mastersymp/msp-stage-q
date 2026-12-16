@@ -256,7 +256,7 @@ function redo() {
 }
 
 function updateTitle() {
-  const name = S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show';
+  const name = S.filePath ? stripExt(basename(S.filePath)) : (S.show.name || 'Untitled show');
   // e.g. "test (edited) — MSP StageQ 0.13.1"
   document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
   $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
@@ -2940,6 +2940,18 @@ async function openShowDialog() {
   openedShow(r);
   return true;
 }
+// The demo show that comes with StageQ. It opens untitled, so Save asks where to keep your own copy.
+async function openDemoShow() {
+  if (!window.msp.openDemo || !(await confirmDiscard())) return false;
+  let r;
+  try { r = await window.msp.openDemo(); } catch (e) {
+    toast(`Could not open the demo show: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
+    return false;
+  }
+  loadShowData({ ...r.data, name: r.data.name || 'Demo Show' }, null);
+  toast('Demo show opened. Press GO (Space) to run each cue. Save to keep your own copy.');
+  return true;
+}
 async function restoreBackup() {
   if (!(await confirmDiscard())) return false;
   const r = await window.msp.openBackup();
@@ -2958,6 +2970,7 @@ function wireStartScreen() {
       newShow: async () => { if (!(await confirmDiscard())) return false; loadShowData(newShow(), null); return true; },
       openShow: openShowDialog,
       newFromTemplate: () => loadLightingTemplate(true),
+      openDemo: openDemoShow,
       restoreBackup,
       openPath: (p) => openShowPath(p),
       reveal: (p) => window.msp.reveal(p),
@@ -2983,6 +2996,7 @@ async function saveShow(saveAs) {
   if (r.audioFolder !== undefined) S.show.audioFolder = r.audioFolder;
   applyAudioMoves(r.audio ? r.audio.map : {});
   S.filePath = r.path; S.dirty = false;
+  delete S.show.name; // the demo's name was only the suggested file name
   updateTitle();
   writeAutosave();
   backupNow('save');
@@ -3066,6 +3080,7 @@ async function onMenu(cmd) {
   if (cmd === 'new') { if (await confirmDiscard()) { loadShowData(newShow(), null); } }
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
+  else if (cmd === 'open-demo') openDemoShow();
   else if (cmd === 'save') saveShow(false);
   else if (cmd === 'save-as') saveShow(true);
   else if (cmd === 'save-rig') saveLightingTemplate();

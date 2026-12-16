@@ -46,7 +46,7 @@ export function metaText(e) {
 }
 
 export class StartScreen {
-  // api: window.msp. actions: { newShow, openShow, newFromTemplate, restoreBackup, openPath(path) → {ok} | {error, state},
+  // api: window.msp. actions: { newShow, openShow, newFromTemplate, restoreBackup, openDemo, openPath(path) → {ok} | {error, state},
   // reveal(path), menu(x, y, items) }. prefs: { get(), set(on) } for "Show at launch".
   constructor({ root, api, actions, prefs, version }) {
     this.root = root; this.api = api; this.actions = actions; this.prefs = prefs;
@@ -59,6 +59,7 @@ export class StartScreen {
           <button class="primary" data-act="new">New Show</button>
           <button data-act="open">Open Show…</button>
           <button data-act="template">New from Lighting Template…</button>
+          <button data-act="demo" title="A short show with songs and lighting already cued, to try StageQ out">Open Demo Show</button>
           <button data-act="backup">Restore from Backup…</button>
           <div class="spacer"></div>
           <label class="small"><input type="checkbox" id="sq-at-launch" /> Show this screen when StageQ opens</label>
@@ -189,7 +190,7 @@ export class StartScreen {
       if (await a.openShow()) { if (old) await this.api.removeRecent(old); this.hide(); }
       return;
     }
-    const fn = { new: a.newShow, open: a.openShow, template: a.newFromTemplate, backup: a.restoreBackup }[act];
+    const fn = { new: a.newShow, open: a.openShow, template: a.newFromTemplate, backup: a.restoreBackup, demo: a.openDemo }[act];
     if (fn && (await fn())) this.hide();
   }
 

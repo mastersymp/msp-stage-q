@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('msp', {
   fileExists: (p) => ipcRenderer.invoke('file:exists', p),
   openShow: () => ipcRenderer.invoke('show:open'),
   openShowPath: (p) => ipcRenderer.invoke('show:open-path', p),
+  openDemo: () => ipcRenderer.invoke('demo:open'),
   recentShows: () => ipcRenderer.invoke('recent:list'),
   removeRecent: (p) => ipcRenderer.invoke('recent:remove', p),
   clearRecent: () => ipcRenderer.invoke('recent:clear'),
