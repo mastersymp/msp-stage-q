@@ -22,8 +22,30 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # The computer app only builds and releases when package.json's "version" is new (no
+  # v<version> release yet). StageQ GO has its own "goVersion": a GO-only change on main
+  # publishes just the web app (see the go job), with no new Mac/Windows release.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.p.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ] && gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release v$v already exists: computer app unchanged, skipping its builds"
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
-    needs: test
+    needs: [test, plan]
+    if: needs.plan.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -62,8 +84,8 @@ jobs:
   # It runs even if one Mac build was cancelled, but only publishes when the
   # Windows installer and both Mac installers are all there.
   release:
-    if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: build
+    if: always() && needs.plan.outputs.desktop == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [plan, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,6 +121,7 @@ jobs:
       - name: Publish StageQ GO to the download site
         run: |
           node tools/build-web.js
+          gv=$(node -p "require('./package.json').goVersion || require('./package.json').version")
           git fetch --depth 1 origin gh-pages
           git worktree add --detach ../site FETCH_HEAD
           rm -rf ../site/app
@@ -106,5 +129,27 @@ jobs:
           cd ../site
           git add -A app
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "StageQ GO v${{ steps.ver.outputs.version }}"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "StageQ GO v$gv"
+          git push origin HEAD:gh-pages
+
+  # GO-only update: the computer app's version already has its release, so publish just
+  # StageQ GO (goVersion) to the download site, without waiting for any Mac build.
+  go:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.desktop == 'false'
+    needs: [test, plan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish StageQ GO to the download site
+        run: |
+          node tools/build-web.js
+          gv=$(node -p "require('./package.json').goVersion || require('./package.json').version")
+          git fetch --depth 1 origin gh-pages
+          git worktree add --detach ../site FETCH_HEAD
+          rm -rf ../site/app
+          cp -r dist-web ../site/app
+          cd ../site
+          git add -A app
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "StageQ GO v$gv"
           git push origin HEAD:gh-pages
