@@ -1866,7 +1866,10 @@ function setSceneChannel(sc, fx, ci, value, opts = {}) {
   const name = fixtureChannels(fx)[ci];
   const targets = S.selectedFixtures.has(fx.id) && !opts.only ? S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)) : [fx];
   for (const t of targets) {
-    const idx = t === fx ? ci : fixtureChannels(t).findIndex((n) => n.toLowerCase() === name.toLowerCase());
+    // same place first, so section 3's Red moves section 3 on the other bars too
+    const same = (n) => String(n || '').toLowerCase() === name.toLowerCase();
+    const chs = fixtureChannels(t);
+    const idx = same(chs[ci]) ? ci : chs.findIndex(same);
     if (idx < 0) continue;
     sc.values = sc.values || {};
     sc.values[t.id] = sc.values[t.id] || {};

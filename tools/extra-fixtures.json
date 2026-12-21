@@ -1,0 +1,276 @@
+[
+ {
+  "m": "Mczaithum",
+  "n": "GM-12LM Light Bar",
+  "k": "mczaithum/gm-12lm",
+  "cat": [
+   "Color Changer"
+  ],
+  "modes": [
+   {
+    "n": "6-channel",
+    "s": "6ch",
+    "c": [
+     "Dimmer",
+     "Strobe",
+     "Red",
+     "Green",
+     "Blue",
+     "White"
+    ]
+   },
+   {
+    "n": "9-channel",
+    "s": "9ch",
+    "c": [
+     "Dimmer",
+     "Strobe",
+     "Red",
+     "Green",
+     "Blue",
+     "White",
+     "Mode",
+     "Speed",
+     "Effect colour"
+    ],
+    "r": {
+     "6": 0,
+     "8": 1
+    }
+   },
+   {
+    "n": "16-channel (4 sections)",
+    "s": "16ch",
+    "c": [
+     "Red",
+     "Green",
+     "Blue",
+     "White",
+     "Red",
+     "Green",
+     "Blue",
+     "White",
+     "Red",
+     "Green",
+     "Blue",
+     "White",
+     "Red",
+     "Green",
+     "Blue",
+     "White"
+    ]
+   },
+   {
+    "n": "18-channel (4 sections)",
+    "s": "18ch",
+    "c": [
+     "Dimmer",
+     "Strobe",
+     "Red",
+     "Green",
+     "Blue",
+     "White",
+     "Red",
+     "Green",
+     "Blue",
+     "White",
+     "Red",
+     "Green",
+     "Blue",
+     "White",
+     "Red",
+     "Green",
+     "Blue",
+     "White"
+    ]
+   }
+  ],
+  "rt": [
+   [
+    [
+     0,
+     9,
+     "No function (DMX colour)"
+    ],
+    [
+     10,
+     19,
+     "Fixed colour (pick with Speed)"
+    ],
+    [
+     20,
+     29,
+     "Breathe"
+    ],
+    [
+     30,
+     39,
+     "Jump"
+    ],
+    [
+     40,
+     49,
+     "Fade"
+    ],
+    [
+     50,
+     59,
+     "Pulse"
+    ],
+    [
+     60,
+     69,
+     "Chase 1"
+    ],
+    [
+     70,
+     79,
+     "Chase 2"
+    ],
+    [
+     80,
+     89,
+     "Chase 3"
+    ],
+    [
+     90,
+     99,
+     "Chase 4"
+    ],
+    [
+     100,
+     109,
+     "Chase 5"
+    ],
+    [
+     110,
+     119,
+     "Chase 6"
+    ],
+    [
+     120,
+     129,
+     "Chase 7"
+    ],
+    [
+     130,
+     139,
+     "Chase 8"
+    ],
+    [
+     140,
+     149,
+     "Chase 9"
+    ],
+    [
+     150,
+     159,
+     "Chase 10"
+    ],
+    [
+     160,
+     169,
+     "Chase 11"
+    ],
+    [
+     170,
+     179,
+     "Chase 12"
+    ],
+    [
+     180,
+     189,
+     "Chase 13"
+    ],
+    [
+     190,
+     199,
+     "Chase 14"
+    ],
+    [
+     200,
+     209,
+     "Chase 15"
+    ],
+    [
+     210,
+     229,
+     "Chase 16"
+    ],
+    [
+     230,
+     233,
+     "Sound active 1"
+    ],
+    [
+     234,
+     237,
+     "Sound active 2"
+    ],
+    [
+     238,
+     241,
+     "Sound active 3"
+    ],
+    [
+     242,
+     245,
+     "Sound active 4"
+    ],
+    [
+     246,
+     249,
+     "Sound active 5"
+    ],
+    [
+     250,
+     255,
+     "Sound active 6"
+    ]
+   ],
+   [
+    [
+     0,
+     31,
+     "Default colours"
+    ],
+    [
+     32,
+     63,
+     "Red"
+    ],
+    [
+     64,
+     95,
+     "Green"
+    ],
+    [
+     96,
+     127,
+     "Blue"
+    ],
+    [
+     128,
+     159,
+     "Yellow"
+    ],
+    [
+     160,
+     191,
+     "Purple"
+    ],
+    [
+     192,
+     223,
+     "Cyan"
+    ],
+    [
+     224,
+     255,
+     "White"
+    ]
+   ]
+  ],
+  "ba": 35.0
+ }
+]

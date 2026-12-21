@@ -12,6 +12,9 @@ the grand master work on library fixtures. A shutter that is closed at 0 gets an
 DMX range does different things (0-10 off, 11-255 strobe...) carry those ranges
 with a short label each, for the look editor. Moving heads carry their pan / tilt
 range in degrees ('pt') and fixtures their beam angle ('ba') for the stage views.
+
+Fixtures the Open Fixture Library doesn't have, typed in from their manuals, live in
+tools/extra-fixtures.json (same format as library.json) and are added in brand order.
 """
 import json, os, sys, re
 
@@ -123,6 +126,17 @@ def motion(d):
     if mm and len(mm) == 2 and mm[1]: extra['ba'] = round((mm[0] + mm[1]) / 2, 1)
     return extra
 
+def brand(f):
+    return f['k'].split('/')[0]
+
+# Put our own fixtures in by brand, after any the library already has from that brand.
+def add_extras(lib, extras):
+    for f in extras:
+        lib = [x for x in lib if x['k'] != f['k']]
+        at = next((i for i, x in enumerate(lib) if brand(x) > brand(f)), len(lib))
+        lib.insert(at, f)
+    return lib
+
 def build(ofl):
     mans = json.load(open(os.path.join(ofl, 'fixtures', 'manufacturers.json')))
     out = []
@@ -176,6 +190,7 @@ def build(ofl):
 if __name__ == '__main__':
     ofl = sys.argv[1]
     lib, skipped = build(ofl)
+    lib = add_extras(lib, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extra-fixtures.json'))))
     dest = os.path.join(os.path.dirname(__file__), '..', 'renderer', 'fixtures', 'library.json')
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     json.dump({'source': 'Open Fixture Library (MIT), https://open-fixture-library.org', 'count': len(lib), 'fixtures': lib}, open(dest, 'w'), separators=(',', ':'))
