@@ -54,8 +54,11 @@ export class Timeline {
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
-  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, keepView }) {
+  // blank: a cue with no audio (stop / light cue) shows an empty timeline as long as its fade,
+  // { label, ramp: 'down' | 'up' | 'none', color }. No waveform, handles or lighting lane.
+  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, keepView, blank }) {
     if (this.drag && this.drag.type === 'trim') return; // don't fight the handle being dragged
+    this.blank = blank || null;
     this.fadeIn = Number(fadeIn) || 0;
     this.fadeOut = Number(fadeOut) || 0;
     this.volumeDb = Number(volumeDb) || 0;
@@ -129,7 +132,38 @@ export class Timeline {
   // ---- trim / fade / volume handles on the waveform
   get endEff() { return this.endAt > 0 && this.endAt < this.duration ? this.endAt : this.duration; }
   get waveTop() { return RULER; }
-  laneH() { return isWeb() || !this.events.length ? 0 : LANE; }
+  laneH() { return isWeb() || !this.events.length || this.blank ? 0 : LANE; }
+
+  // Stop / light cues: a ruler as long as the fade, the fade drawn as a ramp, and what the cue does.
+  drawBlank(g, W, H) {
+    const b = this.blank;
+    const top = RULER, bot = H - 8;
+    const x1 = this.tx(this.duration);
+    g.fillStyle = hexA(b.color || '#d4a800', 0.16);
+    g.strokeStyle = hexA(b.color || '#d4a800', 0.8);
+    g.lineWidth = 2;
+    g.beginPath();
+    if (b.ramp === 'up') { g.moveTo(0, bot); g.lineTo(x1, top + 6); g.lineTo(W, top + 6); g.lineTo(W, bot); }
+    else if (b.ramp === 'down') { g.moveTo(0, top + 6); g.lineTo(x1, bot); g.lineTo(0, bot); }
+    else { g.moveTo(0, top + 6); g.lineTo(x1, top + 6); g.lineTo(x1, bot); g.lineTo(0, bot); }
+    g.closePath(); g.fill();
+    g.beginPath();
+    if (b.ramp === 'up') { g.moveTo(0, bot); g.lineTo(x1, top + 6); g.lineTo(W, top + 6); }
+    else if (b.ramp === 'down') { g.moveTo(0, top + 6); g.lineTo(x1, bot); }
+    else { g.moveTo(0, top + 6); g.lineTo(x1, top + 6); }
+    g.stroke(); g.lineWidth = 1;
+    g.fillStyle = '#1c1c16'; g.fillRect(0, 0, W, RULER);
+    g.fillStyle = '#a3a394'; g.strokeStyle = '#3a3a30';
+    g.font = '10px Figtree, system-ui, sans-serif';
+    const step = niceStep(this.viewDur / (W / 90));
+    for (let t = Math.ceil(this.viewStart / step) * step; t <= this.viewStart + this.viewDur; t += step) {
+      const x = Math.round(this.tx(t)) + 0.5;
+      g.beginPath(); g.moveTo(x, RULER - 6); g.lineTo(x, RULER); g.stroke();
+      g.fillText(formatTime(t, step < 1), x + 3, 13);
+    }
+    g.fillStyle = '#e8e6da'; g.font = '13px Figtree, system-ui, sans-serif';
+    g.fillText(b.label || '', 14, top + 26);
+  }
   get waveBot() { return this.h - this.laneH(); }
   // Fader-style taper: more room near 0 dB, silent at the bottom, +12 dB at the top.
   volY(db = this.volumeDb) {
@@ -150,7 +184,7 @@ export class Timeline {
     };
   }
   hitTrim(e) {
-    if (!this.duration || this.handles === false) return null;
+    if (!this.duration || this.handles === false || this.blank) return null;
     const { x, y } = this.evtX(e);
     if (y < this.waveTop || y > this.waveBot) return null;
     const p = this.trimPoints();
@@ -169,12 +203,13 @@ export class Timeline {
     if (!LANE) return null;
     const laneTop = this.h - LANE;
     if (y >= laneTop && y < laneTop + ROW) {
-      // chase/effect blocks: right edge resizes
+      // chase/effect blocks: either edge resizes (the left edge moves the start, the end stays put)
       for (let i = this.events.length - 1; i >= 0; i--) {
         const ev = this.events[i];
         if (!isLayer(ev)) continue;
         const x0 = this.tx(ev.time), x1 = this.tx(ev.time + (Number(ev.length) || 0));
         if (x >= x1 - 6 && x <= x1 + 3) return { ev, part: 'resize' };
+        if (x1 - x0 >= 14 && x >= x0 - 3 && x <= x0 + 6) return { ev, part: 'resizeL' };
         if (x >= x0 - 2 && x <= x1) return { ev, part: 'move' };
       }
       return null;
@@ -194,7 +229,7 @@ export class Timeline {
   }
 
   onDown(e) {
-    if (e.button !== 0 || !this.duration) return;
+    if (e.button !== 0 || !this.duration || this.blank) return;
     const trim = this.hitTrim(e);
     if (trim) {
       this.drag = { type: 'trim', what: trim, before: this.trimValues(), startX: this.evtX(e).x, startY: this.evtX(e).y, moved: false };
@@ -225,7 +260,7 @@ export class Timeline {
         if (trim) { this.canvas.style.cursor = trim === 'vol' ? 'ns-resize' : trim === 'fadeIn' || trim === 'fadeOut' ? 'grab' : 'ew-resize'; this.hover = trim; this.draw(); return; }
         if (this.hover) { this.hover = null; this.draw(); }
         const hit = this.hitEvent(e);
-        this.canvas.style.cursor = hit ? (hit.part === 'resize' ? 'ew-resize' : 'grab') : 'default';
+        this.canvas.style.cursor = hit ? (hit.part === 'resize' || hit.part === 'resizeL' ? 'ew-resize' : 'grab') : 'default';
       }
       return;
     }
@@ -261,7 +296,7 @@ export class Timeline {
       this.cb.onTrimming && this.cb.onTrimming(this.trimValues(), d.what);
       return;
     }
-    if (d.type === 'move' || d.type === 'resize') {
+    if (d.type === 'move' || d.type === 'resize' || d.type === 'resizeL') {
       if (Math.abs(x - d.startX) > 2) d.moved = true;
       if (!d.moved) return;
       const dt = ((x - d.startX) / this.w) * this.viewDur;
@@ -277,6 +312,13 @@ export class Timeline {
         }
         d.ev.time = Math.max(0, Math.min(this.duration, Math.round(s.t * 1000) / 1000));
         this.guide = { t: d.ev.time, kind: s.kind || this.isAligned(d.ev.time, d.ev.id) };
+      } else if (d.type === 'resizeL') {
+        const end = d.before.time + (Number(d.before.length) || 0);
+        const s = this.snap(Math.max(0, Math.min(end - 0.1, d.before.time + dt)), d.ev.id, free);
+        const t = Math.max(0, Math.min(end - 0.1, Math.round(s.t * 1000) / 1000));
+        d.ev.time = t;
+        d.ev.length = Math.round((end - t) * 1000) / 1000;
+        this.guide = { t, kind: s.kind || this.isAligned(t, d.ev.id) };
       } else {
         const end = d.before.time + (Number(d.before.length) || 0) + dt;
         const s = this.snap(Math.min(this.duration, end), d.ev.id, free);
@@ -298,12 +340,12 @@ export class Timeline {
     this.drag = null;
     this.guide = null;
     if (d.type === 'trim') { if (d.moved) this.cb.onTrimCommit && this.cb.onTrimCommit(this.trimValues(), d.before); this.draw(); return; }
-    if ((d.type === 'move' || d.type === 'resize') && d.moved) this.cb.onCommit && this.cb.onCommit(d.ev, d.before);
+    if ((d.type === 'move' || d.type === 'resize' || d.type === 'resizeL') && d.moved) this.cb.onCommit && this.cb.onCommit(d.ev, d.before);
     this.draw();
   }
 
   onDbl(e) {
-    if (!this.duration) return;
+    if (!this.duration || this.blank) return;
     const hit = this.hitEvent(e);
     if (hit) { this.cb.onEditEvent && this.cb.onEditEvent(hit.ev.id); return; }
     const raw = Math.max(0, this.xt(this.evtX(e).x));
@@ -356,6 +398,7 @@ export class Timeline {
       g.fillText(document.documentElement.classList.contains('web') ? 'Select an audio cue to see its waveform' : 'Select an audio cue to see its waveform and lighting timeline', 16, H / 2);
       return;
     }
+    if (this.blank) { this.drawBlank(g, W, H); return; }
     const LANE = this.laneH();
     const waveTop = RULER, waveBot = H - LANE;
     const mid = (waveTop + waveBot) / 2, amp = (waveBot - waveTop) / 2 - 4;
@@ -455,9 +498,10 @@ export class Timeline {
         g.beginPath(); g.moveTo(x0, laneTop + 3); g.lineTo(x0 + Math.min(fpx, bw / 2), laneTop + 3); g.lineTo(x0, laneTop + ROW - 3); g.fill();
         g.beginPath(); g.moveTo(x1, laneTop + 3); g.lineTo(x1 - Math.min(fpx, bw / 2), laneTop + 3); g.lineTo(x1, laneTop + ROW - 3); g.fill();
       }
-      // resize handle
+      // resize handles, both ends
       g.fillStyle = 'rgba(255,255,255,0.5)';
       g.fillRect(x1 - 3, laneTop + 7, 2, ROW - 14);
+      if (bw >= 14) g.fillRect(x0 + 1, laneTop + 7, 2, ROW - 14);
       g.save(); g.beginPath(); g.rect(x0, laneTop, bw - 6, ROW); g.clip();
       g.fillStyle = textOn(info.color);
       g.fillText(`${info.kind === 'chase' ? '↻ ' : '✦ '}${info.name}`, x0 + 6, laneTop + ROW / 2 + 4);

@@ -36,3 +36,25 @@ test('every effect preset builds', () => {
     assert.equal(e.type, p.type); assert.equal(e.bpm, 128); assert.equal(e.name, p.name);
   }
 });
+
+import { fixtureChannels } from '../renderer/engine.js';
+const chName = (f, i) => fixtureChannels(f)[i];
+
+test('colour chase presets only set colour; intensity presets only set dimmers', () => {
+  const rig = [
+    { id: 'a', name: 'Par A', profile: 'drgb', address: 1, stage: { x: 0.1 } },
+    { id: 'b', name: 'Par B', profile: 'drgb', address: 5, stage: { x: 0.9 } },
+  ];
+  for (const p of CHASE_PRESETS) {
+    const r = buildChasePreset(p.key, { fixtures: rig, scenes: [], uid });
+    for (const sc of r.scenes) for (const [fid, vals] of Object.entries(sc.values)) {
+      const f = rig.find((x) => x.id === fid);
+      for (const i of Object.keys(vals)) {
+        const n = chName(f, Number(i));
+        if (p.kind === 'colour') assert.notEqual(n, 'Dimmer', `${p.key}: ${sc.name}`);
+        else assert.equal(n, 'Dimmer', `${p.key}: ${sc.name}`);
+      }
+    }
+    assert.equal(!!r.chase.dimmerUp, p.kind === 'colour', p.key);
+  }
+});

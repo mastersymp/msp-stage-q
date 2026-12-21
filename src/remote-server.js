@@ -13,7 +13,7 @@ const { WebSocketServer } = require('ws');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 // Commands a remote may send. Anything else is ignored.
-const COMMANDS = new Set(['go', 'stopAll', 'stopCue', 'endLoop', 'pause', 'panic', 'house', 'blackout', 'standbyUp', 'standbyDown', 'standby', 'fire', 'stop', 'livePress', 'liveRelease', 'releaseLive']);
+const COMMANDS = new Set(['go', 'stopAll', 'stopCue', 'endLoop', 'pause', 'panic', 'house', 'blackout', 'standbyUp', 'standbyDown', 'standby', 'fire', 'stop', 'livePress', 'liveRelease', 'releaseLive', 'pauseCue', 'tempo']);
 
 function cleanCommand(msg) {
   if (!msg || typeof msg !== 'object' || !COMMANDS.has(msg.cmd)) return null;
@@ -24,6 +24,11 @@ function cleanCommand(msg) {
     out.id = id;
   }
   if (['standby', 'fire', 'stop', 'livePress', 'liveRelease'].includes(out.cmd) && !out.id) return null;
+  if (out.cmd === 'tempo') {
+    const bpm = Number(msg.bpm);
+    if (!Number.isFinite(bpm) || bpm < 20 || bpm > 300) return null;
+    out.bpm = Math.round(bpm * 10) / 10;
+  }
   return out;
 }
 
@@ -72,7 +77,7 @@ function lanAddresses() {
 }
 
 // StageQ's own stage drawing code, served to the remote so its stage view matches StageQ exactly.
-const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js']);
+const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js']);
 
 const randomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 

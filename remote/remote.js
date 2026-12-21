@@ -20,6 +20,10 @@ let retryTimer = 0;
 let stageData = null; // { fixtures, stage } from StageQ
 let frame = null;     // DMX levels now (Uint8Array)
 let stageView = null, stageLoading = null, stageDirty = false;
+let taps = [];          // TAP tempo: times of the recent taps (this device's clock)
+let tapTempo = null;    // StageQ's tap tempo maths (renderer/tempo.js), loaded from StageQ
+const REMAIN_KEY = 'stageq-remote-remain';
+let showRemain = localStorage.getItem(REMAIN_KEY) === '1'; // big timers: elapsed or remaining
 
 // Don't leave the code in the address bar (it would end up in the home-screen bookmark too).
 if (/[?&]pin=/.test(location.search)) history.replaceState(null, '', location.pathname);
@@ -98,10 +102,22 @@ function connect() {
   };
 }
 
-function send(cmd, id) {
+function send(cmd, id, extra) {
   if (!ws || ws.readyState !== 1 || !connected) { toast('Not connected to StageQ'); return; }
-  ws.send(JSON.stringify({ t: 'cmd', cmd, ...(id ? { id } : {}) }));
+  ws.send(JSON.stringify({ t: 'cmd', cmd, ...(id ? { id } : {}), ...(extra || {}) }));
 }
+
+// TAP: the tempo is worked out here, on the tablet's own clock (so WiFi delays don't wobble it),
+// then sent to StageQ, where chases and effects that follow tap tempo use it.
+function onTap(btn) {
+  btn.classList.add('hit'); setTimeout(() => btn.classList.remove('hit'), 90);
+  if (!tapTempo) { import('/stage/tempo.js').then((m) => { tapTempo = m.tapTempo; }).catch(() => {}); return; }
+  const r = tapTempo(taps, performance.now());
+  taps = r.taps;
+  if (r.bpm) { send('tempo', null, { bpm: r.bpm }); setText($('#bpm'), `${r.bpm} BPM`); }
+  else setText($('#bpm'), 'tap…');
+}
+import('/stage/tempo.js').then((m) => { tapTempo = m.tapTempo; }).catch(() => {});
 
 // ---------------------------------------------------------------- drawing
 
@@ -153,6 +169,7 @@ function render() {
   $('#standby-note').textContent = note;
   $('#standby-note').classList.toggle('hidden', !note);
   $('#house-btn').classList.toggle('on', !!state.house);
+  if (state.bpm && !(taps.length && performance.now() - taps[taps.length - 1] < 2500)) setText($('#bpm'), `${state.bpm} BPM`);
   $('#blackout-btn').classList.toggle('on', !!state.blackout);
   const anyPlaying = state.runs.some((r) => !r.paused);
   $('#pause-btn').textContent = state.runs.length && !anyPlaying ? 'Resume' : 'Pause';
@@ -166,11 +183,11 @@ function render() {
     listKey = key;
     $('#empty').classList.toggle('hidden', state.cues.length > 0);
     $('#cues').innerHTML = state.cues.map((c) => `
-      <li class="cue ${c.id === state.standbyId ? 'sb' : ''}" data-id="${esc(c.id)}">
+      <li class="cue ${c.id === state.standbyId ? 'sb' : ''} ${c.color ? 'cc' : ''}" data-id="${esc(c.id)}" ${c.color ? `style="--cc:${esc(c.color)}"` : ''}>
         <span class="arrow">${c.id === state.standbyId ? '▶' : ''}</span>
         <span class="num">${esc(c.number)}</span>
         <span class="name"><span class="nm">${esc(c.name)}<small>${c.type === 'audio' ? '' : c.type === 'light' ? 'lights' : esc(c.type)}</small></span>${lightLine(c)}</span>
-        <span class="meta"><span class="mono tm"></span><button class="endloop hidden" data-endloop="${esc(c.id)}" aria-label="End loop" title="End loop: finish this time through">↻ End</button><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
+        <span class="meta"><span class="mono tm"></span><button class="endloop hidden" data-endloop="${esc(c.id)}" aria-label="End loop" title="End loop: finish this time through">↻ End</button><button class="pausec hidden" data-pausecue="${esc(c.id)}" aria-label="Pause or resume this cue">❚❚</button><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
         <span class="bar"></span>
       </li>`).join('');
     const el = document.querySelector('.cue.sb');
@@ -209,6 +226,9 @@ function tick() {
     const w = waitOf(id);
     li.classList.toggle('running', !!run);
     li.querySelector('.stop').classList.toggle('hidden', !run && !w);
+    const pb = li.querySelector('.pausec');
+    pb.classList.toggle('hidden', !run);
+    setText(pb, run && run.paused ? '▶' : '❚❚');
     li.querySelector('.endloop').classList.toggle('hidden', !(run && run.loopsLeft));
     const tm = li.querySelector('.tm');
     const bar = li.querySelector('.bar');
@@ -231,7 +251,7 @@ function tick() {
     const c = state.cues.find((x) => x.id === r.id);
     const pos = livePos(r, receivedAt, now);
     return `<div class="now ${r.paused ? 'paused' : ''}"><div class="n">${c ? `${esc(c.number)}  ${esc(c.name)}` : ''}${r.paused ? ' (paused)' : ''}</div>
-      <div class="t mono"><span>${fmt(pos - (c ? c.startAt : 0))}</span><span class="rem">-${fmt(r.end - pos)}</span></div></div>`;
+      <div class="t mono" title="Tap to switch elapsed / remaining">${showRemain ? `<span class="rem big">-${fmt(r.end - pos)}</span><span>${fmt(pos - (c ? c.startAt : 0))}</span>` : `<span>${fmt(pos - (c ? c.startAt : 0))}</span><span class="rem">-${fmt(r.end - pos)}</span>`}</div></div>`;
   }).join('');
   const playing = $('#playing');
   if (playing.innerHTML !== html) playing.innerHTML = html;
@@ -240,6 +260,7 @@ function tick() {
 // ---------------------------------------------------------------- input
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('#playing .t')) { showRemain = !showRemain; localStorage.setItem(REMAIN_KEY, showRemain ? '1' : '0'); return; }
   const t = e.target.closest('button, .cue');
   if (!t) return;
   if (t.dataset.tab) {
@@ -252,6 +273,8 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (t.dataset.stop) { send('stop', t.dataset.stop); return; }
+  if (t.dataset.pausecue) { send('pauseCue', t.dataset.pausecue); return; }
+  if (t.id === 'tap') return; // handled on pointerdown (quicker on a touch screen)
   if (t.dataset.endloop) { send('endLoop', t.dataset.endloop); return; }
   if (t.dataset.cmd === 'go') {
     // Same GO protection as StageQ: the button goes red, a second tap is ignored.
@@ -268,6 +291,8 @@ document.addEventListener('click', (e) => {
 
 // Live buttons: flash buttons are on while held.
 document.addEventListener('pointerdown', (e) => {
+  const tb = e.target.closest('#tap');
+  if (tb) { e.preventDefault(); onTap(tb); return; }
   const b = e.target.closest('.lb');
   if (!b) return;
   send('livePress', b.dataset.lb);

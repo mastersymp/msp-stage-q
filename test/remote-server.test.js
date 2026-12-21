@@ -154,3 +154,11 @@ test('new remotes get the last stage and frame', async () => {
   ws.close();
   await srv.stop();
 });
+
+test('remote: pause one cue and tap tempo commands', () => {
+  const { cleanCommand } = require('../src/remote-server.js');
+  assert.deepEqual(cleanCommand({ cmd: 'pauseCue', id: 'c1' }), { cmd: 'pauseCue', id: 'c1' });
+  assert.deepEqual(cleanCommand({ cmd: 'tempo', bpm: 127.94 }), { cmd: 'tempo', bpm: 127.9 });
+  assert.equal(cleanCommand({ cmd: 'tempo', bpm: 900 }), null);
+  assert.equal(cleanCommand({ cmd: 'tempo', bpm: 'x' }), null);
+});

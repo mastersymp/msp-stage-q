@@ -61,3 +61,38 @@ test('tap tempo', () => {
   assert.equal(s.bpm, 120);
   assert.equal(tapTempo(s.taps, 6000).bpm, null); // reset after a gap
 });
+
+import { applyChase } from '../renderer/fx.js';
+
+test('a colour effect does not override a dimmer that is set, but opens one that is off', () => {
+  const fixtures = [{ id: 'a', profile: 'drgb', address: 1 }];
+  const ef = { ...newEffect('e', 'Rainbow', 'rainbow'), dimmerFull: true };
+  const look = new Float32Array(512); look[0] = 128; // base dimmer 50%
+  applyEffect(look, ef, 0, 1, fixtures, 120);
+  assert.equal(look[0], 128);
+  const dark = new Float32Array(512);
+  applyEffect(dark, ef, 0, 1, fixtures, 120);
+  assert.equal(dark[0], 255);
+});
+
+test('a colour-only chase keeps the base dimmer and only lifts a dimmer that is off', () => {
+  const fixtures = [{ id: 'a', profile: 'drgb', address: 1 }];
+  const scenes = new Map([['r', { id: 'r', values: { a: { 1: 255, 2: 0, 3: 0 } } }], ['g', { id: 'g', values: { a: { 1: 0, 2: 255, 3: 0 } } }]]);
+  const ch = { ...newChase('c', 'RG'), steps: ['r', 'g'], dimmerUp: true };
+  const look = new Float32Array(512); look[0] = 100; look[1] = 0; look[2] = 255; // base: green, dimmer 100
+  applyChase(look, ch, 0, 1, scenes, fixtures, 120);
+  assert.deepEqual([...look.slice(0, 4)], [100, 255, 0, 0]); // chase colour, base dimmer kept
+  const dark = new Float32Array(512);
+  applyChase(dark, ch, 0, 1, scenes, fixtures, 120);
+  assert.equal(dark[0], 255);
+  const plain = new Float32Array(512);
+  applyChase(plain, { ...ch, dimmerUp: false }, 0, 1, scenes, fixtures, 120);
+  assert.equal(plain[0], 0);
+});
+
+import { tempoOf } from '../renderer/fx.js';
+test('Follow BPM makes every chase / effect use the master BPM', () => {
+  assert.equal(tempoOf({ bpm: 90, useTempo: false }, 128, false), 90);
+  assert.equal(tempoOf({ bpm: 90, useTempo: true }, 128, false), 128);
+  assert.equal(tempoOf({ bpm: 90, useTempo: false }, 128, true), 128);
+});
