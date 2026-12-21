@@ -1218,6 +1218,19 @@ app.whenReady().then(async () => {
       await sleep(1500);
       const demo = await js(`(() => { const S = window.__msp.S; return { start: !document.querySelector('#start').classList.contains('hidden'), path: S.filePath, title: document.querySelector('#showname').textContent, songs: S.show.cues.filter((c) => c.type === 'audio').map((c) => c.file), missing: S.missing.size, fx: S.show.fixtures.length }; })()`);
       check('Open Demo Show opens the demo untitled, with its songs and rig', !demo.start && demo.path === null && demo.title === 'Demo Show' && demo.songs.length >= 2 && demo.songs.every((f) => path.isAbsolute(f) && fs.existsSync(f)) && demo.missing === 0 && demo.fx > 0, JSON.stringify(demo));
+      // The demo's Live page (new sizes, fixture mode, Follow BPM) and a song mid-chorus, for the screenshots.
+      await js(`document.querySelector('#notice-bar').classList.add('hidden'); document.querySelector('#tabs button[data-tab="live"]').click()`);
+      await sleep(400);
+      const dl = await js(`(() => { const S = window.__msp.S, L = S.show.live; return { size: L.size, follow: L.followAll, songBpm: L.songBpm, mode: document.querySelector('.lbtn[data-lb="lb-mvstrobe"] .kind')?.textContent, missing: document.querySelectorAll('#live-grid .lbtn.missing').length, dirty: S.dirty }; })()`);
+      check('the demo\'s Live page uses small buttons, Follow BPM and a fixture-mode button', dl.size === 'small' && dl.follow && dl.songBpm && dl.mode === 'fixture mode' && dl.missing === 0 && !dl.dirty, JSON.stringify(dl));
+      await win.webContents.capturePage(); await sleep(200);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/demo-live.png', img.toPNG()));
+      await js(`(() => { document.querySelector('#tabs button[data-tab="show"]').click(); const m = window.__msp, c = m.S.show.cues.find((x) => x.name === 'Neon Daze'); m.S.selectedCueId = c.id; m.fireCue(c, 64); m.renderAll(); })()`);
+      await sleep(1500);
+      await win.webContents.capturePage(); await sleep(200);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/demo-show.png', img.toPNG()));
+      await js(`window.__msp.stopAll(0)`);
+      await sleep(300);
       let suggested = '';
       const demoDir = path.join(tmp, 'My Demo');
       dialog.showSaveDialog = async (_w, o) => { suggested = path.basename(o.defaultPath); return { canceled: false, filePath: path.join(tmp, 'My Demo.stageq') }; };

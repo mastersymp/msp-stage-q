@@ -12,6 +12,7 @@
       "sceneId": "sc-preshow",
       "fade": 3,
       "follow": "none",
+      "color": "#3498db",
       "notes": "Welcome to the StageQ demo! Press GO (Space) to run each cue. Every song has its lighting on the timeline under the waveform. Demo songs by Omar Symister Music, produced by MasterSym Productions."
     },
     {
@@ -27,6 +28,7 @@
       "follow": "none",
       "duration": 230.405,
       "bpm": 123,
+      "color": "#3498db",
       "timecode": {
         "enabled": true,
         "start": "01:00:00:00"
@@ -62,19 +64,25 @@
           "length": 0.98
         },
         {
+          "id": "ev1-6",
+          "time": 9.62,
+          "fade": 0.12,
+          "sceneId": "mv-fan"
+        },
+        {
           "id": "ev1-4",
           "time": 9.86,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-6",
+          "id": "ev1-7",
           "time": 11.85,
           "fade": 0.49,
           "sceneId": "s1-break"
         },
         {
-          "id": "ev1-7",
+          "id": "ev1-8",
           "time": 11.85,
           "fade": 0.49,
           "kind": "effect",
@@ -82,19 +90,19 @@
           "length": 16.15
         },
         {
-          "id": "ev1-8",
+          "id": "ev1-9",
           "time": 28,
           "fade": 1.5,
           "sceneId": "s1-verse"
         },
         {
-          "id": "ev1-9",
+          "id": "ev1-10",
           "time": 44.3,
           "fade": 0.5,
           "sceneId": "s1-verse"
         },
         {
-          "id": "ev1-10",
+          "id": "ev1-11",
           "time": 44.3,
           "fade": 0.24,
           "kind": "chase",
@@ -102,62 +110,38 @@
           "length": 13.82
         },
         {
-          "id": "ev1-11",
-          "time": 58.12,
-          "fade": 0,
-          "sceneId": "s1-drop"
+          "id": "ev1-12",
+          "time": 46.09,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
         },
         {
-          "id": "ev1-12",
-          "time": 58.12,
-          "fade": 0,
-          "sceneId": "sc-hit"
+          "id": "ev1-13",
+          "time": 49.99,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
         },
         {
           "id": "ev1-14",
-          "time": 58.12,
-          "fade": 0,
-          "kind": "effect",
-          "refId": "ef-lightning",
-          "length": 0.98
+          "time": 53.89,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
         },
         {
           "id": "ev1-15",
           "time": 58.12,
           "fade": 0,
-          "kind": "effect",
-          "refId": "ef-strobe",
-          "length": 1.95
-        },
-        {
-          "id": "ev1-13",
-          "time": 58.36,
-          "fade": 0.98,
-          "sceneId": "sc-hit-out"
+          "sceneId": "s1-drop"
         },
         {
           "id": "ev1-16",
-          "time": 60.07,
-          "fade": 0.49,
-          "kind": "effect",
-          "refId": "s1-sweep",
-          "length": 28.77
-        },
-        {
-          "id": "ev1-17",
-          "time": 88.84,
-          "fade": 0,
-          "sceneId": "s1-chorus"
-        },
-        {
-          "id": "ev1-18",
-          "time": 88.84,
+          "time": 58.12,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev1-20",
-          "time": 88.84,
+          "id": "ev1-18",
+          "time": 58.12,
           "fade": 0,
           "kind": "effect",
           "refId": "ef-lightning",
@@ -165,12 +149,114 @@
         },
         {
           "id": "ev1-19",
+          "time": 58.12,
+          "fade": 0.12,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-20",
+          "time": 58.12,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-strobe",
+          "length": 1.95
+        },
+        {
+          "id": "ev1-17",
+          "time": 58.36,
+          "fade": 0.98,
+          "sceneId": "sc-hit-out"
+        },
+        {
+          "id": "ev1-22",
+          "time": 59.91,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-21",
+          "time": 60.07,
+          "fade": 0.49,
+          "kind": "effect",
+          "refId": "s1-sweep",
+          "length": 28.77
+        },
+        {
+          "id": "ev1-23",
+          "time": 63.81,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-24",
+          "time": 67.71,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-25",
+          "time": 71.62,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-26",
+          "time": 75.52,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-27",
+          "time": 79.42,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-28",
+          "time": 83.32,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-29",
+          "time": 87.23,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-30",
+          "time": 88.84,
+          "fade": 0,
+          "sceneId": "s1-chorus"
+        },
+        {
+          "id": "ev1-31",
+          "time": 88.84,
+          "fade": 0,
+          "sceneId": "sc-hit"
+        },
+        {
+          "id": "ev1-33",
+          "time": 88.84,
+          "fade": 0,
+          "kind": "effect",
+          "refId": "ef-lightning",
+          "length": 0.98
+        },
+        {
+          "id": "ev1-34",
+          "time": 88.84,
+          "fade": 0.12,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-32",
           "time": 89.08,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-21",
+          "id": "ev1-35",
           "time": 90.79,
           "fade": 1.95,
           "kind": "effect",
@@ -178,13 +264,61 @@
           "length": 30.21
         },
         {
-          "id": "ev1-22",
+          "id": "ev1-36",
+          "time": 92.58,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-37",
+          "time": 96.48,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-38",
+          "time": 100.38,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-39",
+          "time": 104.29,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-40",
+          "time": 108.19,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-41",
+          "time": 112.09,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-42",
+          "time": 115.99,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-43",
+          "time": 119.9,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-44",
           "time": 121,
           "fade": 0.49,
           "sceneId": "s1-break"
         },
         {
-          "id": "ev1-23",
+          "id": "ev1-45",
           "time": 121,
           "fade": 0.49,
           "kind": "effect",
@@ -192,13 +326,13 @@
           "length": 13.4
         },
         {
-          "id": "ev1-24",
+          "id": "ev1-46",
           "time": 134.4,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev1-26",
+          "id": "ev1-48",
           "time": 134.4,
           "fade": 0,
           "kind": "effect",
@@ -206,19 +340,25 @@
           "length": 0.98
         },
         {
-          "id": "ev1-25",
+          "id": "ev1-49",
+          "time": 134.4,
+          "fade": 0.12,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-47",
           "time": 134.64,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-27",
+          "id": "ev1-50",
           "time": 143.57,
           "fade": 0.5,
           "sceneId": "s1-verse"
         },
         {
-          "id": "ev1-28",
+          "id": "ev1-51",
           "time": 143.57,
           "fade": 0.24,
           "kind": "chase",
@@ -226,19 +366,37 @@
           "length": 11.03
         },
         {
-          "id": "ev1-29",
+          "id": "ev1-52",
+          "time": 145.36,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-53",
+          "time": 149.26,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-54",
+          "time": 153.16,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-55",
           "time": 154.6,
           "fade": 0,
           "sceneId": "s1-drop"
         },
         {
-          "id": "ev1-30",
+          "id": "ev1-56",
           "time": 154.6,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev1-32",
+          "id": "ev1-58",
           "time": 154.6,
           "fade": 0,
           "kind": "effect",
@@ -246,7 +404,13 @@
           "length": 0.98
         },
         {
-          "id": "ev1-33",
+          "id": "ev1-59",
+          "time": 154.6,
+          "fade": 0.12,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-60",
           "time": 154.6,
           "fade": 0,
           "kind": "effect",
@@ -254,13 +418,19 @@
           "length": 1.95
         },
         {
-          "id": "ev1-31",
+          "id": "ev1-57",
           "time": 154.84,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-34",
+          "id": "ev1-62",
+          "time": 156.39,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-61",
           "time": 156.55,
           "fade": 0.49,
           "kind": "effect",
@@ -268,19 +438,37 @@
           "length": 12.47
         },
         {
-          "id": "ev1-35",
+          "id": "ev1-63",
+          "time": 160.29,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-64",
+          "time": 164.19,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-65",
+          "time": 168.1,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-66",
           "time": 169.02,
           "fade": 0,
           "sceneId": "s1-chorus"
         },
         {
-          "id": "ev1-36",
+          "id": "ev1-67",
           "time": 169.02,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev1-38",
+          "id": "ev1-69",
           "time": 169.02,
           "fade": 0,
           "kind": "effect",
@@ -288,13 +476,19 @@
           "length": 0.98
         },
         {
-          "id": "ev1-37",
+          "id": "ev1-70",
+          "time": 169.02,
+          "fade": 0.12,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-68",
           "time": 169.26,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-39",
+          "id": "ev1-71",
           "time": 170.97,
           "fade": 1.95,
           "kind": "effect",
@@ -302,19 +496,37 @@
           "length": 13.4
         },
         {
-          "id": "ev1-40",
+          "id": "ev1-72",
+          "time": 172.76,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-73",
+          "time": 176.66,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-74",
+          "time": 180.56,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-75",
           "time": 184.37,
           "fade": 0,
           "sceneId": "s1-drop"
         },
         {
-          "id": "ev1-41",
+          "id": "ev1-76",
           "time": 184.37,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev1-43",
+          "id": "ev1-78",
           "time": 184.37,
           "fade": 0,
           "kind": "effect",
@@ -322,7 +534,13 @@
           "length": 0.98
         },
         {
-          "id": "ev1-44",
+          "id": "ev1-79",
+          "time": 184.37,
+          "fade": 0.12,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-80",
           "time": 184.37,
           "fade": 0,
           "kind": "effect",
@@ -330,13 +548,19 @@
           "length": 1.95
         },
         {
-          "id": "ev1-42",
+          "id": "ev1-77",
           "time": 184.61,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-45",
+          "id": "ev1-82",
+          "time": 186.16,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-81",
           "time": 186.32,
           "fade": 0.49,
           "kind": "effect",
@@ -344,19 +568,37 @@
           "length": 13.42
         },
         {
-          "id": "ev1-46",
+          "id": "ev1-83",
+          "time": 190.06,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-84",
+          "time": 193.96,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-85",
+          "time": 197.87,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-86",
           "time": 199.74,
           "fade": 0,
           "sceneId": "s1-chorus"
         },
         {
-          "id": "ev1-47",
+          "id": "ev1-87",
           "time": 199.74,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev1-49",
+          "id": "ev1-89",
           "time": 199.74,
           "fade": 0,
           "kind": "effect",
@@ -364,13 +606,19 @@
           "length": 0.98
         },
         {
-          "id": "ev1-48",
+          "id": "ev1-90",
+          "time": 199.74,
+          "fade": 0.12,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-88",
           "time": 199.98,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-50",
+          "id": "ev1-91",
           "time": 201.69,
           "fade": 1.95,
           "kind": "effect",
@@ -378,19 +626,43 @@
           "length": 17.25
         },
         {
-          "id": "ev1-51",
+          "id": "ev1-92",
+          "time": 203.48,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-93",
+          "time": 207.38,
+          "fade": 0.16,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev1-94",
+          "time": 211.28,
+          "fade": 0.16,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-95",
+          "time": 215.19,
+          "fade": 0.16,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev1-96",
           "time": 218.94,
           "fade": 3.43,
           "sceneId": "s1-outro"
         },
         {
-          "id": "ev1-52",
+          "id": "ev1-97",
           "time": 225.8,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev1-54",
+          "id": "ev1-99",
           "time": 225.8,
           "fade": 0,
           "kind": "effect",
@@ -398,13 +670,19 @@
           "length": 0.98
         },
         {
-          "id": "ev1-53",
+          "id": "ev1-100",
+          "time": 225.8,
+          "fade": 0.12,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev1-98",
           "time": 226.04,
           "fade": 0.98,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev1-55",
+          "id": "ev1-101",
           "time": 227.5,
           "fade": 1.5,
           "sceneId": "__blackout"
@@ -424,6 +702,7 @@
       "follow": "none",
       "duration": 104.977,
       "bpm": 80.75,
+      "color": "#e84393",
       "timecode": {
         "enabled": true,
         "start": "02:00:00:00"
@@ -480,18 +759,24 @@
         },
         {
           "id": "ev2-8",
+          "time": 29.23,
+          "fade": 2.97,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev2-9",
           "time": 36.06,
           "fade": 3.75,
           "sceneId": "s2-verse"
         },
         {
-          "id": "ev2-9",
+          "id": "ev2-10",
           "time": 48.81,
           "fade": 1.5,
           "sceneId": "s2-chorus"
         },
         {
-          "id": "ev2-10",
+          "id": "ev2-11",
           "time": 51.78,
           "fade": 2.97,
           "kind": "effect",
@@ -499,13 +784,19 @@
           "length": 8.27
         },
         {
-          "id": "ev2-11",
+          "id": "ev2-12",
+          "time": 54.75,
+          "fade": 2.97,
+          "sceneId": "mv-centre"
+        },
+        {
+          "id": "ev2-13",
           "time": 60.05,
           "fade": 2.97,
           "sceneId": "s2-bridge"
         },
         {
-          "id": "ev2-12",
+          "id": "ev2-14",
           "time": 60.05,
           "fade": 2.97,
           "kind": "effect",
@@ -513,13 +804,13 @@
           "length": 10.49
         },
         {
-          "id": "ev2-13",
+          "id": "ev2-15",
           "time": 70.54,
           "fade": 1.5,
           "sceneId": "s2-chorus"
         },
         {
-          "id": "ev2-14",
+          "id": "ev2-16",
           "time": 73.51,
           "fade": 2.97,
           "kind": "effect",
@@ -527,13 +818,25 @@
           "length": 19.53
         },
         {
-          "id": "ev2-15",
+          "id": "ev2-17",
+          "time": 76.48,
+          "fade": 2.97,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev2-18",
+          "time": 88.37,
+          "fade": 2.97,
+          "sceneId": "mv-centre"
+        },
+        {
+          "id": "ev2-19",
           "time": 93.04,
           "fade": 10,
           "sceneId": "s2-outro"
         },
         {
-          "id": "ev2-16",
+          "id": "ev2-20",
           "time": 100.29,
           "fade": 3,
           "sceneId": "__blackout"
@@ -553,6 +856,7 @@
       "follow": "none",
       "duration": 164.746,
       "bpm": 117.45,
+      "color": "#9b59b6",
       "timecode": {
         "enabled": true,
         "start": "03:00:00:00"
@@ -595,24 +899,54 @@
         },
         {
           "id": "ev3-6",
+          "time": 24.28,
+          "fade": 0.17,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev3-7",
+          "time": 28.37,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-8",
+          "time": 32.46,
+          "fade": 0.17,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev3-9",
+          "time": 36.54,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-10",
           "time": 38.68,
           "fade": 0,
           "sceneId": "s3-chorus"
         },
         {
-          "id": "ev3-7",
+          "id": "ev3-11",
           "time": 38.68,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev3-8",
+          "id": "ev3-13",
+          "time": 38.68,
+          "fade": 0.12,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev3-12",
           "time": 38.94,
           "fade": 1.02,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev3-9",
+          "id": "ev3-14",
           "time": 40.72,
           "fade": 2.04,
           "kind": "effect",
@@ -620,19 +954,55 @@
           "length": 21.35
         },
         {
-          "id": "ev3-10",
+          "id": "ev3-15",
+          "time": 42.6,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-16",
+          "time": 46.68,
+          "fade": 0.17,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev3-17",
+          "time": 50.77,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-18",
+          "time": 54.86,
+          "fade": 0.17,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev3-19",
+          "time": 58.94,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-20",
           "time": 62.07,
           "fade": 0,
           "sceneId": "s3-drop"
         },
         {
-          "id": "ev3-11",
+          "id": "ev3-21",
           "time": 62.07,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev3-13",
+          "id": "ev3-23",
+          "time": 62.07,
+          "fade": 0.12,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev3-24",
           "time": 62.07,
           "fade": 0,
           "kind": "effect",
@@ -640,13 +1010,19 @@
           "length": 2.04
         },
         {
-          "id": "ev3-12",
+          "id": "ev3-22",
           "time": 62.33,
           "fade": 1.02,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev3-14",
+          "id": "ev3-26",
+          "time": 63.94,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-25",
           "time": 64.11,
           "fade": 0.51,
           "kind": "effect",
@@ -654,13 +1030,49 @@
           "length": 26.45
         },
         {
-          "id": "ev3-15",
+          "id": "ev3-27",
+          "time": 68.03,
+          "fade": 0.17,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev3-28",
+          "time": 72.12,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-29",
+          "time": 76.2,
+          "fade": 0.17,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev3-30",
+          "time": 80.29,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-31",
+          "time": 84.38,
+          "fade": 0.17,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev3-32",
+          "time": 88.46,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-33",
           "time": 90.56,
           "fade": 2.04,
           "sceneId": "s3-bridge"
         },
         {
-          "id": "ev3-16",
+          "id": "ev3-34",
           "time": 90.56,
           "fade": 2.04,
           "kind": "effect",
@@ -668,13 +1080,13 @@
           "length": 16.28
         },
         {
-          "id": "ev3-17",
+          "id": "ev3-35",
           "time": 106.84,
           "fade": 0.5,
           "sceneId": "s3-verse"
         },
         {
-          "id": "ev3-18",
+          "id": "ev3-36",
           "time": 106.84,
           "fade": 0.26,
           "kind": "chase",
@@ -682,25 +1094,37 @@
           "length": 5.06
         },
         {
-          "id": "ev3-19",
+          "id": "ev3-37",
+          "time": 108.71,
+          "fade": 0.17,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev3-38",
           "time": 111.9,
           "fade": 0,
           "sceneId": "s3-chorus"
         },
         {
-          "id": "ev3-20",
+          "id": "ev3-39",
           "time": 111.9,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev3-21",
+          "id": "ev3-41",
+          "time": 111.9,
+          "fade": 0.12,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-40",
           "time": 112.16,
           "fade": 1.02,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev3-22",
+          "id": "ev3-42",
           "time": 113.94,
           "fade": 2.04,
           "kind": "effect",
@@ -708,13 +1132,25 @@
           "length": 9.15
         },
         {
-          "id": "ev3-23",
+          "id": "ev3-43",
+          "time": 115.82,
+          "fade": 0.17,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev3-44",
+          "time": 119.9,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-45",
           "time": 123.09,
           "fade": 1,
           "sceneId": "s3-verse"
         },
         {
-          "id": "ev3-24",
+          "id": "ev3-46",
           "time": 123.09,
           "fade": 0.51,
           "kind": "effect",
@@ -722,13 +1158,13 @@
           "length": 16.28
         },
         {
-          "id": "ev3-25",
+          "id": "ev3-47",
           "time": 139.37,
           "fade": 0.5,
           "sceneId": "s3-verse"
         },
         {
-          "id": "ev3-26",
+          "id": "ev3-48",
           "time": 139.37,
           "fade": 0.26,
           "kind": "chase",
@@ -736,13 +1172,25 @@
           "length": 7.1
         },
         {
-          "id": "ev3-27",
+          "id": "ev3-49",
+          "time": 141.24,
+          "fade": 0.17,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev3-50",
+          "time": 145.33,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-51",
           "time": 146.47,
           "fade": 0.51,
           "sceneId": "s3-break"
         },
         {
-          "id": "ev3-28",
+          "id": "ev3-52",
           "time": 146.47,
           "fade": 0.51,
           "kind": "effect",
@@ -750,19 +1198,25 @@
           "length": 6.62
         },
         {
-          "id": "ev3-29",
+          "id": "ev3-53",
           "time": 153.09,
           "fade": 0,
           "sceneId": "s3-drop"
         },
         {
-          "id": "ev3-30",
+          "id": "ev3-54",
           "time": 153.09,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev3-32",
+          "id": "ev3-56",
+          "time": 153.09,
+          "fade": 0.12,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev3-57",
           "time": 153.09,
           "fade": 0,
           "kind": "effect",
@@ -770,13 +1224,19 @@
           "length": 2.04
         },
         {
-          "id": "ev3-31",
+          "id": "ev3-55",
           "time": 153.35,
           "fade": 1.02,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev3-33",
+          "id": "ev3-59",
+          "time": 154.96,
+          "fade": 0.17,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev3-58",
           "time": 155.13,
           "fade": 0.51,
           "kind": "effect",
@@ -784,7 +1244,13 @@
           "length": 7.68
         },
         {
-          "id": "ev3-34",
+          "id": "ev3-60",
+          "time": 159.05,
+          "fade": 0.17,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev3-61",
           "time": 161.31,
           "fade": 1.5,
           "sceneId": "__blackout"
@@ -804,6 +1270,7 @@
       "follow": "none",
       "duration": 125.333,
       "bpm": 89.1,
+      "color": "#f1c40f",
       "timecode": {
         "enabled": true,
         "start": "04:00:00:00"
@@ -863,13 +1330,19 @@
           "sceneId": "sc-hit"
         },
         {
+          "id": "ev4-10",
+          "time": 40.05,
+          "fade": 0.12,
+          "sceneId": "mv-fan"
+        },
+        {
           "id": "ev4-9",
           "time": 40.39,
           "fade": 1.35,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev4-10",
+          "id": "ev4-11",
           "time": 42.74,
           "fade": 2.69,
           "kind": "effect",
@@ -877,13 +1350,31 @@
           "length": 9.97
         },
         {
-          "id": "ev4-11",
+          "id": "ev4-12",
+          "time": 45.21,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-13",
+          "time": 50.6,
+          "fade": 0.22,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev4-14",
           "time": 52.71,
           "fade": 0,
           "sceneId": "s4-drop"
         },
         {
-          "id": "ev4-12",
+          "id": "ev4-16",
+          "time": 55.18,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-15",
           "time": 55.4,
           "fade": 0.67,
           "kind": "effect",
@@ -891,13 +1382,31 @@
           "length": 16.98
         },
         {
-          "id": "ev4-13",
+          "id": "ev4-17",
+          "time": 60.57,
+          "fade": 0.22,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev4-18",
+          "time": 65.95,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-19",
+          "time": 71.34,
+          "fade": 0.22,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev4-20",
           "time": 72.38,
           "fade": 0.67,
           "sceneId": "s4-break"
         },
         {
-          "id": "ev4-14",
+          "id": "ev4-21",
           "time": 72.38,
           "fade": 0.67,
           "kind": "effect",
@@ -905,13 +1414,13 @@
           "length": 4.85
         },
         {
-          "id": "ev4-15",
+          "id": "ev4-22",
           "time": 77.23,
           "fade": 0.5,
           "sceneId": "s4-verse"
         },
         {
-          "id": "ev4-16",
+          "id": "ev4-23",
           "time": 77.23,
           "fade": 0.34,
           "kind": "chase",
@@ -919,25 +1428,37 @@
           "length": 5.48
         },
         {
-          "id": "ev4-17",
+          "id": "ev4-24",
+          "time": 79.7,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-25",
           "time": 82.71,
           "fade": 0,
           "sceneId": "s4-chorus"
         },
         {
-          "id": "ev4-18",
+          "id": "ev4-26",
           "time": 82.71,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev4-19",
+          "id": "ev4-28",
+          "time": 82.71,
+          "fade": 0.12,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev4-27",
           "time": 83.05,
           "fade": 1.35,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev4-20",
+          "id": "ev4-29",
           "time": 85.4,
           "fade": 2.69,
           "kind": "effect",
@@ -945,31 +1466,49 @@
           "length": 4.65
         },
         {
-          "id": "ev4-21",
+          "id": "ev4-30",
+          "time": 87.87,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-31",
           "time": 90.05,
           "fade": 0,
           "sceneId": "s4-stop"
         },
         {
-          "id": "ev4-22",
+          "id": "ev4-32",
           "time": 93.37,
           "fade": 0,
           "sceneId": "s4-drop"
         },
         {
-          "id": "ev4-23",
+          "id": "ev4-33",
           "time": 93.37,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev4-24",
+          "id": "ev4-35",
+          "time": 93.37,
+          "fade": 0.12,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev4-34",
           "time": 93.71,
           "fade": 1.35,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev4-25",
+          "id": "ev4-37",
+          "time": 95.84,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-36",
           "time": 96.06,
           "fade": 0.67,
           "kind": "effect",
@@ -977,31 +1516,55 @@
           "length": 12.66
         },
         {
-          "id": "ev4-26",
+          "id": "ev4-38",
+          "time": 101.23,
+          "fade": 0.22,
+          "sceneId": "mv-fan"
+        },
+        {
+          "id": "ev4-39",
+          "time": 106.61,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-40",
           "time": 108.72,
           "fade": 0,
           "sceneId": "s4-stop"
         },
         {
-          "id": "ev4-27",
+          "id": "ev4-41",
           "time": 111.39,
           "fade": 0,
           "sceneId": "s4-drop"
         },
         {
-          "id": "ev4-28",
+          "id": "ev4-42",
           "time": 111.39,
           "fade": 0,
           "sceneId": "sc-hit"
         },
         {
-          "id": "ev4-29",
+          "id": "ev4-44",
+          "time": 111.39,
+          "fade": 0.12,
+          "sceneId": "mv-cross"
+        },
+        {
+          "id": "ev4-43",
           "time": 111.73,
           "fade": 1.35,
           "sceneId": "sc-hit-out"
         },
         {
-          "id": "ev4-30",
+          "id": "ev4-46",
+          "time": 113.86,
+          "fade": 0.22,
+          "sceneId": "mv-crowd"
+        },
+        {
+          "id": "ev4-45",
           "time": 114.08,
           "fade": 0.67,
           "kind": "effect",
@@ -1009,13 +1572,13 @@
           "length": 5.29
         },
         {
-          "id": "ev4-31",
+          "id": "ev4-47",
           "time": 119.37,
           "fade": 1.9,
           "sceneId": "s4-outro"
         },
         {
-          "id": "ev4-32",
+          "id": "ev4-48",
           "time": 121.67,
           "fade": 1.5,
           "sceneId": "__blackout"
@@ -1023,23 +1586,35 @@
       ]
     },
     {
-      "id": "cue-bows",
+      "id": "cue-stop",
       "number": "6",
+      "name": "Stop all audio",
+      "type": "stop",
+      "fade": 3,
+      "follow": "none",
+      "color": "#95a5a6",
+      "notes": "A Stop cue: fades out anything still playing. Stop, Pause and Resume cues can work on all audio or on one cue."
+    },
+    {
+      "id": "cue-bows",
+      "number": "7",
       "name": "Bows",
       "type": "light",
       "sceneId": "sc-bows",
       "fade": 2,
       "follow": "none",
+      "color": "#f39c12",
       "notes": "Bows. Next cue brings the house lights up."
     },
     {
       "id": "cue-house",
-      "number": "7",
+      "number": "8",
       "name": "House lights",
       "type": "light",
       "sceneId": "sc-house",
       "fade": 5,
-      "follow": "none"
+      "follow": "none",
+      "color": "#95a5a6"
     }
   ],
   "fixtures": [
@@ -1057,6 +1632,20 @@
         "shape": "moverbeam",
         "truss": "tr-back",
         "mount": "hang"
+      },
+      "ranges": {
+        "7": [
+          [
+            0,
+            9,
+            "Shutter open"
+          ],
+          [
+            10,
+            255,
+            "Strobe slow to fast"
+          ]
+        ]
       }
     },
     {
@@ -1137,6 +1726,20 @@
         "shape": "moverbeam",
         "truss": "tr-back",
         "mount": "hang"
+      },
+      "ranges": {
+        "7": [
+          [
+            0,
+            9,
+            "Shutter open"
+          ],
+          [
+            10,
+            255,
+            "Strobe slow to fast"
+          ]
+        ]
       }
     },
     {
@@ -1557,6 +2160,167 @@
         },
         "fx-strobe": {
           "0": 0
+        }
+      }
+    },
+    {
+      "id": "mv-crowd",
+      "name": "Aim crowd",
+      "color": "#8a8a80",
+      "values": {
+        "fx-mh-l": {
+          "0": 131,
+          "1": 190
+        },
+        "fx-mh-r": {
+          "0": 124,
+          "1": 190
+        }
+      }
+    },
+    {
+      "id": "mv-fan",
+      "name": "Aim fan",
+      "color": "#8a8a80",
+      "values": {
+        "fx-mh-l": {
+          "0": 116,
+          "1": 194
+        },
+        "fx-mh-r": {
+          "0": 139,
+          "1": 194
+        }
+      }
+    },
+    {
+      "id": "mv-cross",
+      "name": "Aim cross",
+      "color": "#8a8a80",
+      "values": {
+        "fx-mh-l": {
+          "0": 160,
+          "1": 181
+        },
+        "fx-mh-r": {
+          "0": 95,
+          "1": 181
+        }
+      }
+    },
+    {
+      "id": "mv-centre",
+      "name": "Aim centre",
+      "color": "#8a8a80",
+      "values": {
+        "fx-mh-l": {
+          "0": 157,
+          "1": 168
+        },
+        "fx-mh-r": {
+          "0": 98,
+          "1": 168
+        }
+      }
+    },
+    {
+      "id": "mv-up",
+      "name": "Aim up",
+      "color": "#8a8a80",
+      "values": {
+        "fx-mh-l": {
+          "0": 159,
+          "1": 234
+        },
+        "fx-mh-r": {
+          "0": 96,
+          "1": 234
+        }
+      }
+    },
+    {
+      "id": "sc-col-a",
+      "name": "Colour: magenta / cyan",
+      "color": "#ff00c8",
+      "values": {
+        "fx-back-1": {
+          "1": 255,
+          "2": 0,
+          "3": 200,
+          "4": 0
+        },
+        "fx-back-2": {
+          "1": 0,
+          "2": 230,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-3": {
+          "1": 255,
+          "2": 0,
+          "3": 200,
+          "4": 0
+        },
+        "fx-back-4": {
+          "1": 0,
+          "2": 230,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-l": {
+          "1": 255,
+          "2": 0,
+          "3": 200,
+          "4": 0
+        },
+        "fx-up-r": {
+          "1": 0,
+          "2": 230,
+          "3": 255,
+          "4": 0
+        }
+      }
+    },
+    {
+      "id": "sc-col-b",
+      "name": "Colour: cyan / magenta",
+      "color": "#00e6ff",
+      "values": {
+        "fx-back-1": {
+          "1": 0,
+          "2": 230,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-2": {
+          "1": 255,
+          "2": 0,
+          "3": 200,
+          "4": 0
+        },
+        "fx-back-3": {
+          "1": 0,
+          "2": 230,
+          "3": 255,
+          "4": 0
+        },
+        "fx-back-4": {
+          "1": 255,
+          "2": 0,
+          "3": 200,
+          "4": 0
+        },
+        "fx-up-l": {
+          "1": 0,
+          "2": 230,
+          "3": 255,
+          "4": 0
+        },
+        "fx-up-r": {
+          "1": 255,
+          "2": 0,
+          "3": 200,
+          "4": 0
         }
       }
     },
@@ -4859,6 +5623,21 @@
   ],
   "chases": [
     {
+      "id": "ch-colswap",
+      "name": "Colour swap",
+      "color": "#ff00c8",
+      "steps": [
+        "sc-col-a",
+        "sc-col-b"
+      ],
+      "bpm": 120,
+      "beatsPerStep": 2,
+      "fade": 0.3,
+      "mode": "loop",
+      "useTempo": true,
+      "dimmerUp": true
+    },
+    {
       "id": "s1-build",
       "name": "Stormy Nights: Build chase",
       "color": "#0028ff",
@@ -5231,9 +6010,12 @@
   ],
   "live": {
     "bpm": 120,
-    "columns": 6,
+    "columns": 8,
+    "size": "small",
     "touchExclusive": true,
     "backFade": 2,
+    "followAll": true,
+    "songBpm": true,
     "buttons": [
       {
         "id": "lb-pre",
@@ -5246,7 +6028,9 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": "look"
+        "group": "look",
+        "row": 0,
+        "col": 0
       },
       {
         "id": "lb-c1",
@@ -5259,7 +6043,9 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": "look"
+        "group": "look",
+        "row": 0,
+        "col": 1
       },
       {
         "id": "lb-c2",
@@ -5272,7 +6058,9 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": "look"
+        "group": "look",
+        "row": 0,
+        "col": 2
       },
       {
         "id": "lb-c3",
@@ -5285,7 +6073,9 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": "look"
+        "group": "look",
+        "row": 0,
+        "col": 3
       },
       {
         "id": "lb-c4",
@@ -5298,7 +6088,9 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": "look"
+        "group": "look",
+        "row": 0,
+        "col": 4
       },
       {
         "id": "lb-bows",
@@ -5311,7 +6103,9 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": "look"
+        "group": "look",
+        "row": 0,
+        "col": 5
       },
       {
         "id": "lb-house",
@@ -5324,7 +6118,9 @@
         "mode": "toggle",
         "fade": 1,
         "key": "",
-        "group": "look"
+        "group": "look",
+        "row": 0,
+        "col": 6
       },
       {
         "id": "lb-rainbow",
@@ -5338,8 +6134,23 @@
         "fade": 1,
         "key": "",
         "group": "",
-        "row": 3,
+        "row": 2,
         "col": 0
+      },
+      {
+        "id": "lb-colswap",
+        "w": 1,
+        "h": 1,
+        "speed": 1,
+        "label": "Colour swap",
+        "ref": "chase:ch-colswap",
+        "color": "#ff00c8",
+        "mode": "toggle",
+        "fade": 1,
+        "key": "",
+        "group": "",
+        "row": 2,
+        "col": 2
       },
       {
         "id": "lb-light",
@@ -5353,8 +6164,8 @@
         "fade": 0,
         "key": "",
         "group": "",
-        "row": 3,
-        "col": 2
+        "row": 2,
+        "col": 4
       },
       {
         "id": "lb-strobe",
@@ -5368,8 +6179,8 @@
         "fade": 0,
         "key": "",
         "group": "",
-        "row": 3,
-        "col": 3
+        "row": 2,
+        "col": 5
       },
       {
         "id": "lb-hit",
@@ -5383,8 +6194,69 @@
         "fade": 0,
         "key": "",
         "group": "",
+        "row": 2,
+        "col": 6
+      },
+      {
+        "id": "lb-mvstrobe",
+        "w": 1,
+        "h": 1,
+        "speed": 1,
+        "label": "Mover strobe",
+        "ref": "mode:Strobe slow to fast",
+        "color": "#c08a00",
+        "mode": "toggle",
+        "fade": 0,
+        "key": "",
+        "group": "",
         "row": 3,
-        "col": 4
+        "col": 4,
+        "modeLevel": 0.6
+      },
+      {
+        "id": "lb-mvcrowd",
+        "w": 1,
+        "h": 1,
+        "speed": 1,
+        "label": "Aim at crowd",
+        "ref": "mv-crowd",
+        "color": "#8a8a80",
+        "mode": "toggle",
+        "fade": 1,
+        "key": "",
+        "group": "aim",
+        "row": 4,
+        "col": 0
+      },
+      {
+        "id": "lb-mvfan",
+        "w": 1,
+        "h": 1,
+        "speed": 1,
+        "label": "Aim fanned",
+        "ref": "mv-fan",
+        "color": "#8a8a80",
+        "mode": "toggle",
+        "fade": 1,
+        "key": "",
+        "group": "aim",
+        "row": 4,
+        "col": 1
+      },
+      {
+        "id": "lb-mvcentre",
+        "w": 1,
+        "h": 1,
+        "speed": 1,
+        "label": "Aim centre",
+        "ref": "mv-centre",
+        "color": "#8a8a80",
+        "mode": "toggle",
+        "fade": 1,
+        "key": "",
+        "group": "aim",
+        "row": 4,
+        "col": 2
       }
     ]
   },

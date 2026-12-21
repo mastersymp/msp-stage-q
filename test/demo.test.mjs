@@ -29,7 +29,8 @@ test('everything the cues and buttons point at exists', () => {
   const chases = new Set(show.chases.map((s) => s.id));
   const effects = new Set(show.effects.map((s) => s.id));
   const fixtures = new Set(show.fixtures.map((f) => f.id));
-  const ref = (r) => r === '__blackout' || scenes.has(r) || (r.startsWith('chase:') && chases.has(r.slice(6))) || (r.startsWith('fx:') && effects.has(r.slice(3)));
+  const modes = new Set(show.fixtures.flatMap((f) => Object.values(f.ranges || {}).flat().map((x) => String(x[2]).toLowerCase())));
+  const ref = (r) => r === '__blackout' || (r.startsWith('mode:') && modes.has(r.slice(5).toLowerCase())) || scenes.has(r) || (r.startsWith('chase:') && chases.has(r.slice(6))) || (r.startsWith('fx:') && effects.has(r.slice(3)));
   for (const c of show.cues) {
     if (c.type === 'light') assert.ok(ref(c.sceneId), c.sceneId);
     for (const ev of c.events || []) {

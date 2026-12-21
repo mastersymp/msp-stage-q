@@ -824,7 +824,7 @@ button.on, button[aria-pressed="true"] { border-color: var(--acc); }
 .cue-color-btn .msw.none { border: 1px solid var(--muted); }
 
 /* Live button sizes (Live toolbar → Buttons). Long names wrap onto two lines, then end in "…". */
-.lbtn .name { white-space: normal; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.15; }
+.lbtn .name { white-space: normal; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; line-height: 1.15; }
 .lbtn:has(.knob) .name { padding-right: 34px; }
 #live-grid[data-size="medium"] .lbtn { padding: 6px 10px; font-size: 14px; border-radius: 10px; }
 #live-grid[data-size="medium"] .lbtn .bar { height: 4px; }
@@ -852,5 +852,3 @@ button.on, button[aria-pressed="true"] { border-color: var(--acc); }
 #live-grid[data-size="small"] .lbtn:has(.knob) .mode, #live-grid[data-size="slim"] .lbtn:has(.knob) .mode,
 #live-grid[data-size="small"] .lbtn:has(.knob) .key, #live-grid[data-size="slim"] .lbtn:has(.knob) .key { right: 26px; }
 #live-grid[data-size="small"] .lbtn:has(.knob) .name, #live-grid[data-size="slim"] .lbtn:has(.knob) .name { padding-right: 24px; }
-#live-grid[data-size="small"] .lbtn:has(.mode:not(:empty)) .name, #live-grid[data-size="slim"] .lbtn:has(.mode:not(:empty)) .name { padding-right: 30px; }
-#live-grid[data-size="small"] .lbtn:has(.knob):has(.mode:not(:empty)) .name, #live-grid[data-size="slim"] .lbtn:has(.knob):has(.mode:not(:empty)) .name { padding-right: 56px; }
