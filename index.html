@@ -337,13 +337,16 @@ async function main() {
     }
   }
   highlight(await osP);
+  // Full write-ups for releases live in notes.json on this site (tag -> Markdown); others use GitHub's notes.
+  let NOTES = {};
+  try { const n = await fetch('notes.json', { cache: 'no-cache' }); if (n.ok) NOTES = await n.json(); } catch { /* GitHub's notes */ }
   const label = { 'mac-arm': 'Mac (Apple silicon)', 'mac-intel': 'Mac (Intel)', win: 'Windows' };
   const relHtml = (rel, i) => `
     <details class="rel" ${i === 0 ? 'open' : ''}>
       <summary><span class="tagn">${esc(rel.tag_name)}</span>${i === 0 ? '<span class="latest">Latest</span>' : ''}<span class="date">${fmtDate(rel.published_at)}</span>
         <span class="assets">${['mac-arm', 'mac-intel', 'win'].map((os) => { const a = pick(rel.assets, os); return a ? `<a href="${esc(a.browser_download_url)}" title="${esc(a.name)} · ${mb(a.size)}">${label[os]}</a>` : ''; }).join('')}
         <a href="${esc(rel.html_url)}">Notes on GitHub</a></span></summary>
-      <div class="notes">${md(rel.body) || '<p>No notes for this version.</p>'}</div>
+      <div class="notes">${md(NOTES[rel.tag_name] || rel.body) || '<p>No notes for this version.</p>'}</div>
     </details>`;
   document.getElementById('releases').innerHTML = releases.length
     ? relHtml(releases[0], 0) + olderHtml(releases.slice(1).map((r, i) => relHtml(r, i + 1)))
