@@ -31,3 +31,27 @@ test('touching buttons chain into one group; gaps and flash buttons split them',
   assert.deepEqual(clusterOf(bs, 'd'), []);
   assert.deepEqual(clusterOf(bs, 'f'), []);
 });
+
+import { assignTouchGroups, touchGroupOf, layoutButtons as layout2 } from '../renderer/livegrid.js';
+
+test('touch groups are saved and survive a new layout', () => {
+  const bs = [
+    { id: 'r', col: 0, row: 0, w: 1, h: 1 }, { id: 'g', col: 1, row: 0, w: 1, h: 1 }, { id: 'b', col: 2, row: 0, w: 1, h: 1 },
+    { id: 'chase', col: 4, row: 0, w: 1, h: 1 },
+  ];
+  assignTouchGroups(bs);
+  assert.equal(bs[0].tg, bs[1].tg); assert.equal(bs[1].tg, bs[2].tg);
+  assert.equal(bs[3].tg, 0);
+  assert.deepEqual(touchGroupOf(bs, 'g').sort(), ['b', 'r']);
+  assert.deepEqual(touchGroupOf(bs, 'chase'), []);
+  // fewer columns pushes buttons around, but the saved groups stand
+  layout2(bs, 2);
+  assert.deepEqual(touchGroupOf(bs, 'r').sort(), ['b', 'g']);
+  assert.deepEqual(touchGroupOf(bs, 'chase'), []);
+});
+
+test('flash buttons never take turns', () => {
+  const bs = [{ id: 'a', col: 0, row: 0 }, { id: 'f', col: 1, row: 0, mode: 'flash' }];
+  assignTouchGroups(bs);
+  assert.deepEqual(touchGroupOf(bs, 'f'), []);
+});

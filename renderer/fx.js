@@ -23,6 +23,10 @@ export function newEffect(id, name, type = 'rainbow') {
 
 export const beatSeconds = (bpm) => 60 / Math.max(1, Number(bpm) || 120);
 
+// The tempo a chase / effect runs at: the master BPM (tap, remote TAP, song or live input) when it
+// follows tap tempo or when "Follow BPM" is on for everything (force), otherwise its own BPM.
+export const tempoOf = (x, bpm, force) => ((force || x.useTempo) && bpm ? bpm : x.bpm);
+
 // Each chase and effect has its own speed knob (a multiplier, 1 = as set), separate from BPM and tap tempo.
 export const SPEED_MIN = 0.25, SPEED_MAX = 4;
 export const speedOf = (x) => Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(x && x.speed) || 1));
@@ -48,11 +52,11 @@ function stepIndex(chase, raw) {
 
 // Levels a chase outputs `t` seconds after it starts: [[addr, value], ...].
 // Channels used by any step are owned by the chase (missing ones count as 0).
-export function chaseLevels(chase, t, scenesById, fixtures, bpm) {
+export function chaseLevels(chase, t, scenesById, fixtures, bpm, force) {
   const steps = (chase.steps || []).filter((id) => scenesById.has(id));
   if (!steps.length) return [];
   const c = { ...chase, steps };
-  const stepDur = beatSeconds(chase.useTempo && bpm ? bpm : chase.bpm) * Math.max(0.0625, Number(chase.beatsPerStep) || 1);
+  const stepDur = beatSeconds(tempoOf(chase, bpm, force)) * Math.max(0.0625, Number(chase.beatsPerStep) || 1);
   const pos = (Math.max(0, t) * speedOf(chase)) / stepDur;
   const raw = Math.floor(pos);
   const frac = pos - raw;
@@ -72,9 +76,23 @@ export function chaseLevels(chase, t, scenesById, fixtures, bpm) {
   return out;
 }
 
-export function applyChase(look, chase, t, amount, scenesById, fixtures, bpm) {
+export function applyChase(look, chase, t, amount, scenesById, fixtures, bpm, force) {
   const a = Math.max(0, Math.min(1, amount));
-  for (const [addr, v] of chaseLevels(chase, t, scenesById, fixtures, bpm)) look[addr] += (v - look[addr]) * a;
+  const levels = chaseLevels(chase, t, scenesById, fixtures, bpm, force);
+  for (const [addr, v] of levels) look[addr] += (v - look[addr]) * a;
+  // A colour-only chase (dimmerUp): fixtures it colours whose dimmer is off (nothing under the
+  // chase sets it) are brought up so it can be seen. A dimmer that's set keeps its level.
+  if (chase.dimmerUp && levels.length && a > 0) {
+    const touched = new Set(levels.map(([addr]) => addr));
+    for (const fx of fixtures) {
+      const chs = fixtureChannels(fx);
+      if (!chs.some((n, ci) => touched.has(fx.address - 1 + ci))) continue;
+      chs.forEach((n, ci) => {
+        const addr = fx.address - 1 + ci;
+        if (/^(dimmer|intensity|master)$/i.test(n) && !touched.has(addr) && addr >= 0 && addr < 512 && look[addr] < 1) look[addr] += (255 - look[addr]) * a;
+      });
+    }
+  }
   return look;
 }
 
@@ -92,13 +110,13 @@ function hsv(h, s = 1, v = 1) {
 
 
 // Modify `look` with an effect `t` seconds after it starts. `amount` (0..1) blends it in/out.
-export function applyEffect(look, effect, t, amount, fixtures, bpm) {
+export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
   const a = Math.max(0, Math.min(1, amount));
   if (a <= 0) return look;
   const list = effect.fixtures && effect.fixtures.length ? fixtures.filter((f) => effect.fixtures.includes(f.id)) : fixtures;
   const n = list.length;
   if (!n) return look;
-  const cycle = beatSeconds(effect.useTempo && bpm ? bpm : effect.bpm) * Math.max(0.0625, Number(effect.beats) || 1);
+  const cycle = beatSeconds(tempoOf(effect, bpm, force)) * Math.max(0.0625, Number(effect.beats) || 1);
   const phase = ((Math.max(0, t) * speedOf(effect)) / cycle) % 1;
   const depth = Math.max(0, Math.min(1, effect.depth ?? 1));
   const spread = Number(effect.spread ?? 1);
@@ -113,7 +131,9 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm) {
   const setColour = (fx, rgb) => {
     set(fx, /^red$/i, rgb[0]); set(fx, /^green$/i, rgb[1]); set(fx, /^blue$/i, rgb[2]);
     set(fx, /^(white|warm ?white|cool ?white|amber|uv|lime)$/i, 0);
-    if (effect.dimmerFull !== false) set(fx, /^(dimmer|intensity)$/i, 255);
+    // A colour effect only controls colour. If the fixture's dimmer is off (nothing under it sets
+    // it), "Bring dimmers up" opens it so the effect can be seen; a dimmer that's set stays as it is.
+    if (effect.dimmerFull !== false) fixtureChannels(fx).forEach((n, ci) => { if (/^(dimmer|intensity)$/i.test(n)) { const addr = fx.address - 1 + ci; if (addr >= 0 && addr < 512 && look[addr] < 1) set1(fx, ci, 255); } });
   };
   list.forEach((fx, i) => {
     const off = n > 1 ? (i / n) * spread : 0;
@@ -167,22 +187,14 @@ export function applyTimelineLayers(look, events, t, ctx) {
     const amount = fade > 0 ? Math.min(1, local / fade, (len - local) / fade) : 1;
     if (ev.kind === 'chase') {
       const ch = ctx.chasesById.get(ev.refId);
-      if (ch) applyChase(look, ch, local, amount, ctx.scenesById, ctx.fixtures, ctx.bpm);
+      if (ch) applyChase(look, ch, local, amount, ctx.scenesById, ctx.fixtures, ctx.bpm, ctx.followAll);
     } else {
       const ef = ctx.effectsById.get(ev.refId);
-      if (ef) applyEffect(look, ef, local, amount, ctx.fixtures, ctx.bpm);
+      if (ef) applyEffect(look, ef, local, amount, ctx.fixtures, ctx.bpm, ctx.followAll);
     }
   }
   return look;
 }
 
-// Tap tempo: average of the last few intervals, reset after a 2 s gap.
-export function tapTempo(taps, now) {
-  const recent = taps.filter((x) => now - x < 2000);
-  recent.push(now);
-  const keep = recent.slice(-6);
-  if (keep.length < 2) return { taps: keep, bpm: null };
-  const intervals = keep.slice(1).map((x, i) => x - keep[i]);
-  const avg = intervals.reduce((s, v) => s + v, 0) / intervals.length;
-  return { taps: keep, bpm: Math.round((60000 / avg) * 10) / 10 };
-}
+// Tap tempo lives in tempo.js (the remote page uses it too).
+export { tapTempo } from './tempo.js';

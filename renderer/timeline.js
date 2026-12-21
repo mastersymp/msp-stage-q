@@ -54,8 +54,11 @@ export class Timeline {
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
-  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, keepView }) {
+  // blank: a cue with no audio (stop / light cue) shows an empty timeline as long as its fade,
+  // { label, ramp: 'down' | 'up' | 'none', color }. No waveform, handles or lighting lane.
+  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, keepView, blank }) {
     if (this.drag && this.drag.type === 'trim') return; // don't fight the handle being dragged
+    this.blank = blank || null;
     this.fadeIn = Number(fadeIn) || 0;
     this.fadeOut = Number(fadeOut) || 0;
     this.volumeDb = Number(volumeDb) || 0;
@@ -129,7 +132,38 @@ export class Timeline {
   // ---- trim / fade / volume handles on the waveform
   get endEff() { return this.endAt > 0 && this.endAt < this.duration ? this.endAt : this.duration; }
   get waveTop() { return RULER; }
-  laneH() { return isWeb() || !this.events.length ? 0 : LANE; }
+  laneH() { return isWeb() || !this.events.length || this.blank ? 0 : LANE; }
+
+  // Stop / light cues: a ruler as long as the fade, the fade drawn as a ramp, and what the cue does.
+  drawBlank(g, W, H) {
+    const b = this.blank;
+    const top = RULER, bot = H - 8;
+    const x1 = this.tx(this.duration);
+    g.fillStyle = hexA(b.color || '#d4a800', 0.16);
+    g.strokeStyle = hexA(b.color || '#d4a800', 0.8);
+    g.lineWidth = 2;
+    g.beginPath();
+    if (b.ramp === 'up') { g.moveTo(0, bot); g.lineTo(x1, top + 6); g.lineTo(W, top + 6); g.lineTo(W, bot); }
+    else if (b.ramp === 'down') { g.moveTo(0, top + 6); g.lineTo(x1, bot); g.lineTo(0, bot); }
+    else { g.moveTo(0, top + 6); g.lineTo(x1, top + 6); g.lineTo(x1, bot); g.lineTo(0, bot); }
+    g.closePath(); g.fill();
+    g.beginPath();
+    if (b.ramp === 'up') { g.moveTo(0, bot); g.lineTo(x1, top + 6); g.lineTo(W, top + 6); }
+    else if (b.ramp === 'down') { g.moveTo(0, top + 6); g.lineTo(x1, bot); }
+    else { g.moveTo(0, top + 6); g.lineTo(x1, top + 6); }
+    g.stroke(); g.lineWidth = 1;
+    g.fillStyle = '#1c1c16'; g.fillRect(0, 0, W, RULER);
+    g.fillStyle = '#a3a394'; g.strokeStyle = '#3a3a30';
+    g.font = '10px Figtree, system-ui, sans-serif';
+    const step = niceStep(this.viewDur / (W / 90));
+    for (let t = Math.ceil(this.viewStart / step) * step; t <= this.viewStart + this.viewDur; t += step) {
+      const x = Math.round(this.tx(t)) + 0.5;
+      g.beginPath(); g.moveTo(x, RULER - 6); g.lineTo(x, RULER); g.stroke();
+      g.fillText(formatTime(t, step < 1), x + 3, 13);
+    }
+    g.fillStyle = '#e8e6da'; g.font = '13px Figtree, system-ui, sans-serif';
+    g.fillText(b.label || '', 14, top + 26);
+  }
   get waveBot() { return this.h - this.laneH(); }
   // Fader-style taper: more room near 0 dB, silent at the bottom, +12 dB at the top.
   volY(db = this.volumeDb) {
@@ -150,7 +184,7 @@ export class Timeline {
     };
   }
   hitTrim(e) {
-    if (!this.duration || this.handles === false) return null;
+    if (!this.duration || this.handles === false || this.blank) return null;
     const { x, y } = this.evtX(e);
     if (y < this.waveTop || y > this.waveBot) return null;
     const p = this.trimPoints();
@@ -194,7 +228,7 @@ export class Timeline {
   }
 
   onDown(e) {
-    if (e.button !== 0 || !this.duration) return;
+    if (e.button !== 0 || !this.duration || this.blank) return;
     const trim = this.hitTrim(e);
     if (trim) {
       this.drag = { type: 'trim', what: trim, before: this.trimValues(), startX: this.evtX(e).x, startY: this.evtX(e).y, moved: false };
@@ -303,7 +337,7 @@ export class Timeline {
   }
 
   onDbl(e) {
-    if (!this.duration) return;
+    if (!this.duration || this.blank) return;
     const hit = this.hitEvent(e);
     if (hit) { this.cb.onEditEvent && this.cb.onEditEvent(hit.ev.id); return; }
     const raw = Math.max(0, this.xt(this.evtX(e).x));
@@ -356,6 +390,7 @@ export class Timeline {
       g.fillText(document.documentElement.classList.contains('web') ? 'Select an audio cue to see its waveform' : 'Select an audio cue to see its waveform and lighting timeline', 16, H / 2);
       return;
     }
+    if (this.blank) { this.drawBlank(g, W, H); return; }
     const LANE = this.laneH();
     const waveTop = RULER, waveBot = H - LANE;
     const mid = (waveTop + waveBot) / 2, amp = (waveBot - waveTop) / 2 - 4;

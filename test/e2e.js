@@ -234,6 +234,41 @@ app.whenReady().then(async () => {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'X' });
     await sleep(250);
     check('X releases all live buttons', (await js(`[...window.__msp.S.layers.values()].filter((l) => l.releasedAt == null).length`)) === 0);
+    // ---- base + modulation: changing the base under a running chase keeps the chase; releasing it shows the new base
+    {
+      await js(`(() => { const m = window.__msp; m.S.show.live.touchExclusive = false; m.renderLive(); m.pressLive('b5'); })()`);
+      await sleep(700);
+      await js(`window.__msp.pressLive('b2')`);
+      await sleep(300);
+      await js(`window.__msp.pressLive('b1')`); // green base while the chase runs
+      const st = new Set();
+      for (let i = 0; i < 14; i++) { await sleep(90); if (last) st.add(`${last[1]}/${last[3]}`); }
+      const chaseOn = await js(`window.__msp.S.layers.has('b2') && window.__msp.S.layers.get('b2').releasedAt == null`);
+      check('a new base colour under a running chase keeps the chase running on top', chaseOn && st.has('255/0') && st.has('0/255'), [...st].join(' '));
+      await js(`window.__msp.pressLive('b2')`); // chase off
+      await sleep(250);
+      check('releasing the chase shows the new base colour (green)', last && last[1] === 0 && last[2] === 255 && last[3] === 0, JSON.stringify(px()));
+      // per-fixture: Par 1 red, Bar 1 blue; changing Par 1 doesn't touch Bar 1
+      await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); m.mutate(() => {
+        S.show.scenes.push({ id: 'aRed', name: 'All red', color: '#ff0000', values: { fx1: { 0: 255, 1: 255, 2: 0, 3: 0 }, fx2: { 0: 255, 1: 0, 2: 0 } } });
+        S.show.scenes.push({ id: 'aBlue', name: 'All blue', color: '#0000ff', values: { fx1: { 0: 255, 1: 0, 2: 0, 3: 255 }, fx2: { 0: 0, 1: 0, 2: 255 } } });
+        S.show.live.buttons.push({ id: 'b7', label: '', ref: 'aRed', color: '', mode: 'toggle', fade: 0, key: '', group: 'col' }, { id: 'b8', label: '', ref: 'aBlue', color: '', mode: 'toggle', fade: 0, key: '', group: 'col' });
+      }); })()`);
+      await sleep(300);
+      const pick = (id) => js(`(() => { const S = window.__msp.S; S.liveSel = new Set(['${id}']); window.__msp.renderLive(); })()`);
+      await pick('fx1'); await js(`window.__msp.pressLive('b7')`);
+      await pick('fx2'); await js(`window.__msp.pressLive('b8')`);
+      await sleep(250);
+      const f1 = [last[1], last[3]], f2 = [last[9], last[11]];
+      await pick('fx1'); await js(`window.__msp.pressLive('b8')`);
+      await sleep(250);
+      const g1 = [last[1], last[3]], g2 = [last[9], last[11]];
+      await js(`(() => { const S = window.__msp.S; S.liveSel = new Set(); window.__msp.renderLive(); })()`);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/live-per-fixture.png', img.toPNG()));
+      check('picked fixtures take their own colour; changing one leaves the other', f1.join() === '255,0' && f2.join() === '0,255' && g1.join() === '0,255' && g2.join() === '0,255', JSON.stringify({ f1, f2, g1, g2 }));
+      await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); m.mutate(() => { S.show.live.buttons = S.show.live.buttons.filter((b) => !['b7', 'b8'].includes(b.id)); S.show.live.touchExclusive = true; }); })()`);
+      await sleep(300);
+    }
     // tap tempo
     for (let i = 0; i < 4; i++) { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'T' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'T' }); await sleep(400); }
     const bpm = await js(`window.__msp.S.show.live.bpm`);
@@ -344,11 +379,57 @@ app.whenReady().then(async () => {
       await sleep(250);
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/context-menu.png', img.toPNG()));
       const n0 = await js(`window.__msp.S.show.cues.length`);
-      await js(`[...document.querySelectorAll('#ctxmenu button')].find((b) => b.textContent.trim() === 'Duplicate').click()`);
+      await js(`[...document.querySelectorAll('#ctxmenu button')].find((b) => b.textContent.trim().startsWith('Duplicate')).click()`);
       await sleep(200);
       const n1 = await js(`window.__msp.S.show.cues.length`);
       check('right-click menu duplicates a cue', n1 === n0 + 1, `${n0} -> ${n1}`);
       await js(`window.__msp.mutate(() => { window.__msp.S.show.cues.splice(1, 1); window.__msp.S.selectedCueId = window.__msp.S.show.cues[0].id; })`);
+    }
+    // ---- Stop / Pause / Resume cues aimed at one cue; their cue info opens; pausing one cue
+    {
+      const song = await js(`window.__msp.S.show.cues[0].id`);
+      await js(`(() => { const m = window.__msp; m.S.selectedCueId = '${song}'; m.addStopCue({ type: 'pause', target: '${song}' }); m.addStopCue({ type: 'resume', target: '${song}' }); })()`);
+      await js(`document.querySelector('#insp-pos').value = 'swap'; document.querySelector('#insp-pos').dispatchEvent(new Event('change'))`);
+      await sleep(200);
+      const info = await js(`(() => { const m = window.__msp, S = m.S; const p = S.show.cues[1], r = S.show.cues[2];
+        S.selectedCueId = p.id; m.renderAll();
+        const v = document.querySelector('#tl-view'); const st = getComputedStyle(v);
+        document.querySelector('#tl-view button[data-view="info"]').click();
+        const tgt = document.querySelector('#inspector select[data-f="target"]');
+        return { types: [p.type, r.type], names: [p.name, r.name], pe: st.pointerEvents, op: st.opacity, infoShown: document.querySelector('#timeline-panel').classList.contains('view-info'), target: tgt && tgt.value, rowType: document.querySelector('#cuelist tbody tr:nth-child(2) .c-type').textContent, blank: !!m.timeline.blank, dur: m.timeline.duration };
+      })()`);
+      check('pause and resume are their own cue types, aimed at a cue', info.types.join() === 'pause,resume' && info.target === song && info.rowType === 'Pause' && /^Pause /.test(info.names[0]), JSON.stringify(info));
+      check('stop / pause cue info can be opened (not greyed out) and shows a blank timeline', info.pe !== 'none' && Number(info.op) === 1 && info.infoShown && info.blank, JSON.stringify(info));
+      const n0 = await js(`window.__msp.S.show.cues.length`);
+      await js(`(() => { const m = window.__msp; m.duplicateCue(m.S.show.cues[1]); })()`);
+      const dup = await js(`(() => { const c = window.__msp.S.show.cues; return { n: c.length, same: c[1].id === c[2].id, type: c[2].type, target: c[2].target, indep: (c[2].target = 'x', c[1].target !== 'x') }; })()`);
+      check('a pause cue duplicates with its own identity', dup.n === n0 + 1 && !dup.same && dup.type === 'pause' && dup.indep, JSON.stringify(dup));
+      await js(`window.__msp.mutate(() => { window.__msp.S.show.cues.splice(2, 1); })`);
+      // play the song, pause it with its pause cue, fire a light cue, then resume: it takes the lights back
+      await js(`(() => { const m = window.__msp; m.mutate(() => { m.S.show.cues.push({ id: 'lc_blue', number: '99', name: 'Blue', type: 'light', sceneId: 'blue', fade: 0, follow: 'none' }); }); m.fireCue(m.S.show.cues[0]); })()`);
+      await sleep(1200);
+      await js(`window.__msp.fireCue(window.__msp.S.show.cues[1])`);
+      await sleep(100);
+      const p1 = await js(`(() => { const m = window.__msp, r = m.S.runs.get('${song}'); return { paused: r && r.paused, pos: r && m.audio.position(r) }; })()`);
+      await sleep(500);
+      const p2 = await js(`(() => { const m = window.__msp, r = m.S.runs.get('${song}'); return { paused: r && r.paused, pos: r && m.audio.position(r) }; })()`);
+      check('a pause cue pauses just its target, holding its place', p1.paused && p2.paused && Math.abs(p1.pos - p2.pos) < 0.01, JSON.stringify([p1, p2]));
+      await js(`window.__msp.fireCue(window.__msp.S.show.cues.find((c) => c.id === 'lc_blue'))`);
+      await sleep(200);
+      const took = await js(`window.__msp.S.lightSource.type`);
+      await js(`window.__msp.fireCue(window.__msp.S.show.cues[2])`);
+      await sleep(300);
+      const back = await js(`(() => { const m = window.__msp, r = m.S.runs.get('${song}'); return { src: m.S.lightSource.type, owner: m.S.lightSource.cueId, paused: r && r.paused, pos: r && m.audio.position(r) }; })()`);
+      check('while paused a light cue takes the lights; resume takes them back from the same place', took !== 'timeline' && back.src === 'timeline' && back.owner === song && !back.paused && back.pos >= p2.pos && back.pos < p2.pos + 0.6, JSON.stringify({ took, back, was: p2.pos }));
+      await js(`(() => { const m = window.__msp; m.stopAll(0); m.mutate(() => { m.S.show.cues = m.S.show.cues.filter((c) => c.type === 'audio' || c.id === '__keep'); m.S.selectedCueId = m.S.show.cues[0].id; }); })()`);
+      await sleep(300);
+      // click the clock: remaining time shows big
+      await js(`document.querySelector('#clock').click()`);
+      const rem = await js(`window.__msp.prefs.clockRemain`);
+      await js(`document.querySelector('#clock').click()`);
+      await js(`(() => { document.querySelector('#tl-view button[data-view="wave"]').click(); const sel = document.querySelector('#insp-pos'); sel.value = 'under'; sel.dispatchEvent(new Event('change')); })()`);
+      await sleep(200);
+      check('clicking the clock switches elapsed / remaining', rem === true && (await js(`window.__msp.prefs.clockRemain`)) === false);
     }
     await js(`document.querySelector('#show-stage-toggle').click()`);
     await sleep(200);
@@ -684,6 +765,7 @@ app.whenReady().then(async () => {
     if (dU) await drag(dU, 0, -600);
     const iu = await js(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { slot: r('#insp-slot-under').height, slotBottom: r('#insp-slot-under').bottom, panelBottom: r('#timeline-panel').bottom, canvas: r('#tl-canvas').height, saved: window.__msp.prefs.panelSizes['show-insp-under'] }; })()`);
     check('dragging the cue info divider up grows it without cutting it off', !!dU && iu.slot > iu0 + 20 && iu.slotBottom <= iu.panelBottom + 1 && iu.canvas >= 139 && Math.abs(iu.saved - iu.slot) < 3, JSON.stringify({ iu0, iu }));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/cue-info-under.png', img.toPNG()));
     const iuUp = await js(`(() => ({ top: document.querySelector('#show-top').getBoundingClientRect().height, tl: window.__msp.prefs.panelSizes['show-timeline'] || 0 }))()`);
     check('past the waveform, the cue info keeps going up by making the timeline taller (cue list stays usable)', iuUp.tl > 0 && iuUp.top >= 159, JSON.stringify(iuUp));
     // Short window: the cue info under the waveform keeps all its fields in view (the waveform

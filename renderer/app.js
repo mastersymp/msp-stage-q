@@ -8,7 +8,7 @@ import { loopCount, loopLabel } from './loop.js';
 import { Timeline, hexA, textOn, isLayer } from './timeline.js';
 import { EFFECT_TYPES, newChase, newEffect, applyChase, applyEffect, applyTimelineLayers, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
 import { CHASE_PRESETS, EFFECT_PRESETS, buildChasePreset, buildEffectPreset } from './presets.js';
-import { layoutButtons, firstFree, fits, clusterOf, rowsUsed } from './livegrid.js';
+import { layoutButtons, firstFree, fits, clusterOf, rowsUsed, touchGroupOf, assignTouchGroups } from './livegrid.js';
 import { LTC_RATES, parseTimecode, tcAtPosition, formatTc, LtcReader, tcToSeconds, rateInfo, renderLtc } from './ltc.js';
 import { parseMidi, midiKey, describeMidiKey, mscForUs } from './midi.js';
 import { importFixtureFile } from './fixture-import.js';
@@ -21,6 +21,8 @@ import { ACTIONS, WORKS_WHILE_TYPING, mergeKeymap, defaultKeymap, comboFromEvent
 import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
+import { makeSortable, moveItem } from './dragsort.js';
+import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
@@ -139,7 +141,30 @@ const selectedCue = () => cueById(S.selectedCueId);
 
 const chasesById = () => new Map((S.show.chases || []).map((c) => [c.id, c]));
 const effectsById = () => new Map((S.show.effects || []).map((c) => [c.id, c]));
-const liveBpm = () => Number(S.show.live?.bpm) || 120;
+// The master BPM: a playing song's tempo (when "Songs set BPM" is on and the song has one),
+// else the live input's tempo (when listening), else the tapped / typed BPM.
+const liveBpm = () => {
+  const L = S.show.live || {};
+  if (L.songBpm) { const c = songTempoCue(); if (c) return Number(c.bpm); }
+  if (L.inputBpm && bpmIn.bpm) return bpmIn.bpm;
+  return Number(L.bpm) || 120;
+};
+// The song whose tempo leads: the one driving the lights, else the newest one playing (not paused).
+function songTempoCue() {
+  const src = S.lightSource;
+  if (src && src.type === 'timeline') { const c = cueById(src.cueId); const r = S.runs.get(src.cueId); if (c && Number(c.bpm) > 0 && r && !r.paused) return c; }
+  const runs = [...S.runs.values()].filter((r) => !r.paused && !r.stopping);
+  for (let i = runs.length - 1; i >= 0; i--) { const c = cueById(runs[i].cueId); if (c && Number(c.bpm) > 0) return c; }
+  return null;
+}
+// What the master BPM is coming from right now (shown on the Live page).
+function bpmSource() {
+  const L = S.show.live || {};
+  if (L.songBpm) { const c = songTempoCue(); if (c) return `song: ${c.name}`; }
+  if (L.inputBpm && bpmIn.bpm) return 'live input';
+  return 'tap';
+}
+const followAll = () => !!(S.show.live && S.show.live.followAll);
 
 // A "ref" names anything that can light the stage: a scene id, '__blackout', 'chase:<id>' or 'fx:<id>'.
 function refOfEvent(ev) {
@@ -311,13 +336,43 @@ function addLightCue() {
   });
 }
 
-function addStopCue() {
+// Stop, Pause and Resume cues: each works on all audio, or on one target cue.
+function addStopCue(opts = {}) {
+  const type = ['pause', 'resume'].includes(opts.type) ? opts.type : 'stop';
   mutate(() => {
-    const cue = { id: uid('cue'), number: nextCueNumber(), name: 'Stop all audio', type: 'stop', fade: S.show.settings.stopFade, follow: 'none' };
+    const cue = { id: uid('cue'), number: nextCueNumber(), name: '', type, follow: 'none' };
+    if (type === 'stop') cue.fade = S.show.settings.stopFade;
+    if (opts.target) cue.target = opts.target;
+    cue.name = stopCueName(cue);
     const at = S.selectedCueId ? cueIndex(S.selectedCueId) + 1 : cues().length;
     cues().splice(at, 0, cue);
     S.selectedCueId = cue.id; S.standbyEnd = false;
   });
+}
+
+// Stop / Pause / Resume cues ("control cues"): what they do, on a target cue or on all audio.
+const CONTROL_TYPES = ['stop', 'pause', 'resume'];
+const isControlCue = (c) => !!c && CONTROL_TYPES.includes(c.type);
+const stopAction = (c) => (isControlCue(c) ? c.type : 'stop');
+function stopCueName(c) {
+  const verb = { stop: 'Stop', pause: 'Pause', resume: 'Resume' }[stopAction(c)];
+  const t = c.target && cueById(c.target);
+  return t ? `${verb} ${t.number ? `${t.number} ` : ''}${t.name}` : `${verb} all audio`;
+}
+function stopCueSummary(c) {
+  const t = c.target && cueById(c.target);
+  const what = t ? `"${t.name}"` : 'all playing audio';
+  const act = stopAction(c);
+  if (act === 'pause') return `Pauses ${what} where it is. Its lighting timeline holds; other cues and Live can take over the lights. Resume it (a Resume cue, its row's ▶ button or right-click) to carry on from the same place.`;
+  if (act === 'resume') return `Resumes ${what} from where it was paused, and its lighting timeline takes the lights back.`;
+  return `Fades out and stops ${what}. Lights hold.`;
+}
+
+// Cue colours: a stripe on the cue's row in the list (and on the remote).
+const CUE_COLORS = [['', 'None'], ['#e74c3c', 'Red'], ['#f39c12', 'Orange'], ['#f1c40f', 'Yellow'], ['#2ecc71', 'Green'], ['#1abc9c', 'Teal'], ['#3498db', 'Blue'], ['#9b59b6', 'Purple'], ['#e84393', 'Pink'], ['#95a5a6', 'Grey']];
+function setCueColor(c, hex) {
+  if ((c.color || '') === (hex || '')) return;
+  mutate(() => { if (hex) c.color = hex; else delete c.color; });
 }
 
 function deleteSelectedCue() {
@@ -477,8 +532,8 @@ async function startCue(c, fromPos) {
       start: performance.now() / 1000, dur: Math.max(0, Number(c.fade) || 0), cueId: c.id,
     };
     flash(c.id);
-  } else if (c.type === 'stop') {
-    stopAll(Math.max(0, Number(c.fade) || 0));
+  } else if (isControlCue(c)) {
+    runStopCue(c);
     flash(c.id);
   }
   if (c.follow === 'continue') {
@@ -505,13 +560,13 @@ function onRunEnded(run, why) {
   if (why === 'ended' && c && c.follow === 'follow') fireNext(c);
 }
 
-// Stop one cue: its audio fades out (stop fade from Settings) and any wait it has is cancelled.
-function stopCue(c) {
+// Stop one cue: its audio fades out (stop fade from Settings unless given) and any wait it has is cancelled.
+function stopCue(c, fade) {
   if (!c) return false;
   const run = S.runs.get(c.id);
   const waiting = waitLeft(c.id, 'pre') != null || waitLeft(c.id, 'post') != null || waitLeft(c.id, 'fade') != null;
   for (const k of ['pre', 'post', 'fade']) cancelWait(c.id, k);
-  if (run) audio.stop(run, Math.max(0, Number(S.show.settings.stopFade) || 0));
+  if (run) audio.stop(run, Math.max(0, Number(fade ?? S.show.settings.stopFade) || 0));
   if (run || waiting) { toast(`Stopped ${c.number ? `${c.number} ` : ''}${c.name}`); renderCueListStatus(); return true; }
   return false;
 }
@@ -522,6 +577,69 @@ function stopOneCue() {
   const ids = [...S.runs.keys()];
   const last = ids.length ? cueById(ids[ids.length - 1]) : null;
   if (last) return stopCue(last);
+  toast('Nothing is playing');
+  return false;
+}
+
+// What a stop cue does when it fires: stop, pause or resume its target (or all audio).
+function runStopCue(c) {
+  const act = stopAction(c);
+  const tgt = c.target ? cueById(c.target) : null;
+  if (c.target && !tgt) { toast(`${c.name}: its target cue was deleted`, 'error'); return; }
+  const fade = Math.max(0, Number(c.fade) || 0);
+  if (act === 'stop') { if (tgt) stopCue(tgt, fade); else stopAll(fade); }
+  else if (act === 'pause') { if (tgt) pauseCue(tgt); else for (const r of [...S.runs.values()]) pauseCue(cueById(r.cueId)); }
+  else if (tgt) resumeCue(tgt);
+  else resumeAll();
+}
+
+// Pause / resume ONE cue. Its audio holds its place and its lighting timeline stops moving with it.
+// While it's paused anything else (a light cue, another song, Live) can take the lights.
+// Resuming carries on from the same place and its timeline takes the lights back.
+function pauseCue(c) {
+  const run = c && S.runs.get(c.id);
+  if (!run || run.paused || run.stopping) return false;
+  audio.pause(run);
+  renderCueList();
+  return true;
+}
+function resumeCue(c, { reclaim = true } = {}) {
+  const run = c && S.runs.get(c.id);
+  if (!run || !run.paused || run.stopping) return false;
+  audio.resume(run);
+  if (reclaim) reclaimLights(c);
+  renderCueList();
+  return true;
+}
+function resumeAll() {
+  const paused = [...S.runs.values()].filter((r) => r.paused && !r.stopping);
+  for (const r of paused) resumeCue(cueById(r.cueId), { reclaim: false });
+  // the newest song with a lighting timeline takes the lights back (unless one already has them)
+  const owner = S.lightSource.type === 'timeline' && S.runs.get(S.lightSource.cueId);
+  const withLights = paused.map((r) => cueById(r.cueId)).filter((c) => c && (c.events || []).length);
+  if (!owner && withLights.length) reclaimLights(withLights[withLights.length - 1]);
+}
+// A song's lighting timeline takes the lights (back), crossfading from what's on stage over the default fade.
+function reclaimLights(c) {
+  if (!c || !(c.events || []).length || !S.runs.get(c.id)) return;
+  if (S.lightSource.type === 'timeline' && S.lightSource.cueId === c.id) return;
+  S.lightSource = {
+    type: 'timeline', cueId: c.id, base: Float32Array.from(S.look),
+    blend: { from: Float32Array.from(S.look), start: performance.now() / 1000, dur: Math.max(0, Number(S.show.settings.defaultFade) || 0) },
+  };
+}
+// Pause / resume one cue from the row button, right-click or the remote.
+function togglePauseCue(c) {
+  const run = c && S.runs.get(c.id);
+  if (!run) return false;
+  return run.paused ? resumeCue(c) : pauseCue(c);
+}
+// The shortcut: the selected cue if it's playing, otherwise the cue started most recently.
+function pauseOneCue() {
+  const sel = selectedCue();
+  if (sel && S.runs.has(sel.id)) return togglePauseCue(sel);
+  const ids = [...S.runs.keys()];
+  if (ids.length) return togglePauseCue(cueById(ids[ids.length - 1]));
   toast('Nothing is playing');
   return false;
 }
@@ -604,7 +722,8 @@ function togglePauseAll() {
   const runs = [...S.runs.values()];
   if (!runs.length) return;
   const anyPlaying = runs.some((r) => !r.paused);
-  for (const r of runs) anyPlaying ? audio.pause(r) : audio.resume(r);
+  if (anyPlaying) for (const r of runs) audio.pause(r);
+  else resumeAll();
   renderCueList();
 }
 
@@ -624,7 +743,15 @@ function computeShowLook() {
   } else if (src.type === 'timeline') {
     const run = S.runs.get(src.cueId);
     const c = cueById(src.cueId);
-    if (run && c) S.look = timelineLook(src.base, c.events || [], audio.position(run), scenesById(), S.show.fixtures, S.sceneCache);
+    if (run && c) {
+      S.look = timelineLook(src.base, c.events || [], audio.position(run), scenesById(), S.show.fixtures, S.sceneCache);
+      // taking the lights back (a resumed cue): crossfade from what was on stage
+      if (src.blend) {
+        const k = src.blend.dur > 0 ? (performance.now() / 1000 - src.blend.start) / src.blend.dur : 1;
+        if (k >= 1) src.blend = null;
+        else for (let i = 0; i < 512; i++) S.look[i] = src.blend.from[i] + (S.look[i] - src.blend.from[i]) * k;
+      }
+    }
   } else if (src.type === 'chase') {
     const c = cueById(src.cueId);
     if (c) S.look = timelineLook(src.base, c.events || [], src.pos, scenesById(), S.show.fixtures, S.sceneCache);
@@ -652,8 +779,8 @@ function computeShowLook() {
     const pv = Float32Array.from(out);
     const now = performance.now() / 1000;
     if (S.looksMode === 'scenes' && S.selectedSceneId) applyTarget(pv, targetFor(S.selectedSceneId, ctx.scenesById, S.show.fixtures), 1);
-    else if (S.looksMode === 'chases' && S.selectedChaseId) { const ch = ctx.chasesById.get(S.selectedChaseId); if (ch) applyChase(pv, ch, now - S.editorStart, 1, ctx.scenesById, S.show.fixtures, ctx.bpm); }
-    else if (S.looksMode === 'effects' && S.selectedEffectId) { const ef = ctx.effectsById.get(S.selectedEffectId); if (ef) applyEffect(pv, ef, now - S.editorStart, 1, S.show.fixtures, ctx.bpm); }
+    else if (S.looksMode === 'chases' && S.selectedChaseId) { const ch = ctx.chasesById.get(S.selectedChaseId); if (ch) applyChase(pv, ch, now - S.editorStart, 1, ctx.scenesById, S.show.fixtures, ctx.bpm, ctx.followAll); }
+    else if (S.looksMode === 'effects' && S.selectedEffectId) { const ef = ctx.effectsById.get(S.selectedEffectId); if (ef) applyEffect(pv, ef, now - S.editorStart, 1, S.show.fixtures, ctx.bpm, ctx.followAll); }
     S.previewFrame = finalizeFrame(pv, S.show.fixtures, S.master, S.blackout);
     if (S.sceneLive) return S.previewFrame;
   }
@@ -673,7 +800,7 @@ function computeLook() {
 }
 
 function fxContext() {
-  return { scenesById: scenesById(), chasesById: chasesById(), effectsById: effectsById(), fixtures: S.show.fixtures, bpm: liveBpm() };
+  return { scenesById: scenesById(), chasesById: chasesById(), effectsById: effectsById(), fixtures: S.show.fixtures, bpm: liveBpm(), followAll: followAll() };
 }
 
 // ---------------------------------------------------------------- live layers (Live page buttons)
@@ -688,52 +815,113 @@ function layerAmount(L, now) {
   return Math.max(0, Math.min(L.relAmount ?? fin, (L.relAmount ?? 1) * out));
 }
 
+// Live layers. Each press of a button makes a layer: { btn, start, fade, releasedAt, only, except }.
+// `only` / `except` (sets of fixture ids) limit it to some fixtures, when fixtures were picked
+// on the Live page; without them it works on every fixture its look / chase / effect uses.
+//
+// How Live resolves (per DMX channel, i.e. per fixture attribute):
+//   1. the show (cue list / song timeline, with its timeline chases and effects)
+//   2. Live looks (scenes): the BASE. The latest one wins, channel by channel.
+//   3. Live chases and effects: MODULATION, always above the base whatever order they were fired,
+//      so changing the base colour under a running colour chase doesn't stop or hide it, and when
+//      the chase is released the new base shows. Latest wins between them; intensity effects
+//      (pulse, strobe, sweep) scale what's below instead of replacing it.
+//   4. movers aimed by hand on the Live stage view.
+// Channels a layer doesn't set are left alone (unset is not the same as 0).
+const isModLayer = (b) => /^(chase|fx):/.test((b && b.ref) || '');
+const layerFixtures = (L) => (L.only || (L.except && L.except.size) ? S.show.fixtures.filter((f) => (!L.only || L.only.has(f.id)) && !(L.except && L.except.has(f.id))) : null);
+const layersOf = (btnId) => [...S.layers.entries()].filter(([, L]) => (L.btn || L.key) === btnId);
+
 function applyLiveLayers(out, ctx) {
   if (!S.layers.size) return out;
   const now = performance.now() / 1000;
-  for (const [id, L] of S.layers) {
-    const b = buttonById(id);
-    const amt = layerAmount(L, now) * S.liveMaster;
-    if (!b || (L.releasedAt != null && amt <= 0.0001)) {
-      if (!b || L.releasedAt != null) { S.layers.delete(id); markLiveDirty(); }
-      continue;
+  const entries = [...S.layers.entries()];
+  for (const mod of [false, true]) {
+    for (const [key, L] of entries) {
+      const b = buttonById(L.btn || key);
+      if (b && isModLayer(b) !== mod) continue;
+      const amt = layerAmount(L, now) * S.liveMaster;
+      if (!b || (L.releasedAt != null && amt <= 0.0001)) {
+        if (!b || L.releasedAt != null) { S.layers.delete(key); markLiveDirty(); }
+        continue;
+      }
+      const fxs = layerFixtures(L);
+      if (fxs && !fxs.length) { S.layers.delete(key); markLiveDirty(); continue; }
+      const ref = b.ref || '';
+      // The button's speed knob (and the chase's / effect's own) can change while it runs without it jumping:
+      // keep a clock that runs at the combined speed.
+      const item = ref.startsWith('chase:') ? ctx.chasesById.get(ref.slice(6)) : ref.startsWith('fx:') ? ctx.effectsById.get(ref.slice(3)) : null;
+      const isp = speedOf(item);
+      L.clock = (L.clock || 0) + Math.max(0, now - (L.last ?? L.start)) * speedOf(b) * isp; L.last = now;
+      const t = L.clock / isp;
+      // limited to some fixtures: work on a copy, then take only those fixtures' channels
+      const dst = fxs ? Float32Array.from(out) : out;
+      if (ref.startsWith('chase:')) { if (item) applyChase(dst, item, t, amt, ctx.scenesById, ctx.fixtures, ctx.bpm, ctx.followAll); }
+      else if (ref.startsWith('fx:')) { if (item) applyEffect(dst, item, t, amt, ctx.fixtures, ctx.bpm, ctx.followAll); }
+      else if (ref) applyTarget(dst, targetFor(ref, ctx.scenesById, ctx.fixtures), amt);
+      if (fxs) for (const f of fxs) for (let i = 0, n = fixtureFootprint(f); i < n; i++) { const a = f.address - 1 + i; if (a >= 0 && a < 512) out[a] = dst[a]; }
     }
-    const ref = b.ref || '';
-    // The button's speed knob (and the chase's / effect's own) can change while it runs without it jumping:
-    // keep a clock that runs at the combined speed.
-    const item = ref.startsWith('chase:') ? ctx.chasesById.get(ref.slice(6)) : ref.startsWith('fx:') ? ctx.effectsById.get(ref.slice(3)) : null;
-    const isp = speedOf(item);
-    L.clock = (L.clock || 0) + Math.max(0, now - (L.last ?? L.start)) * speedOf(b) * isp; L.last = now;
-    const t = L.clock / isp;
-    if (ref.startsWith('chase:')) { if (item) applyChase(out, item, t, amt, ctx.scenesById, ctx.fixtures, ctx.bpm); }
-    else if (ref.startsWith('fx:')) { if (item) applyEffect(out, item, t, amt, ctx.fixtures, ctx.bpm); }
-    else if (ref) applyTarget(out, targetFor(ref, ctx.scenesById, ctx.fixtures), amt);
   }
   return out;
 }
 
-function fireLive(id) {
+// Buttons that take turns with `id`: the same group name, or touching it on the grid (saved with
+// the show as b.tg, so a different window size, column count or the remote can't change it).
+function rivalsOf(id) {
+  const b = buttonById(id); if (!b) return [];
+  const out = new Set();
+  if (b.group) for (const o of liveButtons()) if (o.id !== id && o.group === b.group) out.add(o.id);
+  if (S.show.live.touchExclusive !== false) for (const oid of touchGroupOf(liveButtons(), id)) out.add(oid);
+  return [...out];
+}
+
+// Take some fixtures out of a layer (another button now has them). Returns true if nothing is left.
+function carveLayer(key, L, fixtureIds) {
+  if (L.only) { for (const f of fixtureIds) L.only.delete(f); }
+  else { L.except = L.except || new Set(); for (const f of fixtureIds) L.except.add(f); }
+  const left = layerFixtures(L);
+  if (left && !left.length) { S.layers.delete(key); return true; }
+  return false;
+}
+
+let layerSeq = 0;
+function fireLive(id, sel = liveSelection()) {
   const b = buttonById(id);
   if (!b || !refExists(b.ref)) { if (b) toast(`"${b.label || 'Button'}" has nothing assigned`, 'error'); return; }
   const now = performance.now() / 1000;
-  // Exclusive group: firing one releases the others in the same group.
-  if (b.group) for (const [oid, L] of S.layers) { const o = buttonById(oid); if (oid !== id && o && o.group === b.group && L.releasedAt == null) releaseLive(oid); }
-  // Touching buttons take turns: firing one releases the ones it touches.
-  if (S.show.live.touchExclusive !== false) for (const oid of clusterOf(liveButtons(), id)) if (isLiveOn(oid)) releaseLive(oid);
-  S.layers.delete(id); // re-insert so it's applied last (latest wins)
-  S.layers.set(id, { start: now, fade: Math.max(0, Number(b.fade) || 0), releasedAt: null });
+  // Exclusive group (same name, or touching): firing one replaces the others, only for the
+  // picked fixtures when some are picked (Fixture A red → green leaves Fixture B blue).
+  for (const oid of rivalsOf(id)) for (const [key, L] of layersOf(oid)) {
+    if (L.releasedAt != null) continue;
+    if (sel) carveLayer(key, L, sel); else releaseLive(key);
+  }
+  // The same button again: the new press replaces it on those fixtures.
+  for (const [key, L] of layersOf(id)) {
+    if (sel) carveLayer(key, L, sel); else S.layers.delete(key);
+  }
+  const key = sel ? `${id}~${++layerSeq}` : id;
+  S.layers.delete(key); // (re-)insert so it's applied last (latest wins)
+  S.layers.set(key, { btn: id, start: now, fade: Math.max(0, Number(b.fade) || 0), releasedAt: null, only: sel ? new Set(sel) : null });
   markLiveDirty();
 }
 
-function releaseLive(id, outFade) {
-  const L = S.layers.get(id);
-  if (!L || L.releasedAt != null) return;
+function releaseLive(key, outFade) {
+  const L = S.layers.get(key);
+  if (!L) { for (const [k] of layersOf(key)) releaseLive(k, outFade); return; } // a button id: all its layers
+  if (L.releasedAt != null) return;
   const now = performance.now() / 1000;
   L.relAmount = layerAmount(L, now);
   L.releasedAt = now;
   if (outFade != null) L.fade = Math.max(L.fade || 0, outFade);
-  if (!(L.fade > 0)) S.layers.delete(id);
+  if (!(L.fade > 0)) S.layers.delete(key);
   markLiveDirty();
+}
+
+// Fixtures picked on the Live page (null = all fixtures).
+function liveSelection() {
+  if (!S.liveSel || !S.liveSel.size) return null;
+  const ids = [...S.liveSel].filter((id) => S.show.fixtures.some((f) => f.id === id));
+  return ids.length ? ids : null;
 }
 
 function releaseAllLive() {
@@ -816,13 +1004,23 @@ function aimScene(fx, target, phase) {
   refreshFaderLabels(sc);
 }
 
-const isLiveOn = (id) => { const L = S.layers.get(id); return !!L && L.releasedAt == null; };
+const isLiveOn = (id) => layersOf(id).some(([, L]) => L.releasedAt == null);
+// Is the button on for every one of these fixtures (or at all, with none picked)?
+function liveOnFor(id, sel) {
+  if (!sel) return isLiveOn(id);
+  const covered = new Set();
+  for (const [, L] of layersOf(id)) if (L.releasedAt == null) for (const f of layerFixtures(L) || S.show.fixtures) covered.add(f.id);
+  return sel.every((f) => covered.has(f));
+}
 
 function pressLive(id) {
   const b = buttonById(id); if (!b) return;
-  if (b.mode === 'flash') fireLive(id);
-  else if (isLiveOn(id)) releaseLive(id);
-  else fireLive(id);
+  const sel = liveSelection();
+  if (b.mode === 'flash') fireLive(id, sel);
+  else if (liveOnFor(id, sel)) {
+    if (!sel) releaseLive(id);
+    else { for (const [key, L] of layersOf(id)) if (L.releasedAt == null) carveLayer(key, L, sel); markLiveDirty(); }
+  } else fireLive(id, sel);
 }
 function unpressLive(id) {
   const b = buttonById(id); if (!b) return;
@@ -836,12 +1034,17 @@ function tap() {
   const r = tapTempo(S.taps, performance.now());
   S.taps = r.taps;
   S.beatAnchor = performance.now() / 1000;
-  if (r.bpm) {
-    S.show.live.bpm = Math.max(20, Math.min(300, r.bpm));
-    markDirty();
-    const inp = $('#live-bpm'); if (inp && document.activeElement !== inp) inp.value = S.show.live.bpm;
-  }
+  if (r.bpm) setTempo(r.bpm, { anchor: false });
   const t = $('#tap-btn'); if (t) { t.classList.add('hit'); setTimeout(() => t.classList.remove('hit'), 90); }
+}
+
+// Set the Live tempo (TAP, the BPM box or the remote's TAP). Chases and effects that follow tap tempo use it.
+function setTempo(bpm, { anchor = true } = {}) {
+  if (!Number.isFinite(bpm) || bpm <= 0) return;
+  S.show.live.bpm = Math.max(20, Math.min(300, Math.round(bpm * 10) / 10));
+  if (anchor) S.beatAnchor = performance.now() / 1000;
+  markDirty();
+  const inp = $('#live-bpm'); if (inp && document.activeElement !== inp) inp.value = S.show.live.bpm;
 }
 
 let lastSent = 0;
@@ -910,6 +1113,7 @@ function updateSandboxUi() {
 // ---------------------------------------------------------------- UI: cue list
 
 function cueDuration(c) {
+  if (c.type === 'pause' || c.type === 'resume') return c.target && cueById(c.target) ? `→ ${cueById(c.target).number || ''}` : 'all';
   if (c.type !== 'audio') return c.fade ? `${c.fade}s fade` : '';
   const d = c.duration || 0;
   if (!d) return '';
@@ -922,18 +1126,18 @@ function renderCueList() {
   tb.innerHTML = cues().map((c) => {
     const sel = c.id === S.selectedCueId;
     const missing = c.type === 'audio' && S.missing.has(c.file);
-    const typeLabel = { audio: 'Audio', light: 'Light', stop: 'Stop' }[c.type];
+    const typeLabel = { audio: 'Audio', light: 'Light', stop: 'Stop', pause: 'Pause', resume: 'Resume' }[c.type];
     const extra = c.type === 'light' ? `<span class="chip" style="background:${sceneInfo(c.sceneId).color};color:${textOn(sceneInfo(c.sceneId).color)}">${esc(sceneInfo(c.sceneId).name)}</span>`
       : c.type === 'audio' && (c.events || []).length ? `<span class="chip lt">${c.events.length} light${c.events.length === 1 ? '' : 's'}</span>` : '';
     const loopChip = c.type === 'audio' && c.loop ? ` <span class="chip loop" title="Loops ${loopCount(c) === Infinity ? 'until stopped' : `(plays ${loopCount(c)} times)`}">↻${loopCount(c) === Infinity ? '' : ` ×${loopCount(c)}`}</span>` : '';
-    return `<tr data-id="${c.id}" class="${sel ? 'sel' : ''} ${missing ? 'missing' : ''} t-${c.type}">
+    return `<tr data-id="${c.id}" class="${sel ? 'sel' : ''} ${missing ? 'missing' : ''} t-${c.type} ${c.color ? 'cc' : ''}" ${c.color ? `style="--cc:${esc(c.color)}"` : ''}>
       <td class="c-sb">${sel ? '▶' : ''}</td>
       <td class="c-num" title="Double-click to change the cue number">${esc(c.number)}</td>
       <td class="c-name">${esc(c.name)} ${extra}${loopChip} ${missing ? '<span class="warn">file missing</span>' : ''}</td>
       <td class="c-type">${typeLabel}</td>
       <td class="c-dur">${cueDuration(c)}</td>
       <td class="c-follow">${c.preWait > 0 ? `<span class="muted small" title="Pre-wait">⏱${c.preWait}s</span> ` : ''}${{ none: '', continue: '↓ with next', follow: '↓ after' }[c.follow || 'none']}${c.follow && c.follow !== 'none' && c.postWait > 0 ? ` +${c.postWait}s` : ''}</td>
-      <td class="c-state"><div class="cstate"><div class="prog"><div class="bar"></div><span class="ptxt"></span></div><button class="cstop" data-stop="${c.id}" title="Stop this cue (${esc(keymap.stopCue && keymap.stopCue[0] ? formatCombo(keymap.stopCue[0], IS_MAC) : '')})">■</button></div></td>
+      <td class="c-state"><div class="cstate"><div class="prog"><div class="bar"></div><span class="ptxt"></span></div><button class="cpause" data-pause="${c.id}" title="Pause / resume this cue (${esc(keymap.pauseCue && keymap.pauseCue[0] ? formatCombo(keymap.pauseCue[0], IS_MAC) : '')})">❚❚</button><button class="cstop" data-stop="${c.id}" title="Stop this cue (${esc(keymap.stopCue && keymap.stopCue[0] ? formatCombo(keymap.stopCue[0], IS_MAC) : '')})">■</button></div></td>
     </tr>`;
   }).join('');
   $('#drop-hint').style.display = cues().length ? 'none' : 'block';
@@ -1013,6 +1217,8 @@ function renderCueListStatus() {
     const run = S.runs.get(id);
     const bar = $('.bar', tr), txt = $('.ptxt', tr);
     tr.classList.toggle('running', !!run);
+    tr.classList.toggle('paused', !!run && !!run.paused);
+    const pb = $('.cpause', tr); if (pb) setText(pb, run && run.paused ? '▶' : '❚❚');
     tr.classList.toggle('waiting', !run && (waitLeft(id, 'pre') != null || waitLeft(id, 'post') != null));
     tr.classList.toggle('flash', flashing.has(id));
     if (run) {
@@ -1078,7 +1284,9 @@ function renderInspector() {
         <span class="muted">${audio.ltcEnabled ? `LTC on output ${S.show.settings.audio.ltcCh}, ${LTC_RATES[rate].label}` : 'LTC output is off (Settings)'}</span>
       </div>
       <div class="grid lighting-only">
-        <label title="Used for the Beat / Bar snap grid and for timeline chases that follow the song">Song tempo <input data-f="bpm" type="number" step="0.1" min="20" max="300" value="${c.bpm || ''}" placeholder="${liveBpm()}" class="num" /> BPM</label>
+        <label title="Used for the Beat / Bar snap grid and for timeline chases that follow the song">Song tempo <input data-f="bpm" type="number" step="0.1" min="20" max="300" value="${c.bpm || ''}" placeholder="${liveBpm()}" class="num" /> BPM
+          <button data-act="bpm-detect" title="Work out the tempo from the audio (and where the first beat is)">Detect</button>
+          <button data-act="bpm-x2" title="Double it (the detected tempo was half time)" ${c.bpm ? '' : 'disabled'}>×2</button><button data-act="bpm-half" title="Halve it (the detected tempo was double time)" ${c.bpm ? '' : 'disabled'}>÷2</button></label>
         <label title="Where the first downbeat is, so the grid lines up with the music">First beat at <input data-f="beatStart" data-time type="text" value="${formatTime(c.beatStart || 0)}" class="tm" /></label>
       </div>`;
   } else if (c.type === 'light') {
@@ -1087,14 +1295,26 @@ function renderInspector() {
         <label>Fade <input data-f="fade" type="number" step="0.1" min="0" value="${c.fade}" class="num" /> s</label>
       </div>
       <p class="muted">Fades the stage to this look. It takes over from any song timeline that is running.</p>`;
-  } else if (c.type === 'stop') {
-    body = `<div class="grid"><label>Fade out <input data-f="fade" type="number" step="0.1" min="0" value="${c.fade}" class="num" /> s</label></div>
-      <p class="muted">Fades out and stops all playing audio. Lights hold.</p>`;
+  } else if (isControlCue(c)) {
+    const act = stopAction(c);
+    const targets = cues().filter((x) => x.type === 'audio');
+    const tgt = c.target && cueById(c.target);
+    body = `<div class="grid">
+        <label title="Which cue it works on">Target <select data-f="target">
+          <option value="" ${!c.target ? 'selected' : ''}>All audio</option>
+          ${targets.map((x) => `<option value="${x.id}" ${x.id === c.target ? 'selected' : ''}>${esc(x.number)}  ${esc(x.name)}</option>`).join('')}
+          ${c.target && !tgt ? '<option value="" selected>(deleted cue)</option>' : ''}
+        </select></label>
+        ${act === 'stop' ? `<label>Fade out <input data-f="fade" type="number" step="0.1" min="0" value="${c.fade}" class="num" /> s</label>` : ''}
+      </div>
+      <p class="muted">${esc(stopCueSummary(c))}</p>`;
   }
   el.innerHTML = `
     <div class="insp-head">
       <input data-f="number" class="cnum" value="${esc(c.number)}" title="Cue number" />
       <input data-f="name" class="cname" value="${esc(c.name)}" />
+      <button data-act="cue-color" class="cue-color-btn" title="Cue colour (shows in the cue list and on the remote)"><span class="msw ${c.color ? '' : 'none'}" style="${c.color ? `background:${esc(c.color)}` : ''}"></span><span class="lbl">Colour</span></button>
+      <button data-act="dup-cue" title="Duplicate this cue (${esc(keymap.duplicateCue && keymap.duplicateCue[0] ? formatCombo(keymap.duplicateCue[0], IS_MAC) : '')})" class="dup-btn">⧉<span class="lbl"> Duplicate</span></button>
     </div>
     <label class="notes" title="Notes for this cue. The standby cue's notes show under STANDBY at the top.">Notes <textarea data-f="notes" rows="2" placeholder="Reminders for this cue (shown under Standby)">${esc(c.notes || '')}</textarea></label>
     ${body}
@@ -1132,9 +1352,13 @@ function onInspectorChange(e) {
   else if (t.type === 'number') v = Number(t.value);
   else v = t.value;
   mutate(() => {
+    const autoStopName = isControlCue(c) && c.name === stopCueName(c);
     setPath(c, f, v);
     if (f === 'sceneId' && c.type === 'light' && (c.name === 'Lights' || S.show.scenes.some((s) => s.name === c.name) || c.name === 'Blackout')) {
       c.name = sceneInfo(v).name;
+    }
+    if (f === 'target' && (autoStopName || !c.name)) {
+      c.name = stopCueName(c);
     }
   });
   const run = S.runs.get(c.id);
@@ -1156,8 +1380,9 @@ function renderTimelinePanel() {
   $('#tl-scene').innerHTML = refOptions(S.tlScene);
   applyTimelineSnap();
   if (!isAudio) {
-    $('#tl-title').textContent = IS_WEB ? 'Waveform' : 'Lighting timeline';
-    timeline.setCue({ peaks: null, duration: 0, events: [] });
+    $('#tl-title').textContent = c ? `${c.number} ${c.name}` : (IS_WEB ? 'Waveform' : 'Lighting timeline');
+    timeline._cueId = null;
+    timeline.setCue(c ? blankTimelineFor(c) : { peaks: null, duration: 0, events: [] });
     $('#tl-events tbody').innerHTML = '';
     $('#tl-events-scroll').classList.add('empty');
     return;
@@ -1173,6 +1398,18 @@ function renderTimelinePanel() {
     info: eventInfo, startAt: c.startAt, endAt: c.endAt, fadeIn: c.fadeIn, fadeOut: c.fadeOut, volumeDb: c.volumeDb, keepView: sameCue,
   });
   renderEventTable();
+}
+
+// Stop / pause / resume / light cues have no audio: an empty timeline as long as the cue's fade.
+function blankTimelineFor(c) {
+  const fade = Math.max(0, Number(c.fade) || 0);
+  if (c.type === 'light') {
+    const i = sceneInfo(c.sceneId);
+    return { peaks: null, events: [], duration: Math.max(1, fade), blank: { ramp: fade > 0 ? 'up' : 'none', color: i.color, label: fade > 0 ? `Fades to ${i.name} over ${fade} s` : `Cuts to ${i.name}` } };
+  }
+  const act = stopAction(c);
+  if (act === 'stop') return { peaks: null, events: [], duration: Math.max(1, fade), blank: { ramp: fade > 0 ? 'down' : 'none', color: '#e74c3c', label: stopCueName(c) + (fade > 0 ? `: ${fade} s fade out` : ': stops at once') } };
+  return { peaks: null, events: [], duration: 1, blank: { ramp: 'none', color: '#d4a800', label: stopCueName(c) } };
 }
 
 function applyTimelineSnap() {
@@ -1273,7 +1510,8 @@ function renderScenes() {
   if (S.looksMode !== 'scenes' && pre.dataset.mode !== S.looksMode) {
     pre.dataset.mode = S.looksMode;
     const list = S.looksMode === 'chases' ? CHASE_PRESETS : EFFECT_PRESETS;
-    pre.innerHTML = `<option value="">+ Preset…</option>${list.map((p) => `<option value="${p.key}">${esc(p.name)}</option>`).join('')}`;
+    const groups = [...new Set(list.map((p) => p.group || ''))];
+    pre.innerHTML = `<option value="">+ Preset…</option>${groups.map((g) => `<optgroup label="${esc(g ? `${g} only` : 'Presets')}">${list.filter((p) => (p.group || '') === g).map((p) => `<option value="${p.key}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}`;
   }
   if (S.looksMode === 'chases') { renderChaseList(); renderChaseEditor(); return; }
   if (S.looksMode === 'effects') { renderEffectList(); renderEffectEditor(); return; }
@@ -1307,12 +1545,14 @@ function renderChaseEditor() {
       ${liveToggle()}
     </div>
     <div class="grid">
-      <label>Speed <input id="ch-bpm" type="number" min="20" max="300" step="0.1" value="${ch.bpm}" class="num" ${ch.useTempo ? 'disabled' : ''}/> BPM</label>
+      ${followAll() ? `<span class="chip follow">Follow BPM is on (Live page): runs at ${liveBpm()} BPM</span>` : ''}
+      <label>Speed <input id="ch-bpm" type="number" min="20" max="300" step="0.1" value="${ch.bpm}" class="num" ${ch.useTempo || followAll() ? 'disabled' : ''}/> BPM</label>
       <label title="Follow the tap tempo on the Live page"><input id="ch-tempo" type="checkbox" ${ch.useTempo ? 'checked' : ''}/> Follow tap tempo (${liveBpm()} BPM)</label>
       <label title="Its own speed, on top of the BPM or tap tempo: drag up or down, double-click for 1×">Speed knob <span class="knob-row">${knobHtml(`data-knob="ch" data-id="${ch.id}"`, speedOf(ch))}<span class="muted small knob-bpm" data-bpm="${ch.useTempo ? liveBpm() : ch.bpm}">${Math.round((ch.useTempo ? liveBpm() : ch.bpm) * speedOf(ch) * 10) / 10} BPM</span></span></label>
       <label>Beats per step <select id="ch-beats">${[0.25, 0.5, 1, 2, 4, 8].map((v) => `<option value="${v}" ${Number(ch.beatsPerStep) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label>Crossfade <input id="ch-fade" type="range" min="0" max="100" data-default="0" value="${Math.round((ch.fade || 0) * 100)}" /> <span>${Math.round((ch.fade || 0) * 100)}%</span></label>
       <label>Order <select id="ch-mode">${[['loop', 'Loop'], ['bounce', 'Bounce'], ['random', 'Random']].map(([v, n]) => `<option value="${v}" ${ch.mode === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label title="For a colour-only chase: fixtures whose dimmer is off (nothing under the chase sets it) come up so you can see the chase. A dimmer that's set keeps its level."><input id="ch-dimup" type="checkbox" ${ch.dimmerUp ? 'checked' : ''}/> Bring dimmers up if they're off</label>
     </div>
     <h3>Steps</h3>
     <ol class="chase-steps">
@@ -1325,7 +1565,7 @@ function renderChaseEditor() {
     <div class="grid">
       ${S.show.scenes.length ? `<label>Add step <select id="ch-add-scene">${sceneOptions(S.show.scenes[0].id, false)}</select></label><button id="ch-add">+ Add</button><button id="ch-add-all">Add every scene</button>` : '<span class="muted">Make some scenes first (Scenes tab).</span>'}
     </div>
-    <p class="muted small">Each step lasts ${ch.beatsPerStep} beat${Number(ch.beatsPerStep) === 1 ? '' : 's'} at ${ch.useTempo ? liveBpm() : ch.bpm} BPM${speedOf(ch) !== 1 ? `, ${fmtSpeed(speedOf(ch))}` : ''} (${(beatSeconds(ch.useTempo ? liveBpm() : ch.bpm) * ch.beatsPerStep / speedOf(ch)).toFixed(2)} s). Channels used by any step belong to the chase while it runs.</p>`;
+    <p class="muted small">Each step lasts ${ch.beatsPerStep} beat${Number(ch.beatsPerStep) === 1 ? '' : 's'} at ${ch.useTempo ? liveBpm() : ch.bpm} BPM${speedOf(ch) !== 1 ? `, ${fmtSpeed(speedOf(ch))}` : ''} (${(beatSeconds(ch.useTempo ? liveBpm() : ch.bpm) * ch.beatsPerStep / speedOf(ch)).toFixed(2)} s). Channels used by any step belong to the chase while it runs; channels no step uses (say the dimmer, in a colour chase) are left to whatever is under it.</p>`;
 }
 
 function renderEffectList() {
@@ -1350,7 +1590,8 @@ function renderEffectEditor() {
       <span class="muted">${esc(EFFECT_TYPES[ef.type]?.desc || '')}</span>
     </div>
     <div class="grid">
-      <label>Speed <input id="ef-bpm" type="number" min="20" max="300" step="0.1" value="${ef.bpm}" class="num" ${ef.useTempo ? 'disabled' : ''}/> BPM</label>
+      ${followAll() ? `<span class="chip follow">Follow BPM is on (Live page): runs at ${liveBpm()} BPM</span>` : ''}
+      <label>Speed <input id="ef-bpm" type="number" min="20" max="300" step="0.1" value="${ef.bpm}" class="num" ${ef.useTempo || followAll() ? 'disabled' : ''}/> BPM</label>
       <label><input id="ef-tempo" type="checkbox" ${ef.useTempo ? 'checked' : ''}/> Follow tap tempo (${liveBpm()} BPM)</label>
       <label title="Its own speed, on top of the BPM or tap tempo: drag up or down, double-click for 1×">Speed knob <span class="knob-row">${knobHtml(`data-knob="ef" data-id="${ef.id}"`, speedOf(ef))}<span class="muted small knob-bpm" data-bpm="${ef.useTempo ? liveBpm() : ef.bpm}">${Math.round((ef.useTempo ? liveBpm() : ef.bpm) * speedOf(ef) * 10) / 10} BPM</span></span></label>
       <label>One cycle every <select id="ef-beats">${[0.25, 0.5, 1, 2, 4, 8, 16].map((v) => `<option value="${v}" ${Number(ef.beats) === v ? 'selected' : ''}>${v}</option>`).join('')}</select> beats</label>
@@ -1359,7 +1600,7 @@ function renderEffectEditor() {
       ${colourType ? '' : `<label>Depth <input id="ef-depth" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.depth ?? 1) * 100)}" /> <span>${Math.round((ef.depth ?? 1) * 100)}%</span></label>`}
       ${ef.type === 'strobe' ? `<label>On time <input id="ef-duty" type="range" min="5" max="95" data-default="50" value="${Math.round((ef.duty ?? 0.5) * 100)}" /> <span>${Math.round((ef.duty ?? 0.5) * 100)}%</span></label>` : ''}
       ${ef.type !== 'strobe' && ef.type !== 'sweep' ? `<label title="0% = all fixtures together, 100% = spread evenly across fixtures">Spread <input id="ef-spread" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.spread ?? 1) * 100)}" /> <span>${Math.round((ef.spread ?? 1) * 100)}%</span></label>` : ''}
-      ${colourType ? `<label><input id="ef-dimfull" type="checkbox" ${ef.dimmerFull !== false ? 'checked' : ''}/> Bring dimmers to full</label>` : ''}
+      ${colourType ? `<label><input id="ef-dimfull" type="checkbox" ${ef.dimmerFull !== false ? 'checked' : ''}/> Bring dimmers up if they're off</label> <span class="muted small">Colour only: a dimmer that's already set keeps its level</span>` : ''}
     </div>
     ${ef.type === 'colorfade' ? `<h3>Colours</h3><div class="colors-row">
       ${(ef.colors || []).map((c, i) => `<span class="cc"><input type="color" data-ci="${i}" value="${c}" />${(ef.colors || []).length > 2 ? `<button data-act="rm-color" data-ci="${i}" class="link" title="Remove">✕</button>` : ''}</span>`).join('')}
@@ -1397,6 +1638,7 @@ function onChaseEffectChange(e) {
     else if (t.id === 'ch-tempo') set(() => { ch.useTempo = t.checked; });
     else if (t.id === 'ch-beats') set(() => { ch.beatsPerStep = Number(t.value); });
     else if (t.id === 'ch-mode') set(() => { ch.mode = t.value; });
+    else if (t.id === 'ch-dimup') set(() => { ch.dimmerUp = t.checked; });
     else if (t.id === 'ch-fade' || t.id === 'ch-color') set(() => {});
     else if (t.dataset.step !== undefined) set(() => { ch.steps[Number(t.dataset.step)] = t.value; });
   } else if (S.looksMode === 'effects') {
@@ -1491,10 +1733,13 @@ function renderSceneEditor() {
       <label><input type="checkbox" id="fx-all" ${allSel ? 'checked' : ''}/> Select all</label>
       <span class="muted">Selected fixtures:</span>
       ${quick.map(([n, c]) => `<button class="qc" data-color="${c}" title="${n}" style="background:${c}"></button>`).join('')}
-      <label>Intensity <input type="range" id="sel-int" min="0" max="255" value="255" data-default="255" /></label>
-      <button id="sel-full">Full</button><button id="sel-off">Off</button><button id="sel-release">Remove from look</button>
+      <label title="Sets only the dimmer of the selected fixtures (fixtures with no dimmer channel: their colour, kept the same hue)">Dimmer <input type="range" id="sel-int" min="0" max="100" value="100" data-default="100" data-unit="%" /></label>
+      <button id="sel-full">Full</button><button id="sel-off">Off</button>
+      <span class="rm-group" title="Take one thing out of the look for the selected fixtures; everything else stays">Remove
+        <button data-rm="colour">Colour</button><button data-rm="dimmer">Dimmer</button><button data-rm="position">Position</button><button data-rm="all" class="danger">All</button></span>
     </div>
-    <div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look, so those channels keep their previous level. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look). Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>
+    <div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look ("–"), so those channels are left to whatever else is running; that's different from 0, which sets the channel to 0. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look); the ✕ under a fader takes just that one out. Dimmers show as ${prefs.dimmerRaw ? 'DMX 0-255 (Settings → Appearance switches to %)' : '% (0% = DMX 0, 100% = DMX 255)'}. Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>
+    <div id="param-edit" class="param-edit muted small"></div>
     <div id="fixture-cards">
       ${S.show.fixtures.map((fx) => fixtureCard(fx, sc)).join('')}
     </div>`;
@@ -1519,10 +1764,12 @@ function fixtureCard(fx, sc) {
         const inc = vals[i] !== undefined;
         const rg = channelRanges(fx, i);
         const cur = inc ? rangeAt(rg, vals[i]) : -1;
-        return `<div class="fader ${inc ? 'inc' : ''} ${rg ? 'ranged' : ''}">
-          <span class="fval" data-ch="${i}" title="Click to type a value (0-255). Leave it empty, or Alt-click, to take it out of the look">${inc ? vals[i] : '–'}</span>
+        const pct = isDimmerChannel(n) && !prefs.dimmerRaw;
+        return `<div class="fader ${inc ? 'inc' : ''} ${rg ? 'ranged' : ''}" data-name="${esc(n)}">
+          <span class="fval" data-ch="${i}" title="Click to type a value (${pct ? '0-100%' : '0-255'}). Leave it empty, or Alt-click, to take it out of the look">${inc ? chValueText(n, vals[i]) : '–'}</span>
           <input type="range" orient="vertical" min="0" max="255" value="${vals[i] ?? 0}" data-ch="${i}" data-default="${(fx.defaults && fx.defaults[i]) ?? 0}" ${rg ? `title="${esc(rg.map(([a, b, l]) => `${a}-${b} ${l}`).join('\n'))}"` : ''} />
           <span class="fname" title="${esc(n)}">${esc(n)}</span>
+          <button class="frm" data-ch="${i}" title="Take ${esc(n)} out of this look (other channels stay)" ${inc ? '' : 'disabled'}>✕</button>
           ${rg ? `<select class="frange" data-ch="${i}" title="What this channel does at each value">
             <option value="" ${cur < 0 ? 'selected' : ''}>${inc ? 'Other value' : 'Choose…'}</option>
             ${rg.map(([a, b, l], k) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(l)} (${a}${b !== a ? `–${b}` : ''})</option>`).join('')}
@@ -1590,16 +1837,38 @@ function applyColorToFixtures(sc, fxList, hex) {
   }
 }
 
+// Dimmer for the selected fixtures. Only the dimmer changes; a fixture with no dimmer channel keeps
+// its colour's hue and gets brighter / darker (white if it has no colour in the look yet).
 function setIntensity(sc, fxList, val) {
   for (const fx of fxList) {
     const chs = fixtureChannels(fx);
     sc.values = sc.values || {};
     const v = (sc.values[fx.id] = sc.values[fx.id] || {});
-    const hasDim = chs.some((c) => /^(dimmer|intensity)$/i.test(c));
-    if (hasDim) chs.forEach((c, i) => { if (/^(dimmer|intensity)$/i.test(c)) v[i] = val; });
-    else chs.forEach((c, i) => { if (/^(red|green|blue|white|amber|uv)$/i.test(c)) v[i] = val; });
+    const hasDim = chs.some((c) => isDimmerChannel(c));
+    if (hasDim) { chs.forEach((c, i) => { if (isDimmerChannel(c)) v[i] = val; }); continue; }
+    const col = chs.map((c, i) => (/^(red|green|blue|white|amber|uv)$/i.test(c) ? i : -1)).filter((i) => i >= 0);
+    const peak = Math.max(0, ...col.map((i) => v[i] ?? 0));
+    if (peak > 0) for (const i of col) v[i] = Math.round(((v[i] ?? 0) / peak) * val);
+    else for (const i of col) v[i] = /^(amber|uv)$/i.test(chs[i]) ? 0 : val;
   }
 }
+
+// Take one attribute (colour, dimmer, position) or everything out of a look for some fixtures.
+const ATTR_RE = { colour: /^(red|green|blue|white|amber|uv|lime|cyan|magenta|yellow|warm ?white|cool ?white|colou?r.*|cto|ctb)$/i, dimmer: /^(dimmer|intensity|master)$/i, position: /^(pan|tilt)( ?fine)?$/i };
+function removeAttribute(sc, fxList, attr) {
+  for (const fx of fxList) {
+    const v = sc.values && sc.values[fx.id]; if (!v) continue;
+    if (attr === 'all') { delete sc.values[fx.id]; continue; }
+    fixtureChannels(fx).forEach((n, i) => { if (ATTR_RE[attr].test(n.trim())) delete v[i]; });
+    if (!Object.keys(v).length) delete sc.values[fx.id];
+  }
+}
+
+// Dimmer channels show as % (0% = DMX 0, 100% = DMX 255) unless Settings says raw DMX.
+const isDimmerChannel = (n) => /^(dimmer|intensity|master)$/i.test(String(n || '').trim());
+const dmxToPct = (v) => Math.round((Number(v) / 255) * 100);
+const pctToDmx = (p) => Math.max(0, Math.min(255, Math.round((Number(p) / 100) * 255)));
+const chValueText = (name, v) => (isDimmerChannel(name) && !prefs.dimmerRaw ? `${dmxToPct(v)}%` : String(v));
 
 // ---------------------------------------------------------------- UI: live page
 
@@ -1699,8 +1968,17 @@ function renderLive() {
   $('#live-edit').closest('label').classList.toggle('on', S.liveEdit);
   $('#live-master').value = Math.round(S.liveMaster * 100);
   $('#live-touch').checked = L.touchExclusive !== false;
+  $('#live-follow-all').checked = !!L.followAll;
+  $('#live-song-bpm').checked = !!L.songBpm;
+  $('#live-input-bpm').checked = !!L.inputBpm;
+  $('#bpm-in-wrap').classList.toggle('hidden', !L.inputBpm);
+  if (!!L.inputBpm !== bpmIn.on) { if (L.inputBpm) startBpmInput(); else stopBpmInput(); }
+  refreshDeviceLists();
+  updateTempoUi();
   const cols = Number(L.columns) || 6;
   layoutButtons(L.buttons, cols);
+  // While editing, the groups follow what you see; otherwise the saved groups stand.
+  if (S.liveEdit || L.buttons.some((b) => b.tg == null)) assignTouchGroups(L.buttons);
   const grid = $('#live-grid');
   grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
   grid.classList.toggle('editing', S.liveEdit);
@@ -1717,11 +1995,11 @@ function renderLive() {
   html += L.buttons.map((b) => {
     const info = refInfo(b.ref);
     const missing = !refExists(b.ref);
-    const linked = touchOn && clusterOf(L.buttons, b.id).length > 0;
+    const linked = touchOn && touchGroupOf(L.buttons, b.id).length > 0;
     const knob = info.kind === 'chase' || info.kind === 'effect' ? knobHtml(`data-knob="lb" data-id="${b.id}"`, speedOf(b), 'small') : '';
     return `<button class="lbtn ${isLiveOn(b.id) ? 'on' : ''} ${S.liveEdit && b.id === S.selectedButtonId ? 'sel' : ''} ${missing ? 'missing' : ''}" data-lb="${b.id}" style="--c:${buttonColor(b)};${place(b.col, b.row, b.w, b.h)}">
       <span class="bar" style="background:${buttonColor(b)}"></span>
-      <span class="mode">${b.mode === 'flash' ? 'FLASH' : ''}${b.group ? ` · ${esc(b.group)}` : ''}${linked ? `<span class="linked" title="Touches other buttons: only one of them is on at a time">⇋</span>` : ''}</span>
+      <span class="mode">${b.mode === 'flash' ? 'FLASH' : ''}${b.group ? ` · ${esc(b.group)}` : ''}${linked ? `<span class="linked" title="Group ${b.tg || ''}: touches other buttons, so only one of them is on at a time (per fixture, when fixtures are picked)">⇋${S.liveEdit && b.tg ? ` ${b.tg}` : ''}</span>` : ''}</span>
       ${b.key ? `<span class="key kbd">${esc(formatCombo(b.key, IS_MAC))}</span>` : ''}
       ${knob}
       <span class="kind">${missing ? 'missing' : { scene: b.ref === '__blackout' ? 'blackout' : 'scene', chase: 'chase', effect: 'effect' }[info.kind]}</span>
@@ -1731,7 +2009,20 @@ function renderLive() {
     </button>`;
   }).join('');
   grid.innerHTML = html;
+  renderLiveFixtures();
   renderLiveSide();
+}
+
+// The fixture strip on the Live page: pick fixtures so the next button press only works on them.
+function renderLiveFixtures() {
+  const bar = $('#live-fx-bar'); if (!bar) return;
+  S.liveSel = S.liveSel || new Set();
+  const fx = S.show.fixtures;
+  bar.classList.toggle('hidden', !fx.length);
+  const sel = S.liveSel;
+  bar.innerHTML = `<span class="muted small">Buttons work on</span>
+    <button class="fxchip ${sel.size ? '' : 'on'}" data-livefx="" title="Every fixture (pick some to work on just them)">All fixtures</button>
+    ${fx.map((f) => `<button class="fxchip ${sel.has(f.id) ? 'on' : ''}" data-livefx="${f.id}" title="Pick ${esc(f.name)}">${esc(f.name)}</button>`).join('')}`;
 }
 
 function renderLiveSide() {
@@ -1763,16 +2054,18 @@ function renderLiveSide() {
       <p><button data-act="dup">Duplicate</button> <button data-act="del" class="danger">Delete button</button></p>`;
     return;
   }
-  const active = [...S.layers.entries()].filter(([, L]) => L.releasedAt == null).map(([id]) => buttonById(id)).filter(Boolean);
+  const active = liveButtons().filter((b) => isLiveOn(b.id));
+  const scopeOf = (b) => { const fx = new Set(); let all = false; for (const [, L] of layersOf(b.id)) if (L.releasedAt == null) { const l = layerFixtures(L); if (!l) all = true; else l.forEach((f) => fx.add(f.name)); } return all ? '' : ` <span class="muted small">(${esc([...fx].join(', '))})</span>`; };
   el.innerHTML = `
     <h3>On stage now</h3>
-    <div class="active-list">${active.map((x) => `<div><span class="swatch" style="background:${buttonColor(x)}"></span>${esc(buttonLabel(x))} <button class="link" data-act="rel" data-id="${x.id}">release</button></div>`).join('') || '<span class="muted">Nothing live. The song timeline or last cue is in control.</span>'}</div>
+    <div class="active-list">${active.map((x) => `<div><span class="swatch" style="background:${buttonColor(x)}"></span>${esc(buttonLabel(x))}${scopeOf(x)} <span class="muted small">${isModLayer(x) ? 'on top' : 'base'}</span> <button class="link" data-act="rel" data-id="${x.id}">release</button></div>`).join('') || '<span class="muted">Nothing live. The song timeline or last cue is in control.</span>'}</div>
     ${S.livePos && S.livePos.size ? `<h3>Movers aimed by hand</h3>
     <div class="active-list">${[...S.livePos.keys()].map((id) => S.show.fixtures.find((f) => f.id === id)).filter(Boolean).map((f) => `<div>${esc(f.name)} <button class="link" data-act="rel-pos" data-id="${f.id}">release</button></div>`).join('')}
       <div><button class="link" data-act="rel-pos-all">release all positions</button></div></div>` : ''}
     <h3>How it works</h3>
     <p class="muted small">Drag a moving head (or its target ring) on the stage view to aim it by hand. It holds that position over everything until you release it or press <b>Release all</b>.</p>
-    <p class="muted small">Live buttons sit on top of whatever the cue list or song timeline is doing. The last button you fire wins where two use the same channels. Release a button to hand those channels back.</p>
+    <p class="muted small">Live buttons sit on top of whatever the cue list or song timeline is doing. <b>Looks are the base</b>: the last one you fire wins on the channels it sets. <b>Chases and effects always run on top</b> of the base, so changing the colour under a running colour chase keeps the chase going, and when you release the chase you see the new colour. Release a button to hand its channels back.</p>
+    <p class="muted small"><b>Pick fixtures</b> (the strip above the buttons) and a button only works on them: Fixture A red, then Fixture B blue. Pick none to work on everything.</p>
     <p class="muted small">${S.show.live.touchExclusive !== false ? '<b>Touching buttons take turns:</b> buttons side by side or one above the other (⇋) work as a group, so only one of them is on at a time. Leave an empty cell between buttons you want to stack.' : 'Tick <b>Touching buttons take turns</b> to make buttons that touch work as a group, so only one of them is on at a time.'}</p>
     <p class="muted small">Chase and effect buttons have a speed knob: drag it up or down (double-click for 1×). It works on top of the chase's own speed and the tap tempo.</p>
     <p class="muted small">Tick <b>Edit buttons</b> to add (click an empty cell), move (drag), resize (drag the corner), colour and set keys or a foot pedal for buttons. <b>TAP</b> (or T) sets the tempo for chases and effects that follow tap tempo. <b>Release all</b> (X) clears every live button. <b>Back to show</b> (⇧X) lets go of every button and hand-aimed mover and fades back to the show over the time next to it.</p>`;
@@ -1782,11 +2075,12 @@ function updateLiveUi() {
   if (!$('#tab-live').classList.contains('active')) return;
   const now = performance.now() / 1000;
   for (const el of $$('#live-grid .lbtn[data-lb]')) {
-    const L = S.layers.get(el.dataset.lb);
-    const amt = L ? layerAmount(L, now) : 0;
-    el.classList.toggle('on', !!L && L.releasedAt == null);
+    const ls = layersOf(el.dataset.lb);
+    const amt = ls.reduce((m, [, L]) => Math.max(m, layerAmount(L, now)), 0);
+    el.classList.toggle('on', ls.some(([, L]) => L.releasedAt == null));
     el.style.setProperty('--lvl', amt.toFixed(3));
   }
+  updateTempoUi();
   const ph = ((now - S.beatAnchor) / beatSeconds(liveBpm())) % 1;
   $('#beat-dot').classList.toggle('on', ph < 0.15);
   if (liveDirty) { liveDirty = false; if (!S.liveEdit) renderLiveSide(); }
@@ -1854,6 +2148,14 @@ function wireLive() {
     const up = () => { unpressLive(id); window.removeEventListener('mouseup', up); };
     window.addEventListener('mouseup', up);
   });
+  $('#live-fx-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-livefx]'); if (!b) return;
+    S.liveSel = S.liveSel || new Set();
+    const id = b.dataset.livefx;
+    if (!id) S.liveSel.clear();
+    else if (S.liveSel.has(id)) S.liveSel.delete(id); else S.liveSel.add(id);
+    renderLiveFixtures();
+  });
   grid.addEventListener('click', (e) => {
     const cell = e.target.closest('.lcell');
     if (cell) addLiveButton({ col: Number(cell.dataset.c), row: Number(cell.dataset.r) });
@@ -1867,6 +2169,14 @@ function wireLive() {
   $('#back-to-show').addEventListener('click', backToShow);
   $('#back-fade').addEventListener('change', (e) => { mutate(() => { S.show.live.backFade = Math.max(0, Math.min(30, Number(e.target.value) || 0)); }, { render: false }); });
   $('#live-master').addEventListener('input', (e) => { S.liveMaster = e.target.value / 100; });
+  $('#live-follow-all').addEventListener('change', (e) => { mutate(() => { S.show.live.followAll = e.target.checked; }, { render: false }); renderLive(); });
+  $('#live-song-bpm').addEventListener('change', (e) => { mutate(() => { S.show.live.songBpm = e.target.checked; }, { render: false }); updateTempoUi(); });
+  $('#live-input-bpm').addEventListener('change', (e) => {
+    mutate(() => { S.show.live.inputBpm = e.target.checked; }, { render: false });
+    if (e.target.checked) startBpmInput(); else stopBpmInput();
+    updateTempoUi();
+  });
+  $('#bpm-in-device').addEventListener('change', (e) => { prefs.bpmInDevice = e.target.value; savePrefs(); if (S.show.live.inputBpm) startBpmInput(); });
   $('#live-bpm').addEventListener('change', (e) => { mutate(() => { S.show.live.bpm = Math.max(20, Math.min(300, Number(e.target.value) || 120)); }, { render: false }); S.beatAnchor = performance.now() / 1000; });
   $('#live-cols').addEventListener('change', (e) => { mutate(() => { S.show.live.columns = Number(e.target.value); layoutButtons(liveButtons(), S.show.live.columns); }, { render: false }); renderLive(); });
   $('#live-edit').addEventListener('change', (e) => { S.liveEdit = e.target.checked; if (S.liveEdit && !S.selectedButtonId && liveButtons()[0]) S.selectedButtonId = liveButtons()[0].id; liveCapture = null; renderLive(); });
@@ -1891,7 +2201,7 @@ function wireLive() {
   });
   side.addEventListener('click', (e) => {
     const act = e.target.dataset.act; if (!act) return;
-    if (act === 'rel') { releaseLive(e.target.dataset.id); return; }
+    if (act === 'rel') { releaseLive(e.target.dataset.id); return; } // a button id: all its layers
     if (act === 'rel-pos') { releaseLivePositions(e.target.dataset.id); return; }
     if (act === 'rel-pos-all') { releaseLivePositions(); return; }
     const b = buttonById(S.selectedButtonId); if (!b) return;
@@ -2194,6 +2504,7 @@ async function renderSettings() {
         <label title="Swap with the waveform is the standard layout. The other two are the older layouts, kept for anyone who prefers them.">Cue info <select id="pref-inspectorPos">
           ${[['swap', 'Swap with the waveform (Waveform / Cue info buttons)'], ['under', 'Legacy: full width under the waveform'], ['side', 'Legacy: beside the cue list']].map(([v, n]) => `<option value="${v}" ${prefs.inspectorPos === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></label>
+        <label class="lighting-only" title="Dimmers normally show as a percentage (0% = DMX 0, 100% = DMX 255)"><input type="checkbox" id="pref-dimmerRaw" ${prefs.dimmerRaw ? 'checked' : ''}/> Show dimmer values as raw DMX (0-255) instead of %</label>
         <button id="pref-resetLayout" title="Show every hidden panel again and put all panels back to their usual sizes">Reset panel layout</button>
       </div>`, 'Saved on this computer.')}
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
@@ -2548,7 +2859,7 @@ function remoteStateJson() {
     extra: {
       title: S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show',
       version: window.msp.version || '',
-      house: !!S.house, blackout: !!S.blackout, guardMs: Number(prefs.goGuardMs) || 0,
+      house: !!S.house, blackout: !!S.blackout, guardMs: Number(prefs.goGuardMs) || 0, bpm: liveBpm(),
       lighting: true,
     },
   }));
@@ -2583,6 +2894,8 @@ function onRemoteCommand(c, from) {
     case 'standby': if (cue) { S.selectedCueId = cue.id; S.standbyEnd = false; S.selectedEventId = null; renderAll(); } break;
     case 'fire': if (cue) fireCue(cue); break;
     case 'stop': if (cue) stopCue(cue); break;
+    case 'pauseCue': if (cue) togglePauseCue(cue); else pauseOneCue(); break;
+    case 'tempo': setTempo(Number(c.bpm)); break;
     case 'seek': {
       // jump a playing (or paused) song to a new position, in seconds from the file's start
       const run = cue && S.runs.get(cue.id);
@@ -2814,6 +3127,131 @@ async function renderChaseSection() {
     </div>`;
 }
 
+// ---------------------------------------------------------------- BPM from a live input (band, DJ, desk feed)
+// Listens to the input chosen on the Live page, builds the same loudness envelope the song
+// analyser uses, and every second works out the tempo of the last ~10 s. Steady readings are
+// smoothed (middle of the last 5) so one odd bar doesn't jump the tempo.
+const bpmIn = { on: false, stream: null, ctx: null, node: null, env: [], est: [], bpm: null, level: 0, error: '', timer: 0, acc: 0, n: 0, prev: 0 };
+async function startBpmInput() {
+  stopBpmInput();
+  bpmIn.on = true; bpmIn.error = '';
+  try {
+    const id = prefs.bpmInDevice || '';
+    bpmIn.stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    bpmIn.ctx = new AudioContext();
+    const src = bpmIn.ctx.createMediaStreamSource(bpmIn.stream);
+    const node = bpmIn.ctx.createScriptProcessor(1024, 1, 1);
+    const hop = Math.round(bpmIn.ctx.sampleRate / ENVELOPE_FPS);
+    node.onaudioprocess = (e) => {
+      const x = e.inputBuffer.getChannelData(0);
+      let peak = 0;
+      for (let i = 0; i < x.length; i++) {
+        const d = x[i] - bpmIn.prev; bpmIn.prev = x[i];
+        bpmIn.acc += d * d; bpmIn.n += 1;
+        if (Math.abs(x[i]) > peak) peak = Math.abs(x[i]);
+        if (bpmIn.n >= hop) { bpmIn.env.push(Math.log1p((1000 * bpmIn.acc) / bpmIn.n)); bpmIn.acc = 0; bpmIn.n = 0; }
+      }
+      bpmIn.level = Math.max(peak, bpmIn.level * 0.9);
+      if (bpmIn.env.length > ENVELOPE_FPS * 12) bpmIn.env.splice(0, bpmIn.env.length - ENVELOPE_FPS * 12);
+    };
+    const mute = bpmIn.ctx.createGain(); mute.gain.value = 0;
+    src.connect(node); node.connect(mute); mute.connect(bpmIn.ctx.destination);
+    bpmIn.node = node;
+    bpmIn.timer = setInterval(() => {
+      const r = bpmIn.env.length >= ENVELOPE_FPS * 6 ? bpmFromEnvelope(Float32Array.from(bpmIn.env)) : null;
+      if (r && r.confidence >= 0.1) {
+        bpmIn.est.push(r.bpm); if (bpmIn.est.length > 5) bpmIn.est.shift();
+        const sorted = [...bpmIn.est].sort((a, b) => a - b);
+        bpmIn.bpm = Math.round(sorted[sorted.length >> 1] * 10) / 10;
+      }
+      updateTempoUi();
+    }, 1000);
+  } catch (e) {
+    bpmIn.error = e && e.name === 'NotAllowedError' ? 'StageQ isn\'t allowed to use the microphone / input (check System Settings → Privacy → Microphone)' : `Can't open that input: ${e.message || e}`;
+    toast(bpmIn.error, 'error');
+    stopBpmInput(); bpmIn.on = false;
+  }
+  updateTempoUi();
+}
+function stopBpmInput() {
+  clearInterval(bpmIn.timer); bpmIn.timer = 0;
+  if (bpmIn.node) { try { bpmIn.node.disconnect(); } catch { /* */ } bpmIn.node.onaudioprocess = null; }
+  if (bpmIn.stream) for (const t of bpmIn.stream.getTracks()) t.stop();
+  if (bpmIn.ctx) bpmIn.ctx.close().catch(() => {});
+  Object.assign(bpmIn, { stream: null, ctx: null, node: null, env: [], est: [], bpm: null, level: 0, on: false });
+}
+
+// Song tempo from the audio file ("Detect" in an audio cue's info).
+async function detectSongBpm(c) {
+  const entry = await ensureLoaded(c);
+  if (!entry) return;
+  toast(`Listening to "${c.name}" for its tempo…`);
+  await new Promise((r) => setTimeout(r, 30));
+  const b = entry.buffer;
+  const chans = Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, i) => b.getChannelData(i));
+  const start = Number(c.startAt) || 0;
+  const end = c.endAt > 0 ? c.endAt : b.duration;
+  // skip a quiet intro: start a little way in when the song is long enough
+  const from = end - start > 60 ? start + Math.min(20, (end - start) * 0.15) : start;
+  const r = detectBpm(chans, b.sampleRate, { from, to: end });
+  if (!r) { toast(`Couldn't find a steady beat in "${c.name}". Type the tempo, or tap it on the Live page.`, 'error'); return; }
+  // line the first beat up with the start of the song
+  const beat = 60 / r.bpm;
+  let first = r.firstBeat;
+  while (first - beat >= start - 0.001) first -= beat;
+  mutate(() => { c.bpm = r.bpm; c.beatStart = Math.round(first * 1000) / 1000; });
+  toast(`${c.name}: ${r.bpm} BPM${r.confidence < 0.25 ? ' (not sure: check it, and use ×2 or ÷2 if it is double or half)' : ''}`);
+}
+
+// Live page tempo row: where the BPM comes from right now.
+function updateTempoUi() {
+  const L = S.show.live || {};
+  const out = $('#bpm-now'); if (!out) return;
+  const inp = $('#live-bpm');
+  const src = bpmSource();
+  setText(out, src === 'tap' ? '' : `${liveBpm()} BPM from ${src}`);
+  if (inp && document.activeElement !== inp && src === 'tap' && Number(inp.value) !== Number(L.bpm)) inp.value = L.bpm;
+  const lv = $('#bpm-in-level'); if (lv) lv.style.width = `${Math.min(100, Math.round(bpmIn.level * 140))}%`;
+  const st = $('#bpm-in-status');
+  if (st) setText(st, !L.inputBpm ? '' : bpmIn.error ? bpmIn.error : bpmIn.bpm ? `hearing ${bpmIn.bpm} BPM` : 'listening…');
+}
+
+// ---------------------------------------------------------------- device lists that follow plugging in / out
+// Audio outputs and inputs (and MIDI, which has its own statechange) update when the system says
+// a device came or went; USB DMX ports are checked every few seconds while Settings is open.
+// Only the <option>s change, so a list you're looking at keeps its selection.
+const portLabel = (p) => `${p.name ? `${p.name} · ` : ''}${basename(p.path)}${!p.name && p.manufacturer ? ` (${p.manufacturer})` : ''}${p.likelyEnttec ? ' ★' : ''}`;
+function fillSelect(sel, first, items, current) {
+  if (!sel || document.activeElement === sel) return;
+  const opts = [...first, ...items];
+  if (current && !items.some(([v]) => v === current)) opts.push([current, '(not connected)']);
+  const html = opts.map(([v, l]) => `<option value="${esc(v)}" ${v === (current || '') ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  if (sel.dataset.opts !== html) { sel.dataset.opts = html; sel.innerHTML = html; }
+}
+let deviceListsBusy = false;
+async function refreshDeviceLists() {
+  if (deviceListsBusy) return;
+  deviceListsBusy = true;
+  try {
+    let devs = [];
+    try { devs = await navigator.mediaDevices.enumerateDevices(); } catch { /* */ }
+    const real = (d) => d.deviceId !== 'default' && d.deviceId !== 'communications';
+    fillSelect($('#au-device'), [['', 'System default']], devs.filter((d) => d.kind === 'audiooutput' && real(d)).map((d) => [d.deviceId, d.label || 'Output device']), S.show.settings.audio.deviceId);
+    const ins = devs.filter((d) => d.kind === 'audioinput' && real(d)).map((d) => [d.deviceId, d.label || 'Input device']);
+    fillSelect($('#pref-ltcInDevice'), [['', 'System default input']], ins, prefs.ltcInDevice);
+    fillSelect($('#bpm-in-device'), [['', 'System default input']], ins, prefs.bpmInDevice);
+    if ($('#out-serial') && window.msp.listSerialPorts) {
+      const ports = await window.msp.listSerialPorts();
+      settingsPorts = ports;
+      fillSelect($('#out-serial'), [['', '— choose —']], ports.map((p) => [p.path, portLabel(p)]), S.show.settings.output.serialPath);
+    }
+  } finally { deviceListsBusy = false; }
+}
+function watchDeviceLists() {
+  try { navigator.mediaDevices.addEventListener('devicechange', () => { refreshDeviceLists(); if (typeof dmxPorts !== 'undefined') rescanDmxPorts(); }); } catch { /* */ }
+  setInterval(() => { if ($('#tab-settings').classList.contains('active') || $('#tab-live').classList.contains('active')) refreshDeviceLists(); }, 3000);
+}
+
 // ---------------------------------------------------------------- frame UI loop (visual only)
 
 function uiLoop() {
@@ -2827,13 +3265,15 @@ function uiLoop() {
   if (shown) {
     const pos = audio.position(shown);
     const c = cueById(shown.cueId);
-    setText($('#clock-pos'), formatTime(pos));
-    setText($('#clock-remain'), `-${formatTime(shown.end - pos, false)}`);
+    // click the clock to swap: big = elapsed (small = remaining), or big = remaining
+    const el = formatTime(pos - (c ? c.startAt || 0 : 0)), rem = `-${formatTime(Math.max(0, shown.end - pos))}`;
+    setText($('#clock-pos'), prefs.clockRemain ? rem : el);
+    setText($('#clock-remain'), prefs.clockRemain ? el.replace(/\.\d+$/, '') : rem.replace(/\.\d+$/, ''));
     const rate = S.show.settings.audio.ltcRate;
     const st = c && c.timecode && c.timecode.enabled ? parseTimecode(c.timecode.start, rate) : null;
     setText($('#clock-tc'), st != null && audio.ltcEnabled ? formatTc(tcAtPosition(st, pos, rate), rate) : '--:--:--:--');
   } else {
-    setText($('#clock-pos'), '0:00.00');
+    setText($('#clock-pos'), prefs.clockRemain ? '-0:00.00' : '0:00.00');
     setText($('#clock-remain'), '');
     setText($('#clock-tc'), '--:--:--:--');
   }
@@ -3125,6 +3565,8 @@ function runAction(id, e) {
     case 'pause': togglePauseAll(); return true;
     case 'stopAll': stopAll(S.show.settings.stopFade); return true;
     case 'stopCue': stopOneCue(); return true;
+    case 'pauseCue': pauseOneCue(); return true;
+    case 'duplicateCue': if (c && showTabActive) { duplicateCue(c); return true; } return false;
     case 'endLoop': endLoopShortcut(); return true;
     case 'blackout': setBlackout(!S.blackout); return true;
     case 'undo': undo(); return true;
@@ -3348,19 +3790,27 @@ function wireEvents() {
   // cue list
   $('#add-audio').addEventListener('click', async () => addAudioFiles(await window.msp.openAudioDialog()));
   $('#add-light').addEventListener('click', addLightCue);
-  $('#add-stop').addEventListener('click', addStopCue);
+  $('#add-stop').addEventListener('click', () => addStopCue());
+  $('#add-pause').addEventListener('click', () => addStopCue({ type: 'pause' }));
+  $('#add-resume').addEventListener('click', () => addStopCue({ type: 'resume' }));
   $('#cue-del').addEventListener('click', deleteSelectedCue);
   $('#cue-up').addEventListener('click', () => moveSelectedCue(-1));
   $('#cue-down').addEventListener('click', () => moveSelectedCue(1));
   $('#cuelist tbody').addEventListener('mousedown', (e) => {
     const stopBtn = e.target.closest('.cstop');
     if (stopBtn) { e.stopPropagation(); e.preventDefault(); stopCue(cueById(stopBtn.dataset.stop)); return; }
+    const pauseBtn = e.target.closest('.cpause');
+    if (pauseBtn) { e.stopPropagation(); e.preventDefault(); togglePauseCue(cueById(pauseBtn.dataset.pause)); return; }
     const tr = e.target.closest('tr[data-id]');
     if (!tr) return;
     S.focus = 'cues';
     S.standbyEnd = false;
     if (S.selectedCueId !== tr.dataset.id) { S.selectedCueId = tr.dataset.id; S.selectedEventId = null; if (S.preview) setPreview(true); renderAll(); }
   });
+  // drag a cue up or down the list
+  makeSortable($('#cuelist tbody'), 'tr[data-id]', (from, to) => {
+    mutate(() => moveItem(cues(), from, to));
+  }, { ignore: 'input, select, textarea, button, .cstop, .cpause, .numedit' });
   $('#cuelist-scroll').addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const tr = e.target.closest('tr[data-id]');
@@ -3373,7 +3823,7 @@ function wireEvents() {
   window.addEventListener('blur', closeMenu);
   window.addEventListener('resize', closeMenu);
   $('#cuelist tbody').addEventListener('dblclick', (e) => {
-    if (e.target.closest('.cstop') || e.target.closest('.numedit')) return;
+    if (e.target.closest('.cstop') || e.target.closest('.cpause') || e.target.closest('.numedit')) return;
     const tr = e.target.closest('tr[data-id]');
     const c = tr && cueById(tr.dataset.id);
     if (!c) return;
@@ -3401,6 +3851,11 @@ function wireEvents() {
     const c = selectedCue();
     if (!c) return;
     if (act === 'reveal') window.msp.reveal(c.file);
+    if (act === 'dup-cue') duplicateCue(c);
+    if (act === 'bpm-detect') detectSongBpm(c);
+    if ((act === 'bpm-x2' || act === 'bpm-half') && Number(c.bpm) > 0) mutate(() => { c.bpm = Math.max(20, Math.min(300, Math.round(c.bpm * (act === 'bpm-x2' ? 2 : 0.5) * 10) / 10)); });
+    const cb = e.target.closest('[data-act="cue-color"]');
+    if (cb) { const r = cb.getBoundingClientRect(); openMenu(r.left, r.bottom + 4, [{ header: 'Cue colour' }, ...CUE_COLORS.map(([hex, name]) => ({ label: name, swatch: hex, checked: (c.color || '') === hex, run: () => setCueColor(c, hex) }))]); }
     if (act === 'relink') {
       const [p] = await window.msp.openAudioDialog();
       if (p) { mutate(() => { c.file = p; c.duration = 0; }); ensureLoaded(c); }
@@ -3527,9 +3982,15 @@ function wireEvents() {
     const key = e.target.value; e.target.value = '';
     if (!key) return;
     if (S.looksMode === 'chases') {
-      const r = buildChasePreset(key, { fixtures: S.show.fixtures, scenes: S.show.scenes, uid, bpm: liveBpm(), colors: SCENE_COLORS });
-      if (!r || !r.chase.steps.length) { toast('Patch some fixtures first: chase presets are made from your rig', 'error'); return; }
-      mutate(() => { S.show.scenes.push(...r.scenes); S.show.chases.push(r.chase); S.selectedChaseId = r.chase.id; }, { render: false });
+      // try it on a copy first (making a preset updates its "Preset · …" scenes, which must be undoable)
+      const test = buildChasePreset(key, { fixtures: S.show.fixtures, scenes: JSON.parse(JSON.stringify(S.show.scenes)), uid, bpm: liveBpm(), colors: SCENE_COLORS });
+      if (!test || !test.chase.steps.length) { toast('Patch some fixtures first: chase presets are made from your rig (colour chases need colour fixtures)', 'error'); return; }
+      let r;
+      mutate(() => {
+        r = buildChasePreset(key, { fixtures: S.show.fixtures, scenes: S.show.scenes, uid, bpm: liveBpm(), colors: SCENE_COLORS });
+        S.show.scenes.push(...r.scenes); S.show.chases.push(r.chase); S.selectedChaseId = r.chase.id;
+      }, { render: false });
+      S.sceneCache.clear();
       toast(r.scenes.length ? `Added "${r.chase.name}" and ${r.scenes.length} scene${r.scenes.length === 1 ? '' : 's'} for its steps` : `Added "${r.chase.name}"`);
     } else if (S.looksMode === 'effects') {
       const ef = buildEffectPreset(key, { uid, bpm: liveBpm() });
@@ -3568,6 +4029,17 @@ function wireEvents() {
     });
     renderScenes();
   });
+  // drag to reorder: looks, chases and effects (whichever the list shows), and a chase's steps
+  makeSortable($('#scene-list'), 'li[data-id]', (from, to) => {
+    const arr = S.looksMode === 'chases' ? S.show.chases : S.looksMode === 'effects' ? S.show.effects : S.show.scenes;
+    mutate(() => moveItem(arr, from, to), { render: false });
+    renderScenes();
+  });
+  makeSortable($('#scene-editor'), '.chase-step', (from, to) => {
+    const ch = S.looksMode === 'chases' && (S.show.chases || []).find((c) => c.id === S.selectedChaseId); if (!ch) return;
+    mutate(() => moveItem(ch.steps, from, to), { render: false });
+    renderChaseList(); renderChaseEditor();
+  }, { enabled: () => S.looksMode === 'chases' });
   $('#scene-list').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-id]'); if (!li) return;
     if (S.looksMode === 'chases') S.selectedChaseId = li.dataset.id;
@@ -3606,6 +4078,16 @@ function wireEvents() {
     mutate(() => { for (const t of sceneMovers(fx)) setScenePanTilt(sc, t, 0.5, 0.5); }, { render: false });
     renderSceneEditor();
   });
+  // say which fixture + parameter the fader you're on changes
+  const showParam = (e) => {
+    const f = e.target.closest && e.target.closest('.fader'); const card = f && f.closest('.fx-card');
+    const out = $('#param-edit'); if (!out || !f || !card) return;
+    const fx = S.show.fixtures.find((x) => x.id === card.dataset.fx); if (!fx) return;
+    const many = S.selectedFixtures.has(fx.id) && S.selectedFixtures.size > 1;
+    out.textContent = `Editing: ${fx.name} · ${f.dataset.name}${many ? ` (and the same channel on ${S.selectedFixtures.size - 1} other selected fixture${S.selectedFixtures.size === 2 ? '' : 's'})` : ''}`;
+  };
+  ed.addEventListener('focusin', showParam);
+  ed.addEventListener('pointerdown', showParam);
   ed.addEventListener('input', (e) => {
     if (S.looksMode !== 'scenes') { onChaseEffectInput(e); return; }
     const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
@@ -3626,7 +4108,7 @@ function wireEvents() {
       S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
     } else if (t.id === 'sel-int') {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
-      setIntensity(sc, S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)), Number(t.value));
+      setIntensity(sc, S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)), pctToDmx(t.value));
       S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
     } else if (t.id === 'scene-color') {
       sc.color = t.value; markDirty();
@@ -3664,8 +4146,13 @@ function wireEvents() {
     } else if (t.id === 'sel-full' || t.id === 'sel-off') {
       if (!selList.length) { toast('Tick some fixtures first'); return; }
       mutate(() => setIntensity(sc, selList, t.id === 'sel-full' ? 255 : 0), { render: false }); renderSceneEditor();
-    } else if (t.id === 'sel-release') {
-      mutate(() => selList.forEach((f) => { if (sc.values) delete sc.values[f.id]; }), { render: false }); renderSceneEditor();
+    } else if (t.dataset.rm) {
+      if (!selList.length) { toast('Tick some fixtures first'); return; }
+      mutate(() => removeAttribute(sc, selList, t.dataset.rm), { render: false }); S.sceneCache.clear(); renderSceneEditor();
+      toast(t.dataset.rm === 'all' ? `Took ${selList.length} fixture${selList.length === 1 ? '' : 's'} out of the look` : `Removed ${t.dataset.rm} from ${selList.length} fixture${selList.length === 1 ? '' : 's'}; everything else stays`);
+    } else if (t.classList.contains('frm')) {
+      const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
+      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), null), { render: false }); S.sceneCache.clear(); renderSceneEditor();
     } else if (t.id === 'scene-clear') {
       mutate(() => { sc.values = {}; }, { render: false }); renderSceneEditor();
     } else if (t.classList.contains('fval') && !t.classList.contains('rv-editing')) {
@@ -3674,8 +4161,10 @@ function wireEvents() {
       const remove = () => { mutate(() => setSceneChannel(sc, fx, ch, null, { only: true }), { render: false }); renderSceneEditor(); };
       if (e.altKey) { remove(); return; } // Alt-click: take it out of the look
       const cur = sc.values && sc.values[fx.id] && sc.values[fx.id][ch];
-      editNumber(t, { value: cur ?? Number($('input[type=range]', t.closest('.fader')).value), min: 0, max: 255, step: 1, width: 46,
-        onSet: (v) => { mutate(() => setSceneChannel(sc, fx, ch, Math.round(v)), { render: false }); renderSceneEditor(); },
+      const raw = cur ?? Number($('input[type=range]', t.closest('.fader')).value);
+      const pct = isDimmerChannel(fixtureChannels(fx)[ch]) && !prefs.dimmerRaw;
+      editNumber(t, { value: pct ? dmxToPct(raw) : raw, min: 0, max: pct ? 100 : 255, step: 1, width: 46,
+        onSet: (v) => { mutate(() => setSceneChannel(sc, fx, ch, pct ? pctToDmx(v) : Math.round(v)), { render: false }); renderSceneEditor(); },
         onEmpty: remove });
     }
   });
@@ -3716,6 +4205,11 @@ function wireEvents() {
       const v = Math.max(1, Math.min(512, Math.round(Number(t.value) || 1)));
       mutate(() => { fx.address = v; }, { render: false });
     } else if (t.dataset.pf === 'name') mutate(() => { fx.name = t.value; }, { render: false });
+    renderPatch();
+  });
+  // drag fixtures up or down the patch list (the order chases, presets and lists use)
+  makeSortable(pp, 'table.patch tbody tr[data-fx]', (from, to) => {
+    mutate(() => moveItem(S.show.fixtures, from, to), { render: false });
     renderPatch();
   });
   pp.addEventListener('click', (e) => {
@@ -3834,6 +4328,7 @@ function wireEvents() {
       if (k === 'showStage') applyShowStage();
       if (k === 'ltcInEnabled') { if (t.checked) startChase(); else stopChase(); refreshChaseStatus(); }
       if (k === 'followPlayhead') timeline.follow = timeline.followPref = prefs.followPlayhead;
+      if (k === 'dimmerRaw' && S.looksMode === 'scenes') renderSceneEditor();
     }
     else if (t.id === 'def-stop') mutate(() => { S.show.settings.stopFade = Math.max(0, Number(t.value) || 0); }, { render: false });
   });
@@ -3884,7 +4379,8 @@ function refreshFaderLabels(sc) {
       const inc = vals[i] !== undefined;
       f.classList.toggle('inc', inc);
       const lab = $('.fval', f);
-      lab.textContent = inc ? vals[i] : '–';
+      lab.textContent = inc ? chValueText(f.dataset.name, vals[i]) : '–';
+      const rm = $('.frm', f); if (rm) rm.disabled = !inc;
       const r = $('input[type=range]', f);
       if (inc && Number(r.value) !== vals[i] && document.activeElement !== r) r.value = vals[i];
       const sel = $('select.frange', f);
@@ -4115,7 +4611,16 @@ function makeStageDual(v2, key, opts3d) {
 }
 
 // Time of day in the header (12 / 24-hour remembered on this computer; default follows the system).
+// The playing clock: click to show elapsed or remaining time big (remembered on this computer).
+function wirePlayClock() {
+  const el = $('#clock'); if (!el) return;
+  const title = () => { el.title = prefs.clockRemain ? 'Remaining time (click for elapsed)' : 'Elapsed time (click for remaining)'; el.classList.toggle('remain', !!prefs.clockRemain); };
+  el.addEventListener('click', () => { prefs.clockRemain = !prefs.clockRemain; savePrefs(); title(); });
+  title();
+}
+
 function startWallClock() {
+  wirePlayClock();
   const el = $('#wallclock'); if (!el) return;
   const tick = () => {
     const now = new Date();
@@ -4178,9 +4683,9 @@ function wireStage() {
   fxDual = makeStageDual(fxStage, 'fx', { onAim: aimScene });
   $('#fx-stage').addEventListener('dblclick', () => $('#tabs button[data-tab="stage"]').click());
   $('#live-stage').addEventListener('dblclick', () => $('#tabs button[data-tab="stage"]').click());
-  const setLiveBig = (big) => { $('#live-right').classList.toggle('big', big); $('#live-stage-size').textContent = big ? 'Smaller' : 'Bigger'; localStorage.setItem('msp-live-stage-big', big ? '1' : '0'); };
+  const setLiveBig = (big) => { $('#live-left').classList.toggle('big', big); if (resizer && prefs.panelSizes) { delete prefs.panelSizes['live-stage-top']; savePrefs(); resizer.apply(); } $('#live-stage-size').textContent = big ? 'Smaller' : 'Bigger'; localStorage.setItem('msp-live-stage-big', big ? '1' : '0'); };
   setLiveBig(localStorage.getItem('msp-live-stage-big') === '1');
-  $('#live-stage-size').addEventListener('click', () => setLiveBig(!$('#live-right').classList.contains('big')));
+  $('#live-stage-size').addEventListener('click', () => setLiveBig(!$('#live-left').classList.contains('big')));
   $('#mini-stage').addEventListener('dblclick', () => $('#tabs button[data-tab="stage"]').click());
   const tb = $('#stage-panel .toolbar');
   tb.addEventListener('input', (e) => {
@@ -4442,7 +4947,7 @@ function openMenu(x, y, items) {
   m.innerHTML = items.map((it, i) => {
     if (it === '-') return '<hr />';
     if (it.header) return `<div class="hd">${esc(it.header)}</div>`;
-    return `<button data-i="${i}" ${it.disabled ? 'disabled' : ''} class="${it.danger ? 'danger' : ''}"><span class="ck">${it.checked ? '✓' : ''}</span>${esc(it.label)}${it.key ? `<span class="kb">${esc(it.key)}</span>` : ''}</button>`;
+    return `<button data-i="${i}" ${it.disabled ? 'disabled' : ''} class="${it.danger ? 'danger' : ''}"><span class="ck">${it.checked ? '✓' : ''}</span>${it.swatch !== undefined ? `<span class="msw ${it.swatch ? '' : 'none'}" style="${it.swatch ? `background:${it.swatch}` : ''}"></span>` : ''}${esc(it.label)}${it.key ? `<span class="kb">${esc(it.key)}</span>` : ''}</button>`;
   }).join('');
   m.classList.remove('hidden');
   const r = m.getBoundingClientRect();
@@ -4474,14 +4979,18 @@ function cueMenu(e, c) {
   const items = [
     { label: playing ? 'Restart now' : 'Fire now', run: () => fireCue(c) },
     ...(audioCue ? [{ label: 'Play from cursor', run: () => fireCue(c, S.cursor.get(c.id) || 0), disabled: !(S.cursor.get(c.id) > 0) }] : []),
-    ...(playing ? [{ label: 'Stop this cue', run: () => audio.stop(S.runs.get(c.id), Number(S.show.settings.stopFade) || 0) }] : []),
+    ...(playing ? [{ label: S.runs.get(c.id).paused ? 'Resume this cue' : 'Pause this cue', key: k('pauseCue'), run: () => togglePauseCue(c) }] : []),
+    ...(playing ? [{ label: 'Stop this cue', key: k('stopCue'), run: () => stopCue(c) }] : []),
     ...(playing && S.runs.get(c.id).count - audio.state(S.runs.get(c.id)).pass > 1 ? [{ label: `End loop (finish this time through)${k('endLoop') ? `\t${k('endLoop')}` : ''}`, run: () => endLoop(c) }] : []),
     { label: 'Set as standby', run: () => { S.selectedCueId = c.id; S.standbyEnd = false; renderAll(); } },
     '-',
     { label: 'Change number', run: () => editCueNumber(c) },
     { label: 'Number all cues 1, 2, 3…', run: () => { if (confirm('Number every cue 1, 2, 3… in list order? (Undo puts the old numbers back.)')) renumberCues(); } },
     { label: 'Rename', run: () => { S.selectedCueId = c.id; renderAll(); setTimeout(() => { const inp = $('#inspector .cname'); if (inp) { if (prefs.inspectorPos === 'swap') setTlView('info'); inp.focus(); inp.select(); } }, 30); } },
-    { label: 'Duplicate', run: () => duplicateCue(c) },
+    { label: 'Duplicate', key: k('duplicateCue'), run: () => duplicateCue(c) },
+    { header: 'Colour' },
+    ...CUE_COLORS.map(([hex, name]) => ({ label: name, swatch: hex, checked: (c.color || '') === hex, run: () => setCueColor(c, hex) })),
+    '-',
     ...(audioCue ? [
       { label: 'Replace file…', run: async () => { const [p] = await window.msp.openAudioDialog(); if (p) { mutate(() => { c.file = p; c.duration = 0; }); ensureLoaded(c); } } },
       ...(IS_WEB ? [] : [{ label: IS_MAC ? 'Show in Finder' : 'Show in Explorer', run: () => window.msp.reveal(c.file) }]),
@@ -4498,6 +5007,13 @@ function cueMenu(e, c) {
     { label: 'Audio cue…', run: async () => { S.selectedCueId = c.id; addAudioFiles(await window.msp.openAudioDialog()); } },
     { label: 'Light cue', run: () => { S.selectedCueId = c.id; addLightCue(); } },
     { label: 'Stop cue', run: () => { S.selectedCueId = c.id; addStopCue(); } },
+    { label: 'Pause cue', run: () => { S.selectedCueId = c.id; addStopCue({ type: 'pause' }); } },
+    { label: 'Resume cue', run: () => { S.selectedCueId = c.id; addStopCue({ type: 'resume' }); } },
+    ...(audioCue ? [
+      { label: `Stop cue for "${c.name}"`, run: () => { S.selectedCueId = c.id; addStopCue({ target: c.id }); } },
+      { label: `Pause cue for "${c.name}"`, run: () => { S.selectedCueId = c.id; addStopCue({ type: 'pause', target: c.id }); } },
+      { label: `Resume cue for "${c.name}"`, run: () => { S.selectedCueId = c.id; addStopCue({ type: 'resume', target: c.id }); } },
+    ] : []),
     '-',
     { label: 'Move up', key: k('moveCueUp'), disabled: i <= 0, run: () => { S.selectedCueId = c.id; moveSelectedCue(-1); } },
     { label: 'Move down', key: k('moveCueDown'), disabled: i >= cues().length - 1, run: () => { S.selectedCueId = c.id; moveSelectedCue(1); } },
@@ -4510,7 +5026,9 @@ function emptyListMenu(e) {
   openMenu(e.clientX, e.clientY, [
     { label: 'Add audio cue…', run: async () => addAudioFiles(await window.msp.openAudioDialog()) },
     { label: 'Add light cue', run: addLightCue },
-    { label: 'Add stop cue', run: addStopCue },
+    { label: 'Add stop cue', run: () => addStopCue() },
+    { label: 'Add pause cue', run: () => addStopCue({ type: 'pause' }) },
+    { label: 'Add resume cue', run: () => addStopCue({ type: 'resume' }) },
   ]);
 }
 
@@ -4562,7 +5080,7 @@ function applyPanels() {
   if ($('#inspector') && typeof applyInspectorPos === 'function' && !applyPanels.busy) { applyPanels.busy = true; try { applyInspectorPos(); } finally { applyPanels.busy = false; } }
   for (const list of Object.values(PANELS)) for (const [id] of list) { const el = document.getElementById(id); if (el) el.classList.toggle('panel-off', panelHidden(id)); }
   // a column with nothing left in it goes too, so the rest can use the room
-  for (const id of ['right-col', 'show-top', 'live-right', 'fx-right']) {
+  for (const id of ['right-col', 'show-top', 'live-left', 'live-right', 'fx-right']) {
     const el = document.getElementById(id); if (!el) continue;
     const kids = [...el.querySelectorAll('.panel')];
     el.classList.toggle('panel-off', kids.length > 0 && kids.every((k) => k.closest('.panel-off')  && k.closest('.panel-off') !== el));
@@ -4691,6 +5209,7 @@ async function boot() {
   wireEvents();
   wireStage();
   startWallClock();
+  watchDeviceLists();
   wireStageNudges();
   wireLive();
   if (window.msp.onUpdateProgress) window.msp.onUpdateProgress(onUpdateProgress);
@@ -4833,4 +5352,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, get startScreen() { return startScreen; }, openShowPath, undo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
