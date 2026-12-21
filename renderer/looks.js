@@ -60,7 +60,8 @@ export function guessType(fx) {
   if (any('pixel bar', 'matrix')) return 'pixel';
   if (any('blinder') || fx.profile === 'dimmer') return 'blinder';
   if (any('strobe')) return 'strobe';
-  if (/\b(bar|batten)\b/.test(name)) return 'bar';
+  // a bar with a colour per section shows its sections
+  if (/\b(bar|batten)\b/.test(name)) return chs.filter((c) => /^red( ?\d+)?$/.test(c)).length > 1 ? 'pixel' : 'bar';
   if (/profile|ellipsoidal|leko|spot/.test(name)) return 'spot';
   return 'par';
 }

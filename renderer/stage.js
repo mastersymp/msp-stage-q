@@ -52,11 +52,18 @@ export function fixtureLight(fx, frame) {
   let cells = null;
   if (rs.length > 1) {
     const at = (i) => (i == null ? 0 : frame[fx.address - 1 + i] ?? 0);
-    cells = rs.map((ri, k) => [at(ri), at(gs[k]), at(bs[k])]);
+    const ws = idx(/^white( ?\d+)?$/i);
+    const hasW = ws.length === rs.length; // RGBW sections: each has its own white
+    cells = rs.map((ri, k) => {
+      const cw = hasW ? at(ws[k]) : 0;
+      return [at(ri) + cw, at(gs[k]) + cw, at(bs[k]) + cw * 0.92].map((v) => Math.min(255, v));
+    });
+    // the fixture's overall colour is its sections mixed, not just the first one
+    if (hasW) [r, g, b] = [0, 1, 2].map((c) => cells.reduce((sum, x) => sum + x[c], 0) / cells.length);
   }
   const { pan, tilt } = readPanTilt(fx, frame);
   if (cells) level = Math.max(level, ...cells.map((c) => Math.max(c[0], c[1], c[2]) / 255));
-  const norm = 255 / max;
+  const norm = 255 / Math.max(r, g, b, 1);
   let master = dim === null ? 1 : dim / 255;
   let intensity = level * master;
   const strobe = get(/^(strobe|shutter)$/i);
@@ -945,9 +952,10 @@ function drawFixtureIcon(g, shape, x, y, lit, edge, lw, floor, L) {
   if (shape === 'bar' || shape === 'pixel') {
     rr(x - 24, y - 5, 48, 10, 2); g.fill(); g.stroke();
     const n = shape === 'pixel' ? 8 : 6, cw = 42 / n;
-    const cells = shape === 'pixel' && L && L.cells && L.cells.length === n ? L.cells : null;
+    const cells = shape === 'pixel' && L && L.cells && n % L.cells.length === 0 ? L.cells : null;
     for (let i = 0; i < n; i++) {
-      g.fillStyle = cells ? `rgb(${(cells[i][0] * 0.9 + 25) | 0},${(cells[i][1] * 0.9 + 25) | 0},${(cells[i][2] * 0.9 + 28) | 0})` : lit;
+      const c = cells && cells[Math.floor((i * cells.length) / n)];
+      g.fillStyle = c ? `rgb(${(c[0] * 0.9 + 25) | 0},${(c[1] * 0.9 + 25) | 0},${(c[2] * 0.9 + 28) | 0})` : lit;
       g.fillRect(x - 21 + i * cw, y - 2.5, cw - (shape === 'pixel' ? 1.2 : 2), 5);
     }
     return y - 6;
