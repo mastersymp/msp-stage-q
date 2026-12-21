@@ -268,6 +268,39 @@ app.whenReady().then(async () => {
       check('picked fixtures take their own colour; changing one leaves the other', f1.join() === '255,0' && f2.join() === '0,255' && g1.join() === '0,255' && g2.join() === '0,255', JSON.stringify({ f1, f2, g1, g2 }));
       await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); m.mutate(() => { S.show.live.buttons = S.show.live.buttons.filter((b) => !['b7', 'b8'].includes(b.id)); S.show.live.touchExclusive = true; }); })()`);
       await sleep(300);
+      // Button sizes: long names wrap onto two lines at every size, smaller sizes are shorter and closer together.
+      await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => {
+        S.show.live.buttons.push({ id: 'lw1', label: 'Worship intro warm amber wash', ref: 'aRed', color: '', mode: 'toggle', fade: 0, key: '', col: 0, row: 1 },
+          { id: 'lw2', label: 'Choir special with spotlight', ref: 'aBlue', color: '', mode: 'flash', fade: 0, key: '', col: 2, row: 1 },
+          { id: 'lw3', label: 'Altar call slow blue fade', ref: 'aBlue', color: '', mode: 'toggle', fade: 0, key: '', col: 4, row: 1 }); }); })()`);
+      const sizes = {};
+      for (const z of ['large', 'medium', 'small', 'slim']) {
+        await js(`(() => { const sel = document.querySelector('#live-size'); sel.value = '${z}'; sel.dispatchEvent(new Event('change')); })()`);
+        await sleep(500);
+        sizes[z] = await js(`(() => { const b = document.querySelector('.lbtn[data-lb="lw1"]'), n = b.querySelector('.name'), lh = parseFloat(getComputedStyle(n).lineHeight);
+          return { h: Math.round(b.getBoundingClientRect().height), lines: Math.round(n.getBoundingClientRect().height / lh), inside: n.getBoundingClientRect().bottom <= b.getBoundingClientRect().bottom + 1, gap: parseFloat(getComputedStyle(document.querySelector('#live-grid')).rowGap) }; })()`);
+        await win.webContents.capturePage(); await sleep(300); // the first capture can show the frame before
+        await win.webContents.capturePage().then((img) => fs.writeFileSync(`/tmp/msp-e2e/live-size-${z}.png`, img.toPNG()));
+      }
+      // Fixture modes: a button fires a fixture's own built-in mode by name, from its channel ranges.
+      await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); m.mutate(() => {
+        const f = S.show.fixtures.find((x) => x.id === 'fx1'); f.ranges = { 0: [[0, 99, 'Normal'], [200, 255, 'Test mode']] };
+        S.show.live.buttons.push({ id: 'lm1', label: '', ref: 'mode:Test mode', color: '', mode: 'toggle', fade: 0, key: '', modeLevel: 0.5, col: 5, row: 4 }); }); })()`);
+      await sleep(200);
+      const modeOpt = await js(`(() => { window.__msp.S.liveEdit = true; window.__msp.S.selectedButtonId = 'lm1'; window.__msp.renderLive(); const o = [...document.querySelectorAll('#live-side select[data-lf="ref"] optgroup[label="Fixture modes"] option')].map((x) => x.value); window.__msp.S.liveEdit = false; window.__msp.renderLive(); return o; })()`);
+      await js(`window.__msp.pressLive('lm1')`);
+      await sleep(250);
+      const modeOn = last && last[0];
+      await js(`window.__msp.pressLive('lm1')`);
+      await sleep(250);
+      const modeOff = last && last[0];
+      check('a Live button fires a fixture mode by name (from its channel ranges) and lets go of it', modeOpt.includes('mode:Test mode') && modeOn === 228 && modeOff !== 228, JSON.stringify({ modeOpt, modeOn, modeOff }));
+      await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.live.buttons = S.show.live.buttons.filter((b) => b.id !== 'lm1'); delete S.show.fixtures.find((x) => x.id === 'fx1').ranges; }); })()`);
+      check('Live button sizes get smaller and closer together, long names wrap to two lines inside the button',
+        sizes.large.h > sizes.medium.h && sizes.medium.h > sizes.small.h && sizes.small.h > sizes.slim.h && sizes.slim.gap < sizes.large.gap
+        && Object.values(sizes).every((v) => v.lines === 2 && v.inside), JSON.stringify(sizes));
+      await js(`(() => { const sel = document.querySelector('#live-size'); sel.value = 'large'; sel.dispatchEvent(new Event('change'));
+        const m = window.__msp, S = m.S; m.mutate(() => { S.show.live.buttons = S.show.live.buttons.filter((b) => !['lw1', 'lw2', 'lw3'].includes(b.id)); }); })()`);
     }
     // tap tempo
     for (let i = 0; i < 4; i++) { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'T' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'T' }); await sleep(400); }
@@ -324,6 +357,22 @@ app.whenReady().then(async () => {
     const tlSeen = new Set();
     for (let i = 0; i < 12; i++) { await sleep(90); if (last) tlSeen.add(`${last[1]}/${last[3]}`); }
     check('timeline chase block plays over the looks', tlSeen.has('255/0') && tlSeen.has('0/255'), [...tlSeen].join(' '));
+    // A chase block's left edge moves its start and keeps its end.
+    await js(`window.__msp.stopAll(0)`);
+    await sleep(200);
+    const lb = await js(`(() => { const tl = window.__msp.timeline, c = window.__msp.S.show.cues[0], ev = c.events.find((e) => e.kind === 'chase');
+      const r = tl.canvas.getBoundingClientRect(); return { id: ev.id, t: ev.time, end: ev.time + ev.length, x: Math.round(r.left + tl.tx(ev.time) + 2), y: Math.round(r.top + tl.h - tl.laneH() + 12), px: tl.w / tl.viewDur }; })()`);
+    {
+      const wc = win.webContents, dx = Math.round(lb.px * 1);
+      wc.sendInputEvent({ type: 'mouseMove', x: lb.x, y: lb.y });
+      wc.sendInputEvent({ type: 'mouseDown', x: lb.x, y: lb.y, button: 'left', clickCount: 1 });
+      for (let i = 1; i <= 6; i++) { wc.sendInputEvent({ type: 'mouseMove', x: lb.x + Math.round((dx * i) / 6), y: lb.y, button: 'left' }); await sleep(30); }
+      wc.sendInputEvent({ type: 'mouseUp', x: lb.x + dx, y: lb.y, button: 'left', clickCount: 1 });
+      await sleep(250);
+    }
+    const la = await js(`(() => { const ev = window.__msp.S.show.cues[0].events.find((e) => e.id === '${lb.id}'); return { t: ev.time, end: Math.round((ev.time + ev.length) * 1000) / 1000 }; })()`);
+    check('dragging a chase block\'s left edge moves its start and keeps its end', la.t > lb.t + 0.3 && Math.abs(la.end - lb.end) < 0.01, JSON.stringify({ lb, la }));
+    await js(`window.__msp.undo()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/timeline-snap.png', img.toPNG()));
     await js(`(() => { const sel = document.querySelector('#insp-pos'); sel.value = 'swap'; sel.dispatchEvent(new Event('change')); document.querySelector('#tl-view button[data-view="info"]').click(); })()`);
     await sleep(250);

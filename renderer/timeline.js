@@ -203,12 +203,13 @@ export class Timeline {
     if (!LANE) return null;
     const laneTop = this.h - LANE;
     if (y >= laneTop && y < laneTop + ROW) {
-      // chase/effect blocks: right edge resizes
+      // chase/effect blocks: either edge resizes (the left edge moves the start, the end stays put)
       for (let i = this.events.length - 1; i >= 0; i--) {
         const ev = this.events[i];
         if (!isLayer(ev)) continue;
         const x0 = this.tx(ev.time), x1 = this.tx(ev.time + (Number(ev.length) || 0));
         if (x >= x1 - 6 && x <= x1 + 3) return { ev, part: 'resize' };
+        if (x1 - x0 >= 14 && x >= x0 - 3 && x <= x0 + 6) return { ev, part: 'resizeL' };
         if (x >= x0 - 2 && x <= x1) return { ev, part: 'move' };
       }
       return null;
@@ -259,7 +260,7 @@ export class Timeline {
         if (trim) { this.canvas.style.cursor = trim === 'vol' ? 'ns-resize' : trim === 'fadeIn' || trim === 'fadeOut' ? 'grab' : 'ew-resize'; this.hover = trim; this.draw(); return; }
         if (this.hover) { this.hover = null; this.draw(); }
         const hit = this.hitEvent(e);
-        this.canvas.style.cursor = hit ? (hit.part === 'resize' ? 'ew-resize' : 'grab') : 'default';
+        this.canvas.style.cursor = hit ? (hit.part === 'resize' || hit.part === 'resizeL' ? 'ew-resize' : 'grab') : 'default';
       }
       return;
     }
@@ -295,7 +296,7 @@ export class Timeline {
       this.cb.onTrimming && this.cb.onTrimming(this.trimValues(), d.what);
       return;
     }
-    if (d.type === 'move' || d.type === 'resize') {
+    if (d.type === 'move' || d.type === 'resize' || d.type === 'resizeL') {
       if (Math.abs(x - d.startX) > 2) d.moved = true;
       if (!d.moved) return;
       const dt = ((x - d.startX) / this.w) * this.viewDur;
@@ -311,6 +312,13 @@ export class Timeline {
         }
         d.ev.time = Math.max(0, Math.min(this.duration, Math.round(s.t * 1000) / 1000));
         this.guide = { t: d.ev.time, kind: s.kind || this.isAligned(d.ev.time, d.ev.id) };
+      } else if (d.type === 'resizeL') {
+        const end = d.before.time + (Number(d.before.length) || 0);
+        const s = this.snap(Math.max(0, Math.min(end - 0.1, d.before.time + dt)), d.ev.id, free);
+        const t = Math.max(0, Math.min(end - 0.1, Math.round(s.t * 1000) / 1000));
+        d.ev.time = t;
+        d.ev.length = Math.round((end - t) * 1000) / 1000;
+        this.guide = { t, kind: s.kind || this.isAligned(t, d.ev.id) };
       } else {
         const end = d.before.time + (Number(d.before.length) || 0) + dt;
         const s = this.snap(Math.min(this.duration, end), d.ev.id, free);
@@ -332,7 +340,7 @@ export class Timeline {
     this.drag = null;
     this.guide = null;
     if (d.type === 'trim') { if (d.moved) this.cb.onTrimCommit && this.cb.onTrimCommit(this.trimValues(), d.before); this.draw(); return; }
-    if ((d.type === 'move' || d.type === 'resize') && d.moved) this.cb.onCommit && this.cb.onCommit(d.ev, d.before);
+    if ((d.type === 'move' || d.type === 'resize' || d.type === 'resizeL') && d.moved) this.cb.onCommit && this.cb.onCommit(d.ev, d.before);
     this.draw();
   }
 
@@ -490,9 +498,10 @@ export class Timeline {
         g.beginPath(); g.moveTo(x0, laneTop + 3); g.lineTo(x0 + Math.min(fpx, bw / 2), laneTop + 3); g.lineTo(x0, laneTop + ROW - 3); g.fill();
         g.beginPath(); g.moveTo(x1, laneTop + 3); g.lineTo(x1 - Math.min(fpx, bw / 2), laneTop + 3); g.lineTo(x1, laneTop + ROW - 3); g.fill();
       }
-      // resize handle
+      // resize handles, both ends
       g.fillStyle = 'rgba(255,255,255,0.5)';
       g.fillRect(x1 - 3, laneTop + 7, 2, ROW - 14);
+      if (bw >= 14) g.fillRect(x0 + 1, laneTop + 7, 2, ROW - 14);
       g.save(); g.beginPath(); g.rect(x0, laneTop, bw - 6, ROW); g.clip();
       g.fillStyle = textOn(info.color);
       g.fillText(`${info.kind === 'chase' ? '↻ ' : '✦ '}${info.name}`, x0 + 6, laneTop + ROW / 2 + 4);

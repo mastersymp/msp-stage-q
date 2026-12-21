@@ -181,19 +181,71 @@ function refInfo(ref) {
     const f = effectsById().get(ref.slice(3));
     return f ? { name: f.name, color: f.color, kind: 'effect' } : { name: '(missing effect)', color: '#666666', kind: 'effect' };
   }
+  if (typeof ref === 'string' && ref.startsWith('mode:')) return { name: ref.slice(5), color: '#c08a00', kind: 'mode' };
   return { ...sceneInfo(ref), kind: 'scene' };
 }
 const eventInfo = (ev) => refInfo(refOfEvent(ev));
 
 // <select> options for anything that can go on a timeline or a live button.
-function refOptions(selected, { blackout = true } = {}) {
+function refOptions(selected, { blackout = true, modes = false } = {}) {
   const sc = S.show.scenes.map((s, i) => `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${i < 9 ? `${i + 1}. ` : ''}${esc(s.name)}</option>`);
   if (blackout) sc.push(`<option value="__blackout" ${selected === '__blackout' ? 'selected' : ''}>Blackout</option>`);
   const ch = (S.show.chases || []).map((c) => `<option value="chase:${c.id}" ${`chase:${c.id}` === selected ? 'selected' : ''}>${esc(c.name)}</option>`);
   const fx = (S.show.effects || []).map((c) => `<option value="fx:${c.id}" ${`fx:${c.id}` === selected ? 'selected' : ''}>${esc(c.name)}</option>`);
   return `<optgroup label="Scenes">${sc.join('')}</optgroup>`
     + (ch.length ? `<optgroup label="Chases">${ch.join('')}</optgroup>` : '')
-    + (fx.length ? `<optgroup label="Effects">${fx.join('')}</optgroup>` : '');
+    + (fx.length ? `<optgroup label="Effects">${fx.join('')}</optgroup>` : '')
+    + (modes ? modeOptions(selected) : '');
+}
+
+// ---------------------------------------------------------------- fixture modes (Live buttons)
+// A fixture's own built-in modes (strobe, sound mode, auto programs...) come from its channel value
+// ranges (Patch → channel ranges, or the fixture profile). A Live button can fire one by name:
+// "mode:Sound mode" sets that range on every fixture that has a range called that (or only on the
+// fixtures picked on the Live page). b.modeLevel (0-1) picks where in the range, e.g. strobe speed.
+const modeKey = (label) => String(label || '').trim().toLowerCase();
+function fixtureModes(fixtures = S.show.fixtures) {
+  const out = new Map(); // key -> { label, channel names, widest range }
+  for (const fx of fixtures) {
+    const names = fixtureChannels(fx);
+    for (let i = 0; i < names.length; i++) {
+      const rs = channelRanges(fx, i);
+      if (!rs) continue;
+      for (const [a, b, label] of rs) {
+        const k = modeKey(label); if (!k) continue;
+        const m = out.get(k) || { label: String(label).trim(), channels: new Set(), span: 0, count: 0 };
+        m.channels.add(names[i]); m.span = Math.max(m.span, b - a); m.count += 1;
+        out.set(k, m);
+      }
+    }
+  }
+  return out;
+}
+function modeOptions(selected) {
+  const ms = [...fixtureModes().values()];
+  if (!ms.length) return '';
+  const sel = selected && selected.startsWith('mode:') ? modeKey(selected.slice(5)) : null;
+  return `<optgroup label="Fixture modes">${ms.map((m) => `<option value="mode:${esc(m.label)}" ${modeKey(m.label) === sel ? 'selected' : ''}>${esc(m.label)} (${esc([...m.channels].join(', '))})</option>`).join('')}</optgroup>`;
+}
+// Channel values for a mode on these fixtures: { addr: value }.
+function modeValues(label, level = 0.5, fixtures = S.show.fixtures) {
+  const k = modeKey(label), vals = {};
+  const lv = Math.max(0, Math.min(1, Number.isFinite(Number(level)) ? Number(level) : 0.5));
+  for (const fx of fixtures) {
+    const n = fixtureChannels(fx).length;
+    for (let i = 0; i < n; i++) {
+      const rs = channelRanges(fx, i);
+      const r = rs && rs.find((x) => modeKey(x[2]) === k);
+      if (!r) continue;
+      const a = fx.address - 1 + i;
+      if (a >= 0 && a < 512) vals[a] = Math.round(r[0] + (r[1] - r[0]) * lv);
+    }
+  }
+  return vals;
+}
+function applyMode(out, label, level, amt, fixtures) {
+  for (const [a, v] of Object.entries(modeValues(label, level, fixtures))) out[a] = out[a] + (v - out[a]) * amt;
+  return out;
 }
 
 function refExists(ref) {
@@ -201,6 +253,7 @@ function refExists(ref) {
   if (ref === '__blackout') return true;
   if (ref.startsWith('chase:')) return chasesById().has(ref.slice(6));
   if (ref.startsWith('fx:')) return effectsById().has(ref.slice(3));
+  if (ref.startsWith('mode:')) return fixtureModes().has(modeKey(ref.slice(5)));
   return S.show.scenes.some((s) => s.id === ref);
 }
 
@@ -828,7 +881,7 @@ function layerAmount(L, now) {
 //      (pulse, strobe, sweep) scale what's below instead of replacing it.
 //   4. movers aimed by hand on the Live stage view.
 // Channels a layer doesn't set are left alone (unset is not the same as 0).
-const isModLayer = (b) => /^(chase|fx):/.test((b && b.ref) || '');
+const isModLayer = (b) => /^(chase|fx|mode):/.test((b && b.ref) || '');
 const layerFixtures = (L) => (L.only || (L.except && L.except.size) ? S.show.fixtures.filter((f) => (!L.only || L.only.has(f.id)) && !(L.except && L.except.has(f.id))) : null);
 const layersOf = (btnId) => [...S.layers.entries()].filter(([, L]) => (L.btn || L.key) === btnId);
 
@@ -858,6 +911,7 @@ function applyLiveLayers(out, ctx) {
       const dst = fxs ? Float32Array.from(out) : out;
       if (ref.startsWith('chase:')) { if (item) applyChase(dst, item, t, amt, ctx.scenesById, ctx.fixtures, ctx.bpm, ctx.followAll); }
       else if (ref.startsWith('fx:')) { if (item) applyEffect(dst, item, t, amt, ctx.fixtures, ctx.bpm, ctx.followAll); }
+      else if (ref.startsWith('mode:')) applyMode(dst, ref.slice(5), b.modeLevel ?? 0.5, amt, ctx.fixtures);
       else if (ref) applyTarget(dst, targetFor(ref, ctx.scenesById, ctx.fixtures), amt);
       if (fxs) for (const f of fxs) for (let i = 0, n = fixtureFootprint(f); i < n; i++) { const a = f.address - 1 + i; if (a >= 0 && a < 512) out[a] = dst[a]; }
     }
@@ -1881,14 +1935,28 @@ function newButton(ref) {
 function buttonColor(b) { return b.color || refInfo(b.ref).color || '#888888'; }
 function buttonLabel(b) { return b.label || refInfo(b.ref).name; }
 
-// Row height follows the column width, so a 1 x 1 button keeps its shape whatever the window size.
+// Button size (Live toolbar): how tall a 1 x 1 button is and how far apart buttons sit.
+// Large keeps the old shape (row height follows the column width); the others are fixed heights
+// so you can fit more buttons on screen. Long names wrap onto a second line.
+const LIVE_SIZES = {
+  large: { label: 'Large', gap: 12, ratio: 1.35, min: 48 },
+  medium: { label: 'Medium', gap: 8, h: 64 },
+  small: { label: 'Small', gap: 6, h: 46 },
+  slim: { label: 'Slim', gap: 4, h: 32 },
+};
+const liveSize = () => LIVE_SIZES[S.show.live.size] || LIVE_SIZES.large;
+const liveGap = () => liveSize().gap;
+const LIVE_PAD = 14;
 function sizeLiveRows() {
   const grid = $('#live-grid'); if (!grid) return;
   const cols = Number(S.show.live.columns) || 6;
-  const w = grid.clientWidth - 28;
+  const z = liveSize(), gap = z.gap;
+  grid.style.gap = `${gap}px`;
+  if (z.h) { grid.style.gridAutoRows = `${z.h}px`; return; }
+  const w = grid.clientWidth - LIVE_PAD * 2;
   if (w <= 0) return;
-  const cell = (w - 12 * (cols - 1)) / cols;
-  grid.style.gridAutoRows = `${Math.max(48, Math.round(cell / 1.35))}px`;
+  const cell = (w - gap * (cols - 1)) / cols;
+  grid.style.gridAutoRows = `${Math.max(z.min, Math.round(cell / z.ratio))}px`;
 }
 
 // A speed knob: drag up / down to change, double-click to go back to 1x. 1x sits at the top.
@@ -1963,7 +2031,8 @@ function renderLive() {
   const L = S.show.live;
   $('#live-bpm').value = L.bpm;
   if (document.activeElement !== $('#back-fade')) $('#back-fade').value = L.backFade ?? 2;
-  $('#live-cols').innerHTML = [3, 4, 5, 6, 7, 8, 10].map((n) => `<option value="${n}" ${Number(L.columns) === n ? 'selected' : ''}>${n}</option>`).join('');
+  $('#live-size').innerHTML = Object.entries(LIVE_SIZES).map(([k, z]) => `<option value="${k}" ${(L.size || 'large') === k ? 'selected' : ''}>${z.label}</option>`).join('');
+  $('#live-cols').innerHTML = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16].map((n) => `<option value="${n}" ${Number(L.columns) === n ? 'selected' : ''}>${n}</option>`).join('');
   $('#live-edit').checked = S.liveEdit;
   $('#live-edit').closest('label').classList.toggle('on', S.liveEdit);
   $('#live-master').value = Math.round(S.liveMaster * 100);
@@ -1982,6 +2051,7 @@ function renderLive() {
   const grid = $('#live-grid');
   grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
   grid.classList.toggle('editing', S.liveEdit);
+  grid.dataset.size = L.size || 'large';
   sizeLiveRows();
   const place = (c, r, w = 1, h = 1) => `grid-column:${c + 1} / span ${w};grid-row:${r + 1} / span ${h}`;
   const touchOn = L.touchExclusive !== false;
@@ -2002,8 +2072,8 @@ function renderLive() {
       <span class="mode">${b.mode === 'flash' ? 'FLASH' : ''}${b.group ? ` · ${esc(b.group)}` : ''}${linked ? `<span class="linked" title="Group ${b.tg || ''}: touches other buttons, so only one of them is on at a time (per fixture, when fixtures are picked)">⇋${S.liveEdit && b.tg ? ` ${b.tg}` : ''}</span>` : ''}</span>
       ${b.key ? `<span class="key kbd">${esc(formatCombo(b.key, IS_MAC))}</span>` : ''}
       ${knob}
-      <span class="kind">${missing ? 'missing' : { scene: b.ref === '__blackout' ? 'blackout' : 'scene', chase: 'chase', effect: 'effect' }[info.kind]}</span>
-      <span>${esc(buttonLabel(b))}</span>
+      <span class="kind">${missing ? 'missing' : { scene: b.ref === '__blackout' ? 'blackout' : 'scene', chase: 'chase', effect: 'effect', mode: 'fixture mode' }[info.kind]}</span>
+      <span class="name">${esc(buttonLabel(b))}</span>
       <span class="lvl"></span>
       ${S.liveEdit ? '<span class="rs" title="Drag to resize"></span>' : ''}
     </button>`;
@@ -2032,7 +2102,9 @@ function renderLiveSide() {
     el.innerHTML = `
       <h3>Button</h3>
       <div class="grid col">
-        <label>Fires <select data-lf="ref">${refOptions(b.ref)}</select></label>
+        <label>Fires <select data-lf="ref">${refOptions(b.ref, { modes: true })}</select></label>
+        ${refInfo(b.ref).kind === 'mode' ? (() => { const m = fixtureModes().get(modeKey(b.ref.slice(5))); return m && m.span > 0 ? `<label title="Where in the fixture's range to sit, e.g. strobe slow (0%) to fast (100%)">Setting in its range <span><input data-lf="modeLevel" type="range" min="0" max="100" step="1" value="${Math.round((b.modeLevel ?? 0.5) * 100)}" data-default="50" data-unit="%" /> <span class="muted small">${Math.round((b.modeLevel ?? 0.5) * 100)}%</span></span></label>` : ''; })() : ''}
+        ${refInfo(b.ref).kind === 'mode' ? '<p class="muted small">Sets this mode on every fixture that has it (or just the fixtures picked above the buttons). It runs on top of looks, and letting go hands the channel back.</p>' : ''}
         <label>Label <input data-lf="label" value="${esc(b.label)}" placeholder="${esc(refInfo(b.ref).name)}" /></label>
         <label>Colour <span><input data-lf="color" type="color" value="${buttonColor(b)}" /> <button data-act="color-auto" class="link">use its own</button></span></label>
         <label>When pressed <select data-lf="mode">
@@ -2106,10 +2178,10 @@ function wireLive() {
   // Which grid cell is under the pointer.
   const cellAt = (e) => {
     const r = grid.getBoundingClientRect(), cols = Number(S.show.live.columns) || 6;
-    const rowH = parseFloat(grid.style.gridAutoRows) || 100;
-    const cw = (grid.clientWidth - 28 - 12 * (cols - 1)) / cols;
-    const x = e.clientX - r.left - 14, y = e.clientY - r.top - 14 + grid.scrollTop;
-    return { c: Math.max(0, Math.min(cols - 1, Math.floor(x / (cw + 12)))), r: Math.max(0, Math.floor(y / (rowH + 12))), cols };
+    const rowH = parseFloat(grid.style.gridAutoRows) || 100, gap = liveGap();
+    const cw = (grid.clientWidth - LIVE_PAD * 2 - gap * (cols - 1)) / cols;
+    const x = e.clientX - r.left - LIVE_PAD, y = e.clientY - r.top - LIVE_PAD + grid.scrollTop;
+    return { c: Math.max(0, Math.min(cols - 1, Math.floor(x / (cw + gap)))), r: Math.max(0, Math.floor(y / (rowH + gap))), cols };
   };
   grid.addEventListener('mousedown', (e) => {
     const el = e.target.closest('.lbtn[data-lb]');
@@ -2178,6 +2250,7 @@ function wireLive() {
   });
   $('#bpm-in-device').addEventListener('change', (e) => { prefs.bpmInDevice = e.target.value; savePrefs(); if (S.show.live.inputBpm) startBpmInput(); });
   $('#live-bpm').addEventListener('change', (e) => { mutate(() => { S.show.live.bpm = Math.max(20, Math.min(300, Number(e.target.value) || 120)); }, { render: false }); S.beatAnchor = performance.now() / 1000; });
+  $('#live-size').addEventListener('change', (e) => { mutate(() => { S.show.live.size = e.target.value; }, { render: false }); renderLive(); });
   $('#live-cols').addEventListener('change', (e) => { mutate(() => { S.show.live.columns = Number(e.target.value); layoutButtons(liveButtons(), S.show.live.columns); }, { render: false }); renderLive(); });
   $('#live-edit').addEventListener('change', (e) => { S.liveEdit = e.target.checked; if (S.liveEdit && !S.selectedButtonId && liveButtons()[0]) S.selectedButtonId = liveButtons()[0].id; liveCapture = null; renderLive(); });
 
@@ -2187,6 +2260,7 @@ function wireLive() {
     if (!b || !f) return;
     let v = e.target.value;
     if (f === 'fade') v = Math.max(0, Number(v) || 0);
+    if (f === 'modeLevel') v = Math.max(0, Math.min(1, (Number(v) || 0) / 100));
     if (f === 'w' || f === 'h') {
       const cols = Number(S.show.live.columns) || 6, n = Math.max(1, Math.min(f === 'w' ? cols : 8, Math.round(Number(v) || 1)));
       const w = f === 'w' ? n : b.w, h = f === 'h' ? n : b.h;

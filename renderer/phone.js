@@ -117,6 +117,7 @@ export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp,
     const t = e.target.closest('button, .p-cue');
     if (!t) return;
     if (t.dataset.stop) { command({ cmd: 'stop', id: t.dataset.stop }); return; }
+    if (t.dataset.pausecue) { command({ cmd: 'pauseCue', id: t.dataset.pausecue }); return; }
     if (t.dataset.endloop) { command({ cmd: 'endLoop', id: t.dataset.endloop }); return; }
     if (t.dataset.cmd === 'go') {
       // Same GO protection as the desktop: the button goes red, a second tap is ignored.
@@ -156,7 +157,7 @@ export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp,
         <span class="arrow">${c.id === state.standbyId ? '▶' : ''}</span>
         <span class="num">${esc(c.number)}</span>
         <span class="name">${esc(c.name)}${c.type === 'audio' ? '' : `<small>${esc(c.type)}</small>`}</span>
-        <span class="meta"><span class="mono tm"></span><button class="endloop hidden" data-endloop="${esc(c.id)}" title="End loop: finish this time through">↻ End</button><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
+        <span class="meta"><span class="mono tm"></span><button class="endloop hidden" data-endloop="${esc(c.id)}" title="End loop: finish this time through">↻ End</button><button class="pausecue hidden" data-pausecue="${esc(c.id)}" aria-label="Pause or resume this cue">❚❚</button><button class="stop hidden" data-stop="${esc(c.id)}" aria-label="Stop this cue">■</button></span>
         <span class="bar"></span>
       </li>`).join('');
     const el = $('#p-cues .p-cue.sb');
@@ -179,6 +180,10 @@ export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp,
       const w = waitOf(id);
       li.classList.toggle('running', !!run);
       li.querySelector('.stop').classList.toggle('hidden', !run && !w);
+      const pb = li.querySelector('.pausecue');
+      pb.classList.toggle('hidden', !run);
+      setText(pb, run && run.paused ? '▶' : '❚❚');
+      pb.setAttribute('aria-label', run && run.paused ? 'Resume this cue' : 'Pause this cue');
       li.querySelector('.endloop').classList.toggle('hidden', !(run && run.loopsLeft));
       const tm = li.querySelector('.tm');
       const barEl = li.querySelector('.bar');

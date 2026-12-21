@@ -694,6 +694,7 @@ html.phone #tab-perform.active { display: grid; grid-template-columns: 1fr; grid
 .p-cue.running .meta { color: var(--text); }
 .p-cue .bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--msp-gradient); }
 .p-cue .stop { padding: 4px 10px; min-height: 34px; color: var(--danger); border-radius: 8px; }
+.p-cue .pausecue { padding: 4px 10px; min-height: 34px; border-radius: 8px; }
 .p-cue .endloop { padding: 4px 8px; min-height: 34px; border-radius: 8px; }
 /* Phone on its side: list on the left, controls on the right (like the Remote on a tablet). */
 @media (orientation: landscape) {
@@ -821,3 +822,35 @@ button.on, button[aria-pressed="true"] { border-color: var(--acc); }
 .toolbar { gap: 5px; }
 .cue-color-btn .msw, .cue-color-btn .msw.none { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .cue-color-btn .msw.none { border: 1px solid var(--muted); }
+
+/* Live button sizes (Live toolbar → Buttons). Long names wrap onto two lines, then end in "…". */
+.lbtn .name { white-space: normal; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.15; }
+.lbtn:has(.knob) .name { padding-right: 34px; }
+#live-grid[data-size="medium"] .lbtn { padding: 6px 10px; font-size: 14px; border-radius: 10px; }
+#live-grid[data-size="medium"] .lbtn .bar { height: 4px; }
+#live-grid[data-size="medium"] .lbtn .mode { top: 8px; left: 10px; }
+#live-grid[data-size="medium"] .lbtn .key { top: 6px; right: 8px; }
+#live-grid[data-size="medium"] .lbtn .kind { display: none; }
+#live-grid[data-size="medium"] .lbtn .knob.small { bottom: 4px; right: 6px; }
+#live-grid[data-size="medium"] .lbtn .knob.small svg { width: 24px; height: 24px; }
+#live-grid[data-size="small"] .lbtn, #live-grid[data-size="slim"] .lbtn { justify-content: center; padding: 3px 8px 3px 10px; font-size: 12.5px; border-radius: 8px; border-width: 1.5px; }
+#live-grid[data-size="slim"] .lbtn { font-size: 11px; padding: 1px 6px 1px 9px; border-radius: 6px; }
+#live-grid[data-size="small"] .lbtn .bar, #live-grid[data-size="slim"] .lbtn .bar { top: 0; bottom: 0; right: auto; width: 4px; height: auto; }
+#live-grid[data-size="small"] .lbtn .kind, #live-grid[data-size="slim"] .lbtn .kind { display: none; }
+#live-grid[data-size="small"] .lbtn .mode, #live-grid[data-size="slim"] .lbtn .mode { top: 1px; left: auto; right: 6px; font-size: 8px; letter-spacing: .5px; }
+#live-grid[data-size="small"] .lbtn .key, #live-grid[data-size="slim"] .lbtn .key { top: auto; bottom: 2px; right: 4px; font-size: 9px; padding: 0 3px; }
+#live-grid[data-size="small"] .lbtn .knob.small, #live-grid[data-size="slim"] .lbtn .knob.small { top: 50%; bottom: auto; right: 4px; transform: translateY(-50%); }
+#live-grid[data-size="small"] .lbtn .knob.small svg { width: 22px; height: 22px; }
+#live-grid[data-size="small"] .lbtn .knob.small b, #live-grid[data-size="slim"] .lbtn .knob.small b { display: none; }
+#live-grid[data-size="slim"] .lbtn .knob.small svg { width: 20px; height: 20px; }
+#live-grid[data-size="small"] .lbtn:has(.knob) .name, #live-grid[data-size="slim"] .lbtn:has(.knob) .name { padding-right: 22px; }
+#live-grid[data-size="small"] .lbtn .lvl, #live-grid[data-size="slim"] .lbtn .lvl { height: 3px; }
+#live-grid[data-size="small"] .lbtn.on, #live-grid[data-size="slim"] .lbtn.on { box-shadow: 0 0 0 1.5px var(--c), 0 0 12px color-mix(in srgb, var(--c) 45%, transparent); }
+#live-grid[data-size="small"] .lcell, #live-grid[data-size="slim"] .lcell, #live-grid[data-size="medium"] .lcell { border-radius: 8px; font-size: 16px; }
+#live-grid[data-size="slim"] .lcell { font-size: 13px; border-width: 1.5px; }
+#live-grid:not([data-size="large"]) .lbtn .rs { width: 12px; height: 12px; border-bottom-right-radius: 6px; }
+#live-grid[data-size="small"] .lbtn:has(.knob) .mode, #live-grid[data-size="slim"] .lbtn:has(.knob) .mode,
+#live-grid[data-size="small"] .lbtn:has(.knob) .key, #live-grid[data-size="slim"] .lbtn:has(.knob) .key { right: 26px; }
+#live-grid[data-size="small"] .lbtn:has(.knob) .name, #live-grid[data-size="slim"] .lbtn:has(.knob) .name { padding-right: 24px; }
+#live-grid[data-size="small"] .lbtn:has(.mode:not(:empty)) .name, #live-grid[data-size="slim"] .lbtn:has(.mode:not(:empty)) .name { padding-right: 30px; }
+#live-grid[data-size="small"] .lbtn:has(.knob):has(.mode:not(:empty)) .name, #live-grid[data-size="slim"] .lbtn:has(.knob):has(.mode:not(:empty)) .name { padding-right: 56px; }
