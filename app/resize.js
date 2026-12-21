@@ -18,7 +18,7 @@ export const SPLITS = [
   { key: 'show-insp-under', parent: 'timeline-panel', target: 'insp-slot-under', axis: 'y', side: 'after', min: 60, fit: true, grow: 'show-timeline', cap: true },
   // Live
   { key: 'live-right', parent: 'tab-live', target: 'live-right', axis: 'x', side: 'after', min: 240 },
-  { key: 'live-stage', parent: 'live-right', target: 'live-stage-panel', axis: 'y', side: 'before', min: 120 },
+  { key: 'live-stage-top', parent: 'live-left', target: 'live-stage-panel', axis: 'y', side: 'before', min: 120 },
   // Scenes & FX
   { key: 'scenes-list', parent: 'tab-scenes', target: 'scene-list-panel', axis: 'x', side: 'before', min: 160 },
   { key: 'scenes-right', parent: 'tab-scenes', target: 'fx-right', axis: 'x', side: 'after', min: 220 },

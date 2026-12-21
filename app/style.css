@@ -112,7 +112,7 @@ td { padding: 6px 8px; border-bottom: 1px solid var(--row); }
 .cstop { visibility: hidden; padding: 0 7px; height: 20px; line-height: 18px; font-size: 11px; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--line)); }
 tr.running .cstop, tr.waiting .cstop { visibility: visible; }
 .cstop:hover { background: var(--danger); color: #fff; }
-tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger); } tr.t-audio .c-type { color: var(--num); }
+tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger); } tr.t-pause .c-type, tr.t-resume .c-type { color: var(--gold, #d4a800); } tr.t-audio .c-type { color: var(--num); }
 .prog { position: relative; height: 18px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
 .prog .bar { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--msp-gradient); opacity: .75; }
 .prog .ptxt { position: absolute; left: 6px; top: 1px; font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -139,7 +139,8 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
    scrolls (like the cue info), with its toolbar staying at the top. Nothing gets cut off. */
 #timeline-panel { overflow-y: auto; }
 #tl-toolbar { position: sticky; top: 0; z-index: 2; background: var(--panel); flex: none; }
-#timeline-panel.disabled #tl-toolbar > *:not(#tl-title) { opacity: .35; pointer-events: none; }
+/* a stop or light cue has no waveform, but its Cue info (swap layout) and Hide panel must still work */
+#timeline-panel.disabled #tl-toolbar > *:not(#tl-title):not(#tl-view):not(#tl-hide):not(#insp-pos) { opacity: .35; pointer-events: none; }
 /* The canvas sits inside a box that takes the room, so its own drawing size never feeds back
    into the layout (Safari/WebView kept the old height after a resize, or drew it blank). */
 #tl-wrap { flex: 1; min-height: 140px; position: relative; }
@@ -275,10 +276,12 @@ table.keys td.kl { color: var(--text); font-family: Figtree, sans-serif; width: 
 
 /* live page */
 #live-panel { flex: 1; min-width: 0; }
-#live-right { width: 400px; flex: none; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-#live-right.big { width: 58%; }
-#live-stage-panel { flex: none; height: 300px; display: flex; flex-direction: column; overflow: hidden; }
-#live-right.big #live-stage-panel { height: 62%; }
+/* the stage view sits above the buttons; the side panel is on the right */
+#live-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+#live-right { width: 360px; flex: none; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+#live-stage-panel { flex: none; height: 34%; min-height: 120px; display: flex; flex-direction: column; overflow: hidden; }
+#live-left.big #live-stage-panel { height: 58%; }
+#live-panel { min-height: 0; }
 .lsp-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 #live-stage { flex: 1; width: 100%; min-height: 0; display: block; }
 #live-side { flex: 1; min-height: 0; padding: 12px; overflow: auto; gap: 10px; }
@@ -493,8 +496,9 @@ html.web #topbar > #go-btn { width: 144px; height: 76px; }
 #panels-menu label { display: flex; gap: 8px; align-items: center; }
 #panels-menu button { align-self: flex-start; }
 #show-top.panel-off + #timeline-panel { flex: 1; height: auto; }
-#tab-live:has(#live-panel.panel-off) #live-right { flex: 1; width: auto; }
-#live-right:has(#live-side.panel-off) #live-stage-panel { flex: 1; height: auto; }
+#live-left:has(#live-panel.panel-off) #live-stage-panel { flex: 1; height: auto; }
+#live-right:has(#live-side.panel-off) { display: none; }
+#tab-live:has(#live-panel.panel-off):has(#live-stage-panel.panel-off) #live-right { flex: 1; width: auto; }
 #tab-scenes:has(#scene-editor.panel-off) #fx-right { flex: 1; width: auto; }
 #fx-right:has(#fx-sandbox-panel.panel-off) #fx-stage-panel { max-height: none; }
 #tab-stage:has(#stage-panel.panel-off) #stage-props { flex: 1; width: auto; }
@@ -690,6 +694,7 @@ html.phone #tab-perform.active { display: grid; grid-template-columns: 1fr; grid
 .p-cue.running .meta { color: var(--text); }
 .p-cue .bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--msp-gradient); }
 .p-cue .stop { padding: 4px 10px; min-height: 34px; color: var(--danger); border-radius: 8px; }
+.p-cue .pausecue { padding: 4px 10px; min-height: 34px; border-radius: 8px; }
 .p-cue .endloop { padding: 4px 8px; min-height: 34px; border-radius: 8px; }
 /* Phone on its side: list on the left, controls on the right (like the Remote on a tablet). */
 @media (orientation: landscape) {
@@ -746,3 +751,104 @@ html.web .desktop-only { display: none !important; }
 .sq-msg { min-width: 0; line-height: 1.35; }
 .sq-msg.bad { color: var(--danger); }
 .sq-foot button { padding: 6px 14px; }
+
+/* playing clock: click to swap elapsed / remaining */
+#clock { cursor: pointer; }
+#clock.remain #clock-pos { color: var(--gold); }
+
+/* cue colours: a stripe at the start of the row */
+#cuelist tr.cc td.c-sb { box-shadow: inset 4px 0 0 var(--cc); }
+#cuelist tr.cc td.c-name { background: color-mix(in srgb, var(--cc) 10%, transparent); }
+.insp-head { flex-wrap: wrap; align-items: center; }
+.insp-head .cname { min-width: 0; }
+.cue-colors { display: inline-flex; gap: 3px; flex-wrap: wrap; align-items: center; flex: none; }
+.insp-head > button { flex: none; padding: 4px 12px; }
+body.insp-under #inspector .insp-head > button .lbl, body.insp-bottom #inspector .insp-head > button .lbl { display: none; }
+body.insp-under #inspector .insp-head > button, body.insp-bottom #inspector .insp-head > button { padding: 4px 8px; }
+body.insp-under #inspector .insp-head > button .msw, body.insp-bottom #inspector .insp-head > button .msw { margin-right: 0; }
+#inspector button[data-act^="bpm-"] { padding: 2px 9px; font-size: 12px; }
+.ccsw { width: 16px; height: 16px; min-width: 0; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+.ccsw.none { background: repeating-linear-gradient(45deg, var(--line) 0 3px, transparent 3px 6px); border-color: var(--line); }
+.ccsw.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--panel) inset; }
+#ctxmenu .msw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; }
+#ctxmenu .msw.none { border: 1px solid var(--muted); }
+
+/* per-cue pause / resume */
+.cpause { visibility: hidden; padding: 0 7px; height: 20px; line-height: 18px; font-size: 10px; }
+tr.running .cpause { visibility: visible; }
+tr.paused .cpause { color: var(--gold); border-color: var(--gold); }
+tr.paused .prog .bar { opacity: .5; }
+
+/* Live page: pick fixtures for the next button press */
+.fxbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 14px 0; flex: none; }
+.fxchip { border-radius: 999px; padding: 3px 12px; font-size: 12px; white-space: nowrap; }
+.fxchip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+
+/* scene editor: which parameter you're changing, and taking one out */
+.fader { position: relative; }
+.fader:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
+.fader .frm { padding: 0 4px; height: 18px; min-width: 0; font-size: 10px; line-height: 16px; border-radius: 999px; opacity: .7; }
+.fader .frm:disabled { visibility: hidden; }
+.fader .frm:hover:not(:disabled) { opacity: 1; color: var(--danger); border-color: var(--danger); }
+.rm-group { display: inline-flex; gap: 4px; align-items: center; margin-left: 6px; color: var(--muted); }
+.param-edit { min-height: 1.2em; }
+
+/* drag to reorder lists */
+.drop-line { height: 2px; background: var(--gold); border-radius: 2px; pointer-events: none; z-index: 9999; box-shadow: 0 0 6px var(--gold); }
+.dragging { opacity: .45; }
+body.sorting, body.sorting * { cursor: grabbing !important; user-select: none !important; }
+
+/* Pill buttons: rounded ends, text kept on one line with room either side, and clear states.
+   Buttons with their own shape (GO, Live buttons, tabs, keys, colour swatches) keep it. */
+button { border-radius: 999px; padding: 5px 14px; line-height: 1.25; }
+button.link { padding: 0 4px; }
+button:disabled, button[disabled] { opacity: .45; cursor: default; }
+button:disabled:hover { border-color: var(--line); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+button.on, button[aria-pressed="true"] { border-color: var(--acc); }
+.seg { border-radius: 999px; }
+.seg button { border-radius: 999px; padding: 5px 14px; }
+.toolbar label { white-space: nowrap; }
+.cstop, .cpause { border-radius: 999px; }
+
+/* Live: tempo row */
+.tempo-bar { padding-top: 4px; padding-bottom: 6px; }
+.lvl-meter { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; vertical-align: middle; }
+.lvl-meter i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .1s; }
+#bpm-now { color: var(--gold); }
+.chip.follow { background: color-mix(in srgb, var(--gold) 25%, transparent); color: var(--text); font-size: 11px; padding: 3px 10px; }
+/* toolbars: pills stay compact so a row of them fits without wrapping */
+.toolbar button { padding: 4px 10px; }
+.toolbar { gap: 5px; }
+.cue-color-btn .msw, .cue-color-btn .msw.none { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.cue-color-btn .msw.none { border: 1px solid var(--muted); }
+
+/* Live button sizes (Live toolbar → Buttons). Long names wrap onto two lines, then end in "…". */
+.lbtn .name { white-space: normal; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; line-height: 1.15; }
+.lbtn:has(.knob) .name { padding-right: 34px; }
+#live-grid[data-size="medium"] .lbtn { padding: 6px 10px; font-size: 14px; border-radius: 10px; }
+#live-grid[data-size="medium"] .lbtn .bar { height: 4px; }
+#live-grid[data-size="medium"] .lbtn .mode { top: 8px; left: 10px; }
+#live-grid[data-size="medium"] .lbtn .key { top: 6px; right: 8px; }
+#live-grid[data-size="medium"] .lbtn .kind { display: none; }
+#live-grid[data-size="medium"] .lbtn .knob.small { bottom: 4px; right: 6px; }
+#live-grid[data-size="medium"] .lbtn .knob.small svg { width: 24px; height: 24px; }
+#live-grid[data-size="small"] .lbtn, #live-grid[data-size="slim"] .lbtn { justify-content: center; padding: 3px 8px 3px 10px; font-size: 12.5px; border-radius: 8px; border-width: 1.5px; }
+#live-grid[data-size="slim"] .lbtn { font-size: 11px; padding: 1px 6px 1px 9px; border-radius: 6px; }
+#live-grid[data-size="small"] .lbtn .bar, #live-grid[data-size="slim"] .lbtn .bar { top: 0; bottom: 0; right: auto; width: 4px; height: auto; }
+#live-grid[data-size="small"] .lbtn .kind, #live-grid[data-size="slim"] .lbtn .kind { display: none; }
+#live-grid[data-size="small"] .lbtn .mode, #live-grid[data-size="slim"] .lbtn .mode { top: 1px; left: auto; right: 6px; font-size: 8px; letter-spacing: .5px; }
+#live-grid[data-size="small"] .lbtn .key, #live-grid[data-size="slim"] .lbtn .key { top: auto; bottom: 2px; right: 4px; font-size: 9px; padding: 0 3px; }
+#live-grid[data-size="small"] .lbtn .knob.small, #live-grid[data-size="slim"] .lbtn .knob.small { top: 50%; bottom: auto; right: 4px; transform: translateY(-50%); }
+#live-grid[data-size="small"] .lbtn .knob.small svg { width: 22px; height: 22px; }
+#live-grid[data-size="small"] .lbtn .knob.small b, #live-grid[data-size="slim"] .lbtn .knob.small b { display: none; }
+#live-grid[data-size="slim"] .lbtn .knob.small svg { width: 20px; height: 20px; }
+#live-grid[data-size="small"] .lbtn:has(.knob) .name, #live-grid[data-size="slim"] .lbtn:has(.knob) .name { padding-right: 22px; }
+#live-grid[data-size="small"] .lbtn .lvl, #live-grid[data-size="slim"] .lbtn .lvl { height: 3px; }
+#live-grid[data-size="small"] .lbtn.on, #live-grid[data-size="slim"] .lbtn.on { box-shadow: 0 0 0 1.5px var(--c), 0 0 12px color-mix(in srgb, var(--c) 45%, transparent); }
+#live-grid[data-size="small"] .lcell, #live-grid[data-size="slim"] .lcell, #live-grid[data-size="medium"] .lcell { border-radius: 8px; font-size: 16px; }
+#live-grid[data-size="slim"] .lcell { font-size: 13px; border-width: 1.5px; }
+#live-grid:not([data-size="large"]) .lbtn .rs { width: 12px; height: 12px; border-bottom-right-radius: 6px; }
+#live-grid[data-size="small"] .lbtn:has(.knob) .mode, #live-grid[data-size="slim"] .lbtn:has(.knob) .mode,
+#live-grid[data-size="small"] .lbtn:has(.knob) .key, #live-grid[data-size="slim"] .lbtn:has(.knob) .key { right: 26px; }
+#live-grid[data-size="small"] .lbtn:has(.knob) .name, #live-grid[data-size="slim"] .lbtn:has(.knob) .name { padding-right: 24px; }

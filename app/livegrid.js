@@ -66,3 +66,29 @@ export function clusterOf(buttons, id) {
   seen.delete(id);
   return [...seen];
 }
+
+// Touching buttons form groups. The groups are saved on the buttons (b.tg = group number) while
+// you edit the layout, so the rule doesn't depend on the window size, the column count or how a
+// remote lays the buttons out: it's what you built in Edit buttons.
+export function assignTouchGroups(buttons) {
+  let n = 0;
+  const done = new Set();
+  for (const b of buttons) {
+    if (done.has(b.id)) continue;
+    const members = clusterOf(buttons, b.id);
+    if (!members.length) { b.tg = 0; done.add(b.id); continue; } // 0 = saved, on its own
+    n += 1;
+    for (const id of [b.id, ...members]) { const x = buttons.find((o) => o.id === id); if (x) { x.tg = n; done.add(id); } }
+  }
+  return buttons;
+}
+
+// The buttons that take turns with `id` (not including itself). Uses the saved group when the
+// button has one (0 = on its own); a button that was never grouped goes by the grid.
+export function touchGroupOf(buttons, id) {
+  const b = buttons.find((x) => x.id === id);
+  if (!b || b.mode === 'flash') return [];
+  if (b.tg === 0) return [];
+  if (b.tg != null) return buttons.filter((o) => o.id !== id && o.tg === b.tg && o.mode !== 'flash').map((o) => o.id);
+  return clusterOf(buttons, id).filter((oid) => { const o = buttons.find((x) => x.id === oid); return o && !o.tg; });
+}

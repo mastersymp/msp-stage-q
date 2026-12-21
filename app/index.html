@@ -106,7 +106,9 @@
           <div class="toolbar">
             <button id="add-audio" title="Add audio cues (or drag files here)">+ Audio</button>
             <button id="add-light" title="Add a lighting cue">+ Light</button>
-            <button id="add-stop" title="Add a stop-all cue">+ Stop</button>
+            <button id="add-stop" title="Add a Stop cue (all audio, or pick one cue in Cue info)">+ Stop</button>
+            <button id="add-pause" title="Add a Pause cue (all audio, or pick one cue in Cue info)">+ Pause</button>
+            <button id="add-resume" title="Add a Resume cue (all audio, or pick one cue in Cue info)">+ Resume</button>
             <div class="spacer"></div>
             <label class="edit-toggle" title="Show the live stage view on this page (hide it for audio-only shows)"><input type="checkbox" id="show-stage-toggle" checked /> Stage view</label>
             <button id="tl-show" class="hidden" title="Show the waveform and cue info panel again">Show waveform</button>
@@ -163,6 +165,12 @@
     </section>
 
     <section id="tab-live" class="tab">
+      <div id="live-left">
+        <div class="panel" id="live-stage-panel">
+          <div class="lsp-head"><strong>Stage</strong><span class="muted small">live output</span><div class="spacer"></div>
+            <button id="live-stage-size" class="link" title="Make the stage view bigger or smaller">Bigger</button></div>
+          <canvas id="live-stage" title="Live stage preview (double-click to open the Stage tab)"></canvas>
+        </div>
       <div class="panel" id="live-panel">
         <div class="toolbar">
           <button id="tap-btn" class="tap" title="Tap tempo (T)">TAP</button>
@@ -173,19 +181,25 @@
           <button id="release-all" title="Release all live buttons (X)">Release all</button>
           <label>Live master <input type="range" id="live-master" min="0" max="100" value="100" data-default="100" data-unit="%" /></label>
           <div class="spacer"></div>
+          <label title="How tall the buttons are and how close together they sit. Long names wrap onto two lines.">Buttons <select id="live-size"></select></label>
           <label>Columns <select id="live-cols"></select></label>
           <label title="Buttons that touch each other take turns: turning one on turns the others it touches off (leave a gap to let them stack)"><input type="checkbox" id="live-touch" /> Touching buttons take turns</label>
           <label class="edit-toggle"><input type="checkbox" id="live-edit" /> Edit buttons</label>
           <button id="live-add" class="primary">+ Button</button>
         </div>
+        <div class="toolbar tempo-bar">
+          <label title="Every chase and effect runs at this BPM, whatever its own speed is set to (each one's speed knob still works on top). Untick to let each use its own BPM again."><input type="checkbox" id="live-follow-all" /> <b>Follow BPM</b>: all chases &amp; effects</label>
+          <label title="While a song that has a tempo (Song tempo in its cue info) plays, the BPM follows the song"><input type="checkbox" id="live-song-bpm" /> Songs set the BPM</label>
+          <label title="Listen to a live input (band, DJ, desk feed) and follow its tempo"><input type="checkbox" id="live-input-bpm" /> Listen for the BPM</label>
+          <span id="bpm-in-wrap" class="hidden"><select id="bpm-in-device" title="Which input to listen to"><option value="">System default input</option></select>
+            <span class="lvl-meter" title="Input level"><i id="bpm-in-level"></i></span> <span id="bpm-in-status" class="muted small"></span></span>
+          <span id="bpm-now" class="mono small"></span>
+        </div>
+        <div id="live-fx-bar" class="fxbar hidden"></div>
         <div id="live-grid"></div>
       </div>
+      </div>
       <div id="live-right">
-        <div class="panel" id="live-stage-panel">
-          <div class="lsp-head"><strong>Stage</strong><span class="muted small">live output</span><div class="spacer"></div>
-            <button id="live-stage-size" class="link" title="Make the stage view bigger or smaller">Bigger</button></div>
-          <canvas id="live-stage" title="Live stage preview (double-click to open the Stage tab)"></canvas>
-        </div>
         <div class="panel" id="live-side"></div>
       </div>
     </section>
