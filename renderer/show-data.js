@@ -2,7 +2,7 @@
 // people type are kept exactly; ids, colours, settings and numbers only keep plain characters.
 
 // Text people type (a live button's `ref` can hold the name of a fixture's value range).
-const TEXT = new Set(['name', 'notes', 'label', 'text', 'title', 'number', 'file', 'ref', 'channels', 'deviceName']);
+const TEXT = new Set(['name', 'notes', 'label', 'text', 'title', 'number', 'file', 'ref', 'channels', 'deviceName', 'serialPath', 'serialNumber']);
 // The same for values that only count as text in one place: a fixture model's maker and mode, and
 // which lights and channel an automation line moves (they're matched against names, so they must stay as they are).
 const TEXT_IN = { model: new Set(['manufacturer', 'mode']), lightAuto: new Set(['target', 'param']) };

@@ -13,6 +13,7 @@ test('text people type is kept exactly', () => {
     name: 'Mum & Dad\'s "Big" <Show>',
     cues: [{ id: 'c1', name: "Don't Stop", notes: 'a < b', number: '1"', file: "/Music/Rock 'n' Roll & Co.wav" }],
     fixtures: [{ id: 'f1', channels: ["Red's", 'R&B'], ranges: { 2: [[0, 10, 'Off'], [11, 255, 'Slow > fast']] } }],
+    settings: { output: { type: 'enttec', serialPath: 'COM3', serialNumber: '6&2A9C&0', deviceName: 'O\'Neil' } },
     live: { buttons: [{ id: 'b1', label: 'Q&A', ref: "mode:Slow > fast" }] },
   };
   assert.deepEqual(tidyShow(s), s);
