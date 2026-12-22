@@ -579,7 +579,9 @@ app.on('will-quit', (e) => {
   if (lettingGo) return;
   lettingGo = true;
   remote.stop();
-  dmx.shutdown().catch(() => {}).then(() => { letGo = true; app.quit(); });
+  // Not straight away: with nothing to let go of, this quit is still being called off, and asking
+  // again before that's done is ignored (the app would stay open with no window).
+  dmx.shutdown().catch(() => {}).then(() => setTimeout(() => { letGo = true; app.quit(); }, 20));
 });
 
 app.on('before-quit', () => {
