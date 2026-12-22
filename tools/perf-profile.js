@@ -1,5 +1,6 @@
 // CPU + memory profile of the real app in typical show use.
 //   node_modules/.bin/electron tools/perf-profile.js            (all scenarios, ~4 min)
+//   PERF_AUTO=1 ...   (every song also has heavy automation: 60 volume points and 10 lighting lines)
 //   PERF_LONG=600 node_modules/.bin/electron tools/perf-profile.js   (longer leak run, seconds)
 // Prints one line per scenario: CPU % (100 = one full core) per process kind, and memory.
 // On a headless Linux box the GPU work runs on the CPU (SwiftShader), so the absolute
@@ -99,6 +100,14 @@ app.whenReady().then(async () => {
   await js(`(() => { const m = window.__msp, S = m.S;
     m.mutate(() => { for (const c of S.show.cues) { c.events = []; for (let t = 1, k = 0; t < c.duration; t += 4, k++) c.events.push({ id: c.id + 'e' + k, time: t, sceneId: ['red', 'blue', 'amber'][k % 3], fade: 2 }); } });
     S.selectedCueId = S.show.cues[0].id; m.renderAll(); })()`);
+  if (process.env.PERF_AUTO) {
+    await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { for (const c of S.show.cues) {
+      const line = (n, f) => Array.from({ length: n }, (_, i) => ({ t: (c.duration * i) / n, ...f(i) }));
+      c.volAuto = line(60, (i) => ({ db: i % 2 ? -12 : 0 }));
+      c.lightAuto = [['all', 'bright'], ['all', 'Red'], ['type:Moving head (basic 8ch)', 'Pan'], ['type:Moving head (basic 8ch)', 'Tilt'], ['fx:p0', 'bright'], ['fx:p1', 'bright'], ['fx:p2', 'Blue'], ['fx:b0', 'Green'], ['fx:b1', 'bright'], ['fx:m0', 'Blue']]
+        .map(([target, param], k) => ({ id: 'al' + k, target, param, points: line(40, (i) => ({ v: i % 2 ? 0.3 : 1 })) }));
+    } }); })()`);
+  }
   await js(`if (window.gc) gc()`);
   await sleep(3000);
 
@@ -106,7 +115,7 @@ app.whenReady().then(async () => {
   const mode = (key, m) => js(`(() => { const d = window.__msp[${JSON.stringify(key)}]; if (d) d.set(${JSON.stringify(m)}); })()`);
   await mode('stageDual', '2d');
 
-  say(`MSP StageQ ${require('../package.json').version} perf profile, ${os.cpus().length} cores, ${songs.length} songs x ${SONG_SEC}s, 24 fixtures`);
+  say(`MSP StageQ ${require('../package.json').version} perf profile, ${os.cpus().length} cores, ${songs.length} songs x ${SONG_SEC}s, 24 fixtures${process.env.PERF_AUTO ? ', heavy automation on every song' : ''}`);
   await tab('show'); await sleep(1500);
   await measure('Idle, Show page (mini stage)');
   await tab('settings'); await sleep(1500);

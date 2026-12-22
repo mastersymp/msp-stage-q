@@ -1003,6 +1003,44 @@ app.whenReady().then(async () => {
       return { dur: c.duration, before, afterEnd, afterVol, afterFade, env, insp: document.querySelector('#inspector [data-f="fadeOut"]')?.value };
     })()`);
     check('waveform handles set end, volume and fade out', wh.afterEnd > 0 && wh.afterEnd < wh.dur && wh.afterVol < wh.before.volumeDb && wh.afterFade > 0 && Math.abs(wh.env - 0.5) < 1e-9, JSON.stringify(wh));
+    // Automation: right-click the volume line, drag a point, and a brightness line that dims the real DMX output.
+    const au = await js(`(async () => {
+      const m = window.__msp, S = m.S, tl = m.timeline, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const c = S.show.cues.find((x) => x.type === 'audio');
+      const keep = JSON.stringify(c);
+      m.mutate(() => { Object.assign(c, { volumeDb: 0, fadeIn: 0, fadeOut: 0, startAt: 0, endAt: 0, loop: false, preWait: 0, volAuto: [], lightAuto: [], events: [{ id: 'e1', time: 0, sceneId: 'red', fade: 0 }] }); S.selectedCueId = c.id; });
+      m.setTlView('wave'); tl.fit(); await wait(200);
+      const cv = tl.canvas;
+      const at = (x, y) => { const r = cv.getBoundingClientRect(); return { bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y, button: 0, pointerType: 'mouse', pointerId: 1, isPrimary: true }; };
+      const pick = (re) => { const b = [...document.querySelectorAll('#ctxmenu button')].find((x) => re.test(x.textContent)); if (b) b.click(); return !!b; };
+      const out = {};
+      cv.dispatchEvent(new MouseEvent('contextmenu', at(tl.tx(2), tl.volY())));
+      out.menu = pick(/Add volume point here/);
+      cv.dispatchEvent(new MouseEvent('contextmenu', at(tl.tx(4), tl.volY()))); pick(/Add volume point here/);
+      const [px, py] = tl.pointXY(c.volAuto[1]);
+      cv.dispatchEvent(new PointerEvent('pointerdown', at(px, py)));
+      window.dispatchEvent(new PointerEvent('pointermove', at(px, tl.waveBot - 2)));
+      window.dispatchEvent(new PointerEvent('pointerup', at(px, tl.waveBot - 2)));
+      out.vol = c.volAuto.map((p) => [Math.round(p.t * 10) / 10, p.db]);
+      m.undo(); const c1 = S.show.cues.find((x) => x.id === c.id); out.undo = c1.volAuto.map((p) => p.db); m.redo();
+      const c2 = S.show.cues.find((x) => x.id === c.id);
+      m.openLane('all', 'bright', 0); await wait(200);
+      out.tab = getComputedStyle(document.querySelector('#auto-list')).display !== 'none' && /All lights: Brightness/.test(document.querySelector('#auto-list .on').textContent);
+      cv.dispatchEvent(new MouseEvent('dblclick', at(tl.tx(4), tl.laneY(0.5))));
+      out.lane = c2.lightAuto[0].points.map((p) => [Math.round(p.t * 10) / 10, p.v]);
+      await m.fireCue(c2, 4.5); await wait(500);
+      const run = S.runs.get(c2.id);
+      out.gain = run.gain.gain.value; out.keep = keep;
+      return out;
+    })()`);
+    await sleep(200);
+    au.dmx = last && [last[0], last[1]];
+    check('volume automation: right-click adds points, drag moves one, undo works, and you hear it', au.menu && au.vol.length === 2 && au.vol[1][1] === -120 && au.undo[1] === 0 && au.gain === 0, JSON.stringify({ ...au, keep: undefined }));
+    check('lighting automation tab: a brightness line dims the DMX output (not the colour)', au.tab && au.lane.length === 2 && Math.abs(au.lane[1][1] - 0.5) < 0.03 && au.dmx && Math.abs(au.dmx[0] - 255 * au.lane[1][1]) <= 2 && au.dmx[1] === 255, JSON.stringify({ tab: au.tab, lane: au.lane, dmx: au.dmx }));
+    await js(`window.__msp.stopAll(0)`);
+    await sleep(300);
+    check('lights hold the automated level when the song ends', last && Math.abs(last[0] - au.dmx[0]) <= 1, last && `[${last[0]}]`);
+    await js(`(() => { const m = window.__msp, i = m.S.show.cues.findIndex((x) => x.type === 'audio'); m.setTlView('wave'); m.mutate(() => { m.S.show.cues[i] = ${au.keep}; }); })()`);
     // In-app update: wired up end to end (a dev run can't install, so it must say so and offer the download page).
     const up = await js(`(async () => {
       const m = window.__msp; const was = m.S.dirty; m.S.dirty = false;

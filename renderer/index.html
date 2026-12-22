@@ -109,9 +109,9 @@
       </div>
       <div id="timeline-panel" class="panel">
         <div class="toolbar" id="tl-toolbar">
-          <div class="seg tl-view hidden" id="tl-view"><button data-view="wave" class="on" title="Show the waveform and lighting (I)">Waveform</button><button data-view="info" title="Show the cue info (I)">Cue info</button></div>
+          <div class="seg tl-view hidden" id="tl-view"><button data-view="wave" class="on" title="Show the waveform and lighting (I)">Waveform</button><button data-view="auto" class="lighting-only" title="Draw lines that move the volume, brightness, colours or moving heads through the song">Automation</button><button data-view="info" title="Show the cue info (I)">Cue info</button></div>
           <strong id="tl-title">Lighting timeline</strong>
-          <span class="muted" id="tl-hint">Click to set cursor (or seek while playing) · double-click to add a look · drag markers · right-click deletes · ⌘-scroll zooms</span>
+          <span class="muted" id="tl-hint">Click to set cursor (or seek while playing) · double-click to add a look · drag markers · right-click for more · ⌘-scroll zooms</span>
           <div class="spacer"></div>
           <label>Look <select id="tl-scene"></select></label>
           <label title="Snap markers to a grid while dragging or adding"><input type="checkbox" id="tl-snap" /> Snap to grid</label>
@@ -132,7 +132,7 @@
           </select>
           <button id="tl-hide" title="Hide this panel (waveform and cue info) so the cue list fills the page">Hide panel</button>
         </div>
-        <div id="tl-wrap"><canvas id="tl-canvas"></canvas></div>
+        <div id="tl-wrap"><div id="auto-list"></div><canvas id="tl-canvas"></canvas></div>
         <div id="insp-slot-swap"></div>
         <div id="tl-events-scroll"><table id="tl-events"><thead><tr><th>Time</th><th>Look / chase / effect</th><th>Fade (s)</th><th>Length (s)</th><th></th></tr></thead><tbody></tbody></table></div>
         <div id="insp-slot-under"></div>

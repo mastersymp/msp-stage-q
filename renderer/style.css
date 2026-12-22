@@ -145,6 +145,21 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
    into the layout (Safari/WebView kept the old height after a resize, or drew it blank). */
 #tl-wrap { flex: 1; min-height: 140px; position: relative; }
 #tl-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+/* Automation tab: the lines on the left, the one being edited on the canvas */
+#auto-list { display: none; }
+#timeline-panel.view-auto:not(.disabled) #auto-list { display: flex; flex-direction: column; gap: 3px; position: absolute; left: 0; top: 0; bottom: 0; width: 216px; overflow-y: auto; padding: 6px; border-right: 1px solid var(--line); }
+#timeline-panel.view-auto:not(.disabled) #tl-canvas { left: 216px; width: calc(100% - 216px); }
+#auto-list .al-row { display: flex; align-items: center; gap: 4px; border-radius: 5px; }
+#auto-list .al-row:hover, #auto-list .al-row.on { background: var(--sel); }
+#auto-list .al-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; border: 0; background: none; color: var(--text); text-align: left; padding: 6px 7px; }
+#auto-list .al-pick .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#auto-list .al-row.on .nm { font-weight: 700; }
+#auto-list .al-pick .n { margin-left: auto; color: var(--muted); font: 11px 'IBM Plex Mono', monospace; }
+#auto-list .al-del { border: 0; background: none; color: var(--muted); padding: 4px 7px; }
+#auto-list .al-add { margin-top: 3px; flex: none; }
+#timeline-panel.view-auto #tl-events-scroll { display: none; }
+#timeline-panel.view-auto #tl-toolbar label:has(#tl-scene), #timeline-panel.view-auto #tl-toolbar label:has(#tl-fade), #timeline-panel.view-auto #tl-add, #timeline-panel.view-auto #tl-record { display: none; }
+#tl-value { position: absolute; z-index: 3; }
 #tl-events-scroll { max-height: 120px; overflow: auto; border-top: 1px solid var(--line); }
 #tl-events-scroll.empty { display: none !important; }
 /* the lighting list keeps its height; the waveform gets smaller first */
@@ -376,7 +391,7 @@ body.no-stage:not(.insp-side) #right-col { display: none; }
 
 /* right-click menu */
 #ctxmenu { position: fixed; z-index: 1000; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  box-shadow: 0 10px 30px #0007; padding: 5px; font-size: 13px; }
+  box-shadow: 0 10px 30px #0007; padding: 5px; font-size: 13px; max-height: calc(100vh - 12px); overflow-y: auto; }
 #ctxmenu.hidden { display: none; }
 #ctxmenu button { display: flex; width: 100%; align-items: center; gap: 10px; border: 0; background: none; color: var(--text); text-align: left; padding: 6px 10px; border-radius: 5px; }
 #ctxmenu button:hover:not(:disabled) { background: var(--sel); }
