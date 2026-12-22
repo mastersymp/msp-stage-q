@@ -38,6 +38,8 @@ let resizer = null;
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 // StageQ GO: the same app as a home-screen web app, without lighting (see web-platform.js).
 const IS_WEB = !!(window.msp && window.msp.web);
+const IS_STORE = !!(window.msp && window.msp.store); // Microsoft Store version: the Store does the updates
+if (IS_STORE) document.documentElement.classList.add('store');
 
 // ---------------------------------------------------------------- per-computer preferences
 
@@ -3227,12 +3229,13 @@ async function renderSettings() {
       <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')}<span id="about-beta">${betaTag()}</span> by MasterSym Productions</p>
       <p class="muted small">${IS_WEB ? 'Audio cue playback for tablets, and a Remote for StageQ on your computer.' : 'Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC.'} <button class="link" id="open-help">Open the How to Use guide</button></p>
       <p class="muted small lighting-only">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
-      <label><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
-      <br class="lighting-only" /><label class="lighting-only" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
+      <label class="not-store"><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
+      <br class="lighting-only not-store" /><label class="lighting-only not-store" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
       <br class="lighting-only" /><label class="lighting-only" title="Sends a random ID, the StageQ version and Mac or Windows. No names, no show details."><input type="checkbox" id="pref-usageCount" ${P.usageCount === true ? 'checked' : ''}/> Count this computer as using StageQ (anonymous, about once a day)</label>
-      <p><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
+      <p class="store-only">This version came from the Microsoft Store, which keeps it up to date. <button id="store-updates">Check for updates in Microsoft Store</button></p>
+      <p class="not-store"><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
       <p><button id="set-report-bug">Report a bug…</button> <button id="set-show-log" class="link lighting-only">Show log file</button></p>
-      <p class="muted small lighting-only">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
+      <p class="muted small lighting-only not-store">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
       <h3>Support StageQ</h3>
       <p class="muted small">StageQ is free. If it helps your shows, you can support it with a PayPal donation.</p>
       <p><button data-ext="https://paypal.me/OJSymister">Donate in US dollars</button> <button data-ext="https://paypal.me/OSymister">Donate in Jamaican dollars</button></p>`)}
@@ -5234,6 +5237,7 @@ function wireEvents() {
     if (t.id === 'bk-restore') onMenu('restore-backup');
     if (t.id === 'bk-reveal') window.msp.revealBackups();
     if (t.id === 'check-updates') checkForUpdates(true);
+    if (t.id === 'store-updates') window.msp.openStoreUpdates();
     if (t.id === 'set-report-bug') openBugReport();
     if (t.id === 'set-show-log') window.msp.revealLog();
     if (t.id === 'out-rescan') renderSettings();
@@ -5847,6 +5851,7 @@ function offerBeta(b, manual) {
 }
 
 async function checkForUpdates(manual) {
+  if (IS_STORE) return null;
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
   if (IS_WEB) {
     // StageQ GO: ask the download site which version is newest.

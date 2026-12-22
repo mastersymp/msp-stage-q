@@ -632,6 +632,7 @@ html.web #tl-scene, html.web label:has(#tl-scene), html.web label:has(#tl-snap),
 html.web #tl-add, html.web #tl-record, html.web #tl-preview-wrap, html.web #tl-following, html.web #tl-hint, html.web #tl-events-scroll,
 html.web #set-dmx, html.web .set-nav button[data-sec="dmx"], html.web #set-live .stage-only, html.web #panels-btn,
 html.web .lighting-only { display: none !important; }
+html:not(.store) .store-only, html.store .not-store { display: none !important; }
 html.web body { -webkit-touch-callout: none; touch-action: manipulation; }
 html.web { font-size: 14px; }
 html.web button, html.web select, html.web input[type=text], html.web input[type=number] { min-height: 34px; }
