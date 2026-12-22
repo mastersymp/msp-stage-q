@@ -10,8 +10,10 @@ export const PROFILES = {
   drgbws: { name: 'Dimmer + RGBW + Strobe', channels: ['Dimmer', 'Red', 'Green', 'Blue', 'White', 'Strobe'] },
   rgbwauv: { name: 'RGBWA+UV', channels: ['Red', 'Green', 'Blue', 'White', 'Amber', 'UV'] },
   mover: { name: 'Moving head (basic 8ch)', channels: ['Pan', 'Tilt', 'Dimmer', 'Red', 'Green', 'Blue', 'White', 'Strobe'] },
-  // From the manufacturer's DMX chart (7-channel mode).
+  // Now in the fixture library under Czgor. Kept (but not offered in Patch) so shows and lighting
+  // templates that already use it keep working.
   czgor7: {
+    legacy: true,
     name: 'Czgor 36W RGB Par (7ch)',
     channels: ['Dimmer', 'Red', 'Green', 'Blue', 'Strobe', 'Mode', 'Speed'],
     ranges: {
