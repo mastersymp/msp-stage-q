@@ -76,6 +76,16 @@ function sacnMulticastAddress(universe) {
 
 // ---------- Drivers ----------
 
+// Wait for `job`, but no longer than `ms`.
+function settled(job, ms) {
+  let timer;
+  return Promise.race([Promise.resolve(job).catch(() => {}), new Promise((r) => { timer = setTimeout(r, ms); })]).then(() => clearTimeout(timer));
+}
+
+// Looks at the computer's USB ports that haven't come back yet. Quitting in the middle of one crashes.
+const listing = new Set();
+const portsListed = () => Promise.allSettled([...listing]);
+
 class EnttecProDriver {
   // ports: which of the interface's outputs to send, e.g. [1], or [1, 2] on a two-output DMXking.
   constructor(path, ports = [1]) {
@@ -103,15 +113,19 @@ class EnttecProDriver {
     const port = this.port;
     if (!port || !port.isOpen || this.busy) return;
     this.busy = true;
-    port.write(this.packet(frames), () => {
-      port.drain(() => { this.busy = false; });
+    this.sending = new Promise((done) => {
+      port.write(this.packet(frames), () => {
+        port.drain(() => { this.busy = false; done(); });
+      });
     });
   }
-  close() {
+  async close() {
     const port = this.port;
     this.port = null;
-    if (!port || !port.isOpen) return Promise.resolve();
-    return new Promise((r) => port.close(() => r()));
+    if (!port || !port.isOpen) return;
+    // Let the last frame finish first (an interface that was pulled out may never say it has).
+    await settled(this.sending, 300);
+    if (port.isOpen) await new Promise((r) => port.close(() => r()));
   }
 }
 
@@ -185,7 +199,11 @@ class DmxOutputManager {
   static async listSerialPorts({ names = true } = {}) {
     try {
       const { SerialPort } = require('serialport');
-      const [ports, usb] = await Promise.all([SerialPort.list(), names ? macUsbInfo() : []]);
+      const looking = SerialPort.list();
+      listing.add(looking);
+      const seen = () => listing.delete(looking);
+      looking.then(seen, seen);
+      const [ports, usb] = await Promise.all([looking, names ? macUsbInfo() : []]);
       return ports.map((p) => ({
         path: p.path,
         name: friendlyPortName(p, matchUsb(p, usb)),
@@ -336,6 +354,8 @@ class DmxOutputManager {
 
 module.exports = {
   DmxOutputManager,
+  portsListed,
+  settled,
   EnttecProDriver,
   buildEnttecProPacket,
   buildArtDmxPacket,
