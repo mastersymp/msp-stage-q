@@ -534,8 +534,10 @@ app.whenReady().then(async () => {
     const libAll = await js(`(() => { const s = document.querySelector('#lib-results'), o = s.options;
       s.scrollTop = s.scrollHeight; const last = o[o.length - 1], r = last.getBoundingClientRect(), b = s.getBoundingClientRect();
       return { rows: o.length, count: document.querySelector('#lib-count').textContent, last: last.textContent, seen: r.height > 0 && r.top >= b.top && r.bottom <= b.bottom + 1 }; })()`);
+    await sleep(600);
+    libAll.stays = await js(`(() => { const s = document.querySelector('#lib-results'); return s.scrollTop > 0 && s.scrollTop + s.clientHeight >= s.scrollHeight - 2; })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/patch-library-end.png', img.toPNG()));
-    check('fixture library lists every fixture, down to the last', libAll.rows > 300 && libAll.count === `${libAll.rows} of ${libAll.rows} fixtures` && libAll.seen, JSON.stringify(libAll));
+    check('fixture library lists every fixture, down to the last', libAll.rows > 300 && libAll.count === `${libAll.rows} of ${libAll.rows} fixtures` && libAll.seen && libAll.stays, JSON.stringify(libAll));
     await js(`(() => { const q = document.querySelector('#lib-q'); q.value = 'chauvet slimpar'; q.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await sleep(600);
     const libInfo = await js(`({ count: document.querySelector('#lib-count').textContent, first: document.querySelector('#lib-results').value })`);
