@@ -455,7 +455,7 @@ app.whenReady().then(async () => {
       check('a pause cue duplicates with its own identity', dup.n === n0 + 1 && !dup.same && dup.type === 'pause' && dup.indep, JSON.stringify(dup));
       await js(`window.__msp.mutate(() => { window.__msp.S.show.cues.splice(2, 1); })`);
       // play the song, pause it with its pause cue, fire a light cue, then resume: it takes the lights back
-      await js(`(() => { const m = window.__msp; m.mutate(() => { m.S.show.cues.push({ id: 'lc_blue', number: '99', name: 'Blue', type: 'light', sceneId: 'blue', fade: 0, follow: 'none' }); }); m.fireCue(m.S.show.cues[0]); })()`);
+      await js(`(() => { const m = window.__msp; m.mutate(() => { m.S.show.cues[1].fade = 0; m.S.show.cues[2].fade = 0; m.S.show.cues.push({ id: 'lc_blue', number: '99', name: 'Blue', type: 'light', sceneId: 'blue', fade: 0, follow: 'none' }); }); m.fireCue(m.S.show.cues[0]); })()`);
       await sleep(1200);
       await js(`window.__msp.fireCue(window.__msp.S.show.cues[1])`);
       await sleep(100);
@@ -470,6 +470,20 @@ app.whenReady().then(async () => {
       await sleep(300);
       const back = await js(`(() => { const m = window.__msp, r = m.S.runs.get('${song}'); return { src: m.S.lightSource.type, owner: m.S.lightSource.cueId, paused: r && r.paused, pos: r && m.audio.position(r) }; })()`);
       check('while paused a light cue takes the lights; resume takes them back from the same place', took !== 'timeline' && back.src === 'timeline' && back.owner === song && !back.paused && back.pos >= p2.pos && back.pos < p2.pos + 0.6, JSON.stringify({ took, back, was: p2.pos }));
+      // with fades: the pause cue fades the song down, then pauses; the resume cue fades it back up
+      await js(`window.__msp.mutate(() => { const c = window.__msp.S.show.cues; c[1].fade = 0.6; c[2].fade = 0.6; })`);
+      await js(`window.__msp.fireCue(window.__msp.S.show.cues[1])`);
+      await sleep(250);
+      const f1 = await js(`(() => { const r = window.__msp.S.runs.get('${song}'); return { pausing: !!r.pausing, paused: !!r.paused, g: r.hold.gain.value }; })()`);
+      await sleep(700);
+      const f2 = await js(`(() => { const m = window.__msp, r = m.S.runs.get('${song}'); return { paused: !!r.paused, pos: m.audio.position(r), g: r.hold.gain.value }; })()`);
+      await js(`window.__msp.fireCue(window.__msp.S.show.cues[2])`);
+      await sleep(250);
+      const f3 = await js(`(() => { const r = window.__msp.S.runs.get('${song}'); return { paused: !!r.paused, g: r.hold.gain.value }; })()`);
+      await sleep(700);
+      const f4 = await js(`(() => { const r = window.__msp.S.runs.get('${song}'); return { paused: !!r.paused, g: r.hold.gain.value }; })()`);
+      const fi = await js(`(() => { const m = window.__msp; m.S.selectedCueId = m.S.show.cues[1].id; m.renderAll(); return { label: [...document.querySelectorAll('#inspector label')].map((l) => l.textContent.trim()).find((t) => /^Fade out/.test(t)) || '', tl: m.timeline.blank && m.timeline.blank.ramp }; })()`);
+      check('pause and resume cues fade: down then pause, back up on resume', f1.pausing && !f1.paused && f1.g < 0.95 && f2.paused && f2.g < 0.05 && !f3.paused && f3.g > 0.05 && f3.g < 0.95 && f4.g > 0.95 && !!fi.label && fi.tl === 'down', JSON.stringify({ f1, f2, f3, f4, fi }));
       await js(`(() => { const m = window.__msp; m.stopAll(0); m.mutate(() => { m.S.show.cues = m.S.show.cues.filter((c) => c.type === 'audio' || c.id === '__keep'); m.S.selectedCueId = m.S.show.cues[0].id; }); })()`);
       await sleep(300);
       // click the clock: remaining time shows big

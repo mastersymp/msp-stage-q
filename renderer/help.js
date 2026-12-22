@@ -22,8 +22,8 @@ export const HELP_SECTIONS = [
         <li><b>Audio cue</b> plays a song with its own volume, fade-in, start/end trim, lighting timeline and timecode.</li>
         <li><b>Light cue</b> fades the stage to a look over a set time. It takes over from any song timeline that is running.<span class="lighting-only"> Give it a <b>Length</b> and it plays along its own timeline, with more looks, chases, effects and automation (see <i>Lighting timeline</i>).</span></li>
         <li><b>Stop cue</b> fades out all audio, or just one cue: pick it under <i>Target</i> in the cue info. The lights hold.</li>
-        <li><b>Pause cue</b> pauses all audio or one target cue where it is. Its lighting timeline holds too, and anything you fire meanwhile (a light cue, another song, Live buttons) can take over the lights.</li>
-        <li><b>Resume cue</b> carries on all paused audio or one target cue from where it stopped. A song with a lighting timeline takes the lights back, crossfading over the default fade.</li>
+        <li><b>Pause cue</b> pauses all audio or one target cue where it is. Its lighting timeline holds too, and anything you fire meanwhile (a light cue, another song, Live buttons) can take over the lights. Set its <i>Fade out</i> to fade the audio down first (0 pauses at once).</li>
+        <li><b>Resume cue</b> carries on all paused audio or one target cue from where it stopped. A song with a lighting timeline takes the lights back, crossfading over the default fade. Set its <i>Fade in</i> to bring the audio back up gently (0 = straight back at full).</li>
       </ul>
       <p>Right-click an audio cue → <i>Insert after</i> to add a Stop, Pause or Resume cue already aimed at it. These cues show an empty timeline as long as their fade instead of a waveform; switch to <b>Cue info</b> to edit them. <b>Duplicate</b> (⌘D, the button in Cue info, or right-click) copies any cue, with its own new identity.</p>
       <p><b>Cue colours.</b> Click <b>Colour</b> next to the name in Cue info, or right-click → Colour. The cue gets a coloured stripe in the cue list and on the remote.</p>
