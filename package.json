@@ -12,6 +12,7 @@
     "test:e2e": "electron test/e2e.js",
     "dist:mac": "electron-builder --mac --x64 --arm64 --publish never",
     "dist:win": "electron-builder --win --x64 --publish never",
+    "dist:store": "electron-builder --win --x64 --publish never --config store/electron-builder.js",
     "build:demo": "node tools/build-demo.mjs"
   },
   "license": "UNLICENSED",
