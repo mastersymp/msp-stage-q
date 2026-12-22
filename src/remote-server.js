@@ -4,6 +4,7 @@
 // a WebSocket: we send it the cue list and what is playing, it sends back commands
 // (GO, stop, panic...). A pairing code keeps other people on the network out.
 
+const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -79,7 +80,17 @@ function lanAddresses() {
 // StageQ's own stage drawing code, served to the remote so its stage view matches StageQ exactly.
 const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js']);
 
-const randomPin = () => String(Math.floor(1000 + Math.random() * 9000));
+const randomPin = () => String(crypto.randomInt(10000000, 100000000)); // 8 numbers
+
+const MAX_CONNECTIONS = 40; // tablets, phones and pages waiting to pair, all together
+
+// A browser says which page opened the connection. Only our own page (served from this same
+// address) may; other apps don't send an origin, and still need the pairing code.
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try { return new URL(origin).host === String(req.headers.host || '').toLowerCase(); } catch { return false; }
+}
 
 class RemoteServer {
   constructor({ dir, stageDir, onCommand, onClients, log }) {
@@ -122,7 +133,7 @@ class RemoteServer {
     const server = http.createServer((req, res) => this.serve(req, res));
     const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
     server.on('upgrade', (req, socket, head) => {
-      if (!req.url.startsWith('/ws')) { socket.destroy(); return; }
+      if (!/^\/ws(\?|$)/.test(req.url) || !sameOrigin(req) || wss.clients.size >= MAX_CONNECTIONS) { socket.destroy(); return; }
       wss.handleUpgrade(req, socket, head, (ws) => this.connect(ws, req));
     });
     try {
@@ -161,7 +172,9 @@ class RemoteServer {
   }
 
   serve(req, res) {
-    let p = decodeURIComponent(String(req.url || '/').split('?')[0]);
+    let p;
+    try { p = decodeURIComponent(String(req.url || '/').split('?')[0]); } catch { p = '\0'; }
+    if (p.includes('\0')) { res.writeHead(400); res.end(); return; }
     if (p === '/' || p === '') p = '/index.html';
     let file;
     const m = /^\/stage\/([a-z0-9]+\.js)$/.exec(p);
@@ -174,7 +187,7 @@ class RemoteServer {
     }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); res.end('Not found'); return; }
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' });
       res.end(data);
     });
   }
@@ -189,13 +202,16 @@ class RemoteServer {
     ws.on('message', (raw) => {
       let msg;
       try { msg = JSON.parse(String(raw)); } catch { return; }
+      if (!msg || typeof msg !== 'object') return;
       if (!ws.authed) {
         if (msg.t !== 'hello') return;
         const f = this.fails.get(ip);
         if (f && f.until > Date.now()) { send({ t: 'denied', why: 'Too many wrong codes. Wait a minute and try again.' }); ws.close(4003); return; }
         if (String(msg.pin || '') !== this.pin) {
           const n = (f ? f.n : 0) + 1;
+          if (this.fails.size > 1000) for (const [k, v] of this.fails) if (v.until < Date.now()) this.fails.delete(k);
           this.fails.set(ip, { n, until: n >= 5 ? Date.now() + 60000 : 0 });
+          if (n === 5) this.log('warn', `5 wrong pairing codes from ${ip}`);
           send({ t: 'denied', why: 'Wrong pairing code. It is in StageQ under Settings, Remote control.' });
           ws.close(4003);
           return;

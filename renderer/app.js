@@ -3547,7 +3547,8 @@ function refreshMidiSection() {
 const remote = { status: null, clients: [] };
 
 async function startRemote() {
-  if (!/^\d{4}$/.test(prefs.remotePin || '')) { prefs.remotePin = String(Math.floor(1000 + Math.random() * 9000)); savePrefs(); }
+  // 8 numbers (older versions had 4: those get a new code, and remotes pair once more).
+  if (!/^\d{8}$/.test(prefs.remotePin || '')) { prefs.remotePin = String(10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000000)); savePrefs(); }
   remote.status = await window.msp.remoteStart({ port: Number(prefs.remotePort) || 8640, pin: prefs.remotePin, addr: prefs.remoteAddr || '' });
   remote.clients = remote.status.clients || [];
   lastRemoteJson = '';
@@ -3687,7 +3688,7 @@ function renderWebRemoteSection() {
       <p>Run StageQ on a Mac or PC from this tablet. On the computer, turn on <b>Settings → Remote control</b>, then scan the QR code it shows, or type its address and pairing code.</p>
       ${canScanQr() ? '<p><button id="rc-scan" class="primary">Scan QR code</button></p>' : ''}
       <label>Computer address <input id="rc-addr" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="192.168.1.20:8640" value="${esc(list[0]?.addr || '')}" /></label>
-      <label>Pairing code <input id="rc-pin" type="text" inputmode="numeric" maxlength="8" class="num" value="${esc(list[0]?.pin || '')}" /></label>
+      <label>Pairing code <input id="rc-pin" type="text" inputmode="numeric" maxlength="9" class="num" value="${esc(list[0]?.pin || '')}" /></label>
       <p><button id="rc-connect" class="${canScanQr() ? '' : 'primary'}">Connect</button></p>
       ${list.length > 1 ? `<p class="small">Recent: ${list.map((c, i) => `<button class="link" data-rc="${i}">${esc(c.addr)}</button>`).join(' ')}</p>` : ''}
       <p class="muted small">The tablet and the computer must be on the same network. Anything playing on this tablet stops when you switch. To come back, open StageQ from the home screen again.</p>
@@ -3709,7 +3710,7 @@ function renderRemoteSection() {
             <p>Scan the code with the tablet's camera, or open this in its browser:</p>
             <p class="mono remote-url">${url ? esc(url) : 'No network found. Connect this computer to WiFi or a network cable.'}</p>
             ${(st.addrs || []).length > 1 ? `<label class="small">This computer is on ${st.addrs.length} networks. Use: <select id="remote-addr">${st.addrs.map((a) => `<option value="${esc(a.address)}" ${a.address === st.addrs[0].address ? 'selected' : ''}>${esc(a.address)} (${esc(a.label || a.name)}${a.label && a.label !== a.name ? `, ${esc(a.name)}` : ''})</option>`).join('')}</select></label><p class="muted small">Pick the one on the same WiFi as the tablet. Its address starts with the same first three numbers as the tablet's.</p>` : (st.addrs?.[0] ? `<p class="muted small">Network: ${esc(st.addrs[0].label || st.addrs[0].name)}</p>` : '')}
-            <p>Pairing code: <b class="mono remote-pin">${esc(st.pin)}</b> <button id="remote-newpin" class="link">new code</button></p>
+            <p>Pairing code: <b class="mono remote-pin">${esc(st.pin.slice(0, 4))}<i></i>${esc(st.pin.slice(4))}</b> <button id="remote-newpin" class="link">new code</button></p>
             <p class="small">${remote.clients.length ? `Connected: ${remote.clients.map((c) => esc(c.name)).join(', ')}` : '<span class="muted">No remotes connected</span>'}</p>
           </div>
         </div>` : ''}
@@ -5226,7 +5227,7 @@ function wireEvents() {
     if (t.id === 'pref-resetLayout') { prefs.hiddenPanels = []; prefs.showStage = !IS_WEB; prefs.panelSizes = {}; savePrefs(); applyPanels(); toast('Panels are back to their usual layout'); }
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
-    if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value);
+    if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value.replace(/\s/g, ''));
     if (t.id === 'rc-scan') scanRemoteQr();
     if (t.dataset.rc) { const c = remoteComputers()[Number(t.dataset.rc)]; if (c) connectToComputer(c.addr, c.pin); }
     if (t.id === 'remote-newpin') { prefs.remotePin = ''; savePrefs(); await startRemote(); refreshRemoteSection(); toast('New pairing code. Remotes need to pair again.'); }

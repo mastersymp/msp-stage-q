@@ -1394,14 +1394,14 @@ app.whenReady().then(async () => {
     await sleep(200);
     // Remote control: a tablet-sized window opens the remote page over the network, pairs and runs the show.
     await js(`(async () => { document.querySelector('[data-tab="settings"]')?.click(); })()`);
-    await js(`(async () => { const m = window.__msp; m.prefs.remotePort = 0; m.prefs.remotePin = '2468'; m.prefs.remoteOn = true; })()`);
-    const rst = await js(`window.msp.remoteStart({ port: 0, pin: '2468' })`);
+    await js(`(async () => { const m = window.__msp; m.prefs.remotePort = 0; m.prefs.remotePin = '24681357'; m.prefs.remoteOn = true; })()`);
+    const rst = await js(`window.msp.remoteStart({ port: 0, pin: '24681357' })`);
     await js(`(async () => { window.__msp.remote.status = await window.msp.remoteStatus(); })()`);
     check('remote server starts with a QR code', rst.running && rst.port > 0 && (rst.urls.length === 0 || rst.qr.startsWith('data:image/png')), JSON.stringify({ port: rst.port, urls: rst.urls }));
     const tablet = new BrowserWindow({ width: 1180, height: 820, show: false, webPreferences: { contextIsolation: true, backgroundThrottling: false } });
     const tlogs = [];
     tablet.webContents.on('console-message', (_e, level, message) => { if (level >= 2) tlogs.push(message); });
-    await tablet.loadURL(`http://127.0.0.1:${rst.port}/?pin=2468`);
+    await tablet.loadURL(`http://127.0.0.1:${rst.port}/?pin=24681357`);
     const tjs = (code) => tablet.webContents.executeJavaScript(code);
     let paired = false;
     for (let i = 0; i < 30 && !paired; i++) { paired = await tjs(`document.querySelector('#conn').classList.contains('ok') && document.querySelectorAll('#cues .cue').length > 0`); if (!paired) await sleep(100); }
@@ -1455,7 +1455,7 @@ app.whenReady().then(async () => {
     await sleep(400);
     const setInfo = await js(`({ qr: !!document.querySelector('#set-remote .remote-qr'), pin: (document.querySelector('#set-remote .remote-pin') || {}).textContent, connected: (document.querySelector('#set-remote') || {}).textContent.includes('Connected: '), help: /can't connect/i.test((document.querySelector('#set-remote details summary') || {}).textContent || '') })`);
     check('Settings has the "Tablet can\'t connect?" checklist', setInfo.help, JSON.stringify(setInfo));
-    check('Settings shows the QR code, pairing code and connected remote', setInfo.pin === '2468' && setInfo.connected && (setInfo.qr || !rst.urls.length), JSON.stringify(setInfo));
+    check('Settings shows the QR code, pairing code and connected remote', setInfo.pin === '24681357' && setInfo.connected && (setInfo.qr || !rst.urls.length), JSON.stringify(setInfo));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-settings.png', img.toPNG()));
     check('StageQ lists the connected remote', clients.length === 1, JSON.stringify(clients));
     tablet.destroy();
