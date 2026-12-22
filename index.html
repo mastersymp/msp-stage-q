@@ -71,6 +71,14 @@ h1 { font-size: 44px; line-height: 1.08; margin: 0 0 14px; font-weight: 900; let
 .btn.primary .t span, .btn.primary .sz { color: #e8f2d8; }
 .btn.primary .t b { font-size: 19px; }
 .btn .rec { white-space: nowrap; display: inline-block; font: 700 10px Figtree; letter-spacing: 1.5px; text-transform: uppercase; background: #d4a800; color: #151510; border-radius: 4px; padding: 2px 6px; margin-left: 8px; vertical-align: 2px; }
+.beta { margin-top: 14px; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; background: var(--panel2); font-size: 14px; }
+.beta[hidden] { display: none; }
+.beta p { margin: 6px 0 0; color: var(--muted); }
+.beta .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.beta .links a { font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; color: var(--text); background: var(--panel); }
+.beta .links a:hover { border-color: var(--q); }
+.btag { font: 700 10px Figtree; letter-spacing: 1.5px; text-transform: uppercase; background: #d4a800; color: #151510; border-radius: 4px; padding: 2px 6px; }
+.manual-note { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .which { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .manual { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; text-decoration: none; font-size: 14px; }
 .manual:hover { border-color: var(--q); }
@@ -166,8 +174,15 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
           <svg viewBox="0 0 24 24"><path d="M3 5.5l7.4-1v7.1H3V5.5zm0 13l7.4 1v-7H3v6zm8.3 1.1L21 21v-8.4h-9.7v7zm0-15.2v7.2H21V3l-9.7 1.4z"/></svg>
           <span class="t"><b>Windows</b><span>Windows 10 and 11, 64-bit</span></span><span class="sz"></span></a>
       </div>
+      <div class="beta" id="beta" hidden>
+        <span class="btag">Beta</span> <b id="betaVer"></b>
+        <p>The newest features first, before they have been through a real show. For a show that matters, use the stable version above.</p>
+        <div class="links" id="betaLinks"></div>
+        <p>Going back from a beta to the stable version? Keep a copy of your show first. Anything made with a beta's new features may be lost in the stable version.</p>
+      </div>
       <div class="which">Not sure which Mac you have? Click the Apple menu  → <b>About This Mac</b>. It says <i>Chip: Apple M…</i> or <i>Processor: Intel</i>.</div>
       <a class="manual" href="manual/MSP-StageQ-User-Manual.pdf" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12h8v1.6H8V12zm0 3.4h8V17H8v-1.6zm0-6.8h4v1.6H8V8.6z"/></svg><span><b>StageQ User Manual</b> <small>PDF · 42 pages</small></span></a>
+      <div class="manual-note" id="manualNote" data-ver="1.9.0" hidden></div>
     </div>
     <img class="shot" src="assets/screenshot.png" alt="MSP StageQ showing a song timeline with lighting looks and a chase block" />
   </div>
@@ -225,7 +240,7 @@ footer { border-top: 1px solid var(--line); margin-top: 30px; padding: 22px 0 40
         <ul>
           <li>Press <kbd>F1</kbd> in the app for the How to Use guide, or read the <a href="manual/MSP-StageQ-User-Manual.pdf">StageQ User Manual (PDF)</a>.</li>
           <li>Pick your DMX interface (DMXking ultraDMX, eDMX / Art-Net, sACN) in <b>Settings → DMX output</b>.</li>
-          <li>Your show files (<b>.stageq</b>) open in every newer version.</li>
+          <li>Your show files (<b>.stageq</b>) open in every newer version. Older versions may leave out newer features.</li>
         </ul>
       </div>
     </div>
@@ -345,6 +360,11 @@ function md(text) {
   return out + (list ? '</ul>' : '');
 }
 
+const cmpVer = (a, b) => {
+  const [x, y] = [a, b].map((t) => String(t || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0));
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+};
+
 async function main() {
   const osP = detectOs();
   let releases;
@@ -353,7 +373,12 @@ async function main() {
     if (!r.ok) throw new Error(r.status);
     // Only 1.0.0 and later are listed (older test versions stay on GitHub Releases).
     const major = (t) => parseInt(String(t || '').replace(/^v/i, ''), 10) || 0;
-    releases = (await r.json()).filter((x) => !x.draft && !x.prerelease && major(x.tag_name) >= 1);
+    releases = (await r.json()).filter((x) => !x.draft && major(x.tag_name) >= 1).sort((a, b) => cmpVer(b.tag_name, a.tag_name));
+    // The stable version may be further back than the newest 30 releases.
+    if (!releases.some((x) => !x.prerelease)) {
+      const s = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (s.ok) releases.push(await s.json());
+    }
   } catch (e) {
     document.getElementById('ver').innerHTML = `Couldn't reach GitHub just now. The buttons open the <a href="${RELEASES}/latest">latest release page</a>.`;
     document.getElementById('releases').innerHTML = `<p class="err">See every version on <a href="${RELEASES}">GitHub Releases</a>.</p>`;
@@ -361,9 +386,11 @@ async function main() {
     goVersions([]);
     return;
   }
-  const latest = releases[0];
+  // Stable: the newest release not marked as a pre-release on GitHub. Beta: a newer one that is.
+  const latest = releases.find((x) => !x.prerelease);
+  const beta = releases[0] && releases[0].prerelease ? releases[0] : null;
   if (latest) {
-    document.getElementById('ver').innerHTML = `Latest: <b>${esc(latest.tag_name)}</b> · ${fmtDate(latest.published_at)}`;
+    document.getElementById('ver').innerHTML = `Latest stable version: <b>${esc(latest.tag_name)}</b> · ${fmtDate(latest.published_at)}`;
     for (const a of document.querySelectorAll('#dl .btn')) {
       const asset = pick(latest.assets, a.dataset.os);
       if (asset) { a.href = asset.browser_download_url; a.querySelector('.sz').textContent = mb(asset.size); }
@@ -374,15 +401,25 @@ async function main() {
   let NOTES = {};
   try { const n = await fetch('notes.json', { cache: 'no-cache' }); if (n.ok) NOTES = await n.json(); } catch { /* GitHub's notes */ }
   const label = { 'mac-arm': 'Mac (Apple silicon)', 'mac-intel': 'Mac (Intel)', win: 'Windows' };
-  const relHtml = (rel, i) => `
-    <details class="rel" ${i === 0 ? 'open' : ''}>
-      <summary><span class="tagn">${esc(rel.tag_name)}</span>${i === 0 ? '<span class="latest">Latest</span>' : ''}<span class="date">${fmtDate(rel.published_at)}</span>
+  if (beta) {
+    document.getElementById('beta').hidden = false;
+    document.getElementById('betaVer').textContent = `${beta.tag_name} · ${fmtDate(beta.published_at)}`;
+    document.getElementById('betaLinks').innerHTML = ['mac-arm', 'mac-intel', 'win'].map((os) => { const a = pick(beta.assets, os); return a ? `<a href="${esc(a.browser_download_url)}" title="${esc(a.name)} · ${mb(a.size)}">${label[os]}</a>` : ''; }).join('');
+  }
+  const mn = document.getElementById('manualNote');
+  if (latest && cmpVer(mn.dataset.ver, latest.tag_name) > 0) {
+    mn.textContent = `The manual covers ${mn.dataset.ver}, so some of its features aren't in ${latest.tag_name} yet.`;
+    mn.hidden = false;
+  }
+  const relHtml = (rel) => `
+    <details class="rel" ${rel === latest ? 'open' : ''}>
+      <summary><span class="tagn">${esc(rel.tag_name)}</span>${rel === latest ? '<span class="latest">Stable</span>' : rel.prerelease ? '<span class="btag">Beta</span>' : ''}<span class="date">${fmtDate(rel.published_at)}</span>
         <span class="assets">${['mac-arm', 'mac-intel', 'win'].map((os) => { const a = pick(rel.assets, os); return a ? `<a href="${esc(a.browser_download_url)}" title="${esc(a.name)} · ${mb(a.size)}">${label[os]}</a>` : ''; }).join('')}
         <a href="${esc(rel.html_url)}">Notes on GitHub</a></span></summary>
       <div class="notes">${md(NOTES[rel.tag_name] || rel.body) || '<p>No notes for this version.</p>'}</div>
     </details>`;
   document.getElementById('releases').innerHTML = releases.length
-    ? relHtml(releases[0], 0) + olderHtml(releases.slice(1).map((r, i) => relHtml(r, i + 1)))
+    ? [latest, beta].filter(Boolean).map(relHtml).join('') + olderHtml(releases.filter((r) => r !== latest && r !== beta).map(relHtml))
     : `<p class="err">No releases yet.</p>`;
   goVersions(releases);
 }
