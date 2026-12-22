@@ -46,6 +46,18 @@ export const HELP_SECTIONS = [
       <p>Click anywhere on a playing song's waveform to jump there. The lights snap to the right look for that moment.</p>`,
   },
   {
+    id: 'automation', title: 'Automation',
+    html: `
+      <p>Automation draws a line through a song that moves something for you: the volume, the brightness of the lights, a colour, or where a moving head points.</p>
+      <ul>
+        <li><b>Volume:</b> right-click the light-blue volume line on the waveform and choose <i>Add volume point here</i> (or ⌥/Alt-click the line). Drag the points to shape it. <i>Dip the volume here</i> makes a ready-made dip, handy under talking. Dragging the line itself between points moves all of it up or down, and the volume in Cue info still sets the overall level. Fade in and fade out work on top. In StageQ GO, touch and hold the line for the same menu.</li>
+        <li class="lighting-only"><b>Lighting:</b> open the <b>Automation</b> tab beside Waveform and click <b>+ Lighting line…</b>. Pick all lights, every light of one type, or one light, then <b>Brightness</b> or one of its channels. The lines are listed on the left, and the one you click is shown over the song's waveform. Drag lines in the list to reorder them, or ✕ to delete one. You can also right-click a look, a chase or the waveform and choose <i>Automate brightness from here</i>.</li>
+        <li><b>Points:</b> double-click to add one on a lighting line, drag to move it, double-click it to type an exact value, right-click it for more, ⌫ deletes the selected one. Hold ⇧ while dragging to change only the level. Points land on the snap grid when it's on (⌥/Alt ignores it).</li>
+        <li>Before its first point a line holds the first point's level, and after the last point the last one's.</li>
+      </ul>
+      <p class="lighting-only"><b>Brightness</b> scales what the song's looks, chases and effects are doing: 100% is as you programmed them, 0% is dark. <b>A channel line</b> (Red, Pan, Strobe…) takes that channel over for the whole song. Live buttons, the grand master, Blackout and House lights still come out on top. When the song ends, the lights hold where the lines left them.</p>`,
+  },
+  {
     id: 'timeline', title: 'Lighting timeline',
     html: `
       <p>Each song has its own lighting timeline under the cue list. Coloured markers are looks, and the shaded ramp after each one is its fade time.</p>
@@ -54,7 +66,7 @@ export const HELP_SECTIONS = [
         <li><b>Add a look:</b> double-click the waveform, press <b>M</b> at the playhead or cursor, or use <b>Add at playhead</b>.</li>
         <li><b>Record live:</b> arm <b>● Rec</b> (R) while the song plays and press <b>1-9</b> to drop scenes 1-9 at the playhead.</li>
         <li><b>Move a marker:</b> drag it, or select it and press ← → to nudge by 0.1 s (hold ⇧ for 1 s). You can also type an exact time in the list below.</li>
-        <li><b>Delete:</b> right-click a marker, or select it and press ⌫.</li>
+        <li><b>Delete:</b> right-click a marker and choose <i>Delete</i>, or select it and press ⌫.</li>
         <li><b>Zoom:</b> ⌘-scroll (Ctrl-scroll on Windows) or the − + buttons. Plain scroll moves along the song.</li>
         <li><b>Layout:</b> the cue info swaps with the waveform: tap <b>Waveform</b> / <b>Cue info</b> at the left of the panel (or press I). The older layouts (cue info <i>under the waveform</i> or <i>beside the cue list</i>) are still in Settings → Appearance → Cue info, marked Legacy. Untick <b>Stage view</b> above the cue list to hide the stage for audio-only shows. Both are saved on this computer.</li>
         <li><b>Programming without playing:</b> with the song stopped, click to set the blue dashed cursor, then tick <b>Live preview</b> to see the look at that point on the rig and the virtual stage. <b>▶ From cursor</b> plays from there. While a song is playing or paused, the lights always follow the song, and clicking the waveform jumps the song to that point (Live preview does nothing then).</li>

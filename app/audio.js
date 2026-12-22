@@ -1,6 +1,7 @@
 // Web Audio playback engine with multichannel routing (music pair + LTC channel).
 import { renderLtc, parseTimecode } from './ltc.js';
 import { loopCount, loopState, loopTime, loopTotal } from './loop.js';
+import { volumeGainAt } from './automation.js';
 
 export const dbToGain = (db) => (db <= -60 ? 0 : Math.pow(10, db / 20));
 
@@ -131,6 +132,7 @@ export class AudioEngine {
     const vol = dbToGain(Number(cue.volumeDb) || 0);
     const run = {
       cueId: cue.id, entry, gain, end, vol, sources: [], paused: false, pausePos: 0,
+      auto: cue.volAuto || null, // volume automation points
       startCtx: 0, offset: from, stopping: false, onEnded, ltc: null,
       // Looping: plays Start→End `count` times (Infinity = until stopped); `pass` counts from 0.
       loopStart: Math.max(0, Math.min(end, cue.startAt || 0)), count: loopCount(cue), pass: 0,
@@ -186,25 +188,66 @@ export class AudioEngine {
   }
 
   // Level at "loop time" `v` (seconds since the Start point, counting every pass):
-  // volume x fade in (first pass only) x fade out (end of the last pass only), linear ramps.
-  envelopeAt(run, v) {
+  // volume (with its automation, which repeats each pass) x fade in (first pass only) x fade out
+  // (end of the last pass only).
+  envelopeAt(run, v, pass) {
     const e = run.env || {};
     let k = 1;
     if (e.fadeIn > 0) k *= Math.max(0, Math.min(1, v / e.fadeIn));
     const total = loopTotal(run);
     if (e.fadeOut > 0 && total !== Infinity) k *= Math.max(0, Math.min(1, (total - v) / e.fadeOut));
-    return run.vol * k;
+    if (!run.auto || !run.auto.length) return run.vol * k;
+    const len = run.end - (run.loopStart || 0);
+    const p = pass ?? (len > 0 ? Math.max(0, Math.min((run.count || 1) - 1, Math.floor(v / len))) : 0);
+    return volumeGainAt(run.vol, run.auto, (run.loopStart || 0) + v - p * len) * k;
   }
 
   // Schedule the gain from loop time `v` (heard at context time `at`) to the end.
   _scheduleEnvelope(run, v, at) {
+    clearTimeout(run.autoTimer);
     if (run.stopping) return;
+    if (run.auto && run.auto.length) { this._scheduleAutomated(run, v, at); return; }
     const g = run.gain.gain, e = run.env || {};
     const total = loopTotal(run);
     g.cancelScheduledValues(this.ctx.currentTime);
     g.setValueAtTime(this.envelopeAt(run, v), Math.max(this.ctx.currentTime, at));
     const pts = [e.fadeIn || 0, total - (e.fadeOut || 0), total].filter((p) => Number.isFinite(p) && p > v + 0.001).sort((a, b) => a - b);
     for (const p of pts) g.linearRampToValueAtTime(this.envelopeAt(run, p), at + (p - v));
+  }
+
+  // The same with volume automation: pass by pass, from point to point. The line is straight in
+  // fader travel, not in gain, so each stretch is made of short linear ramps that follow its curve.
+  // A loop is scheduled about a minute ahead and topped up from there.
+  _scheduleAutomated(run, v, at) {
+    const g = run.gain.gain, e = run.env || {}, now = this.ctx.currentTime;
+    const total = loopTotal(run), len = run.end - run.loopStart;
+    g.cancelScheduledValues(now);
+    if (!(len > 0.001)) { g.setValueAtTime(this.envelopeAt(run, v), Math.max(now, at)); return; }
+    const until = run.count > 1 ? Math.min(total, v + Math.max(60, 2 * len)) : total;
+    for (let p = Math.max(0, Math.floor(v / len)); p * len < until; p++) {
+      const base = p * len, from = Math.max(v, p === 0 ? v : base), to = base + len;
+      const marks = [...run.auto.map((q) => base + q.t - run.loopStart), e.fadeIn || 0, total - (e.fadeOut || 0)]
+        .filter((m) => Number.isFinite(m) && m > from + 0.001 && m < to - 0.001).sort((a, b) => a - b);
+      marks.push(to);
+      let a = from;
+      g.setValueAtTime(this.envelopeAt(run, a, p), Math.max(now, at + a - v));
+      for (const b of marks) {
+        if (b - a <= 0) continue;
+        const n = Math.max(1, Math.min(24, Math.ceil((b - a) / 0.05)));
+        for (let i = 1; i <= n; i++) {
+          const x = a + ((b - a) * i) / n;
+          g.linearRampToValueAtTime(this.envelopeAt(run, x, p), at + x - v);
+        }
+        a = b;
+      }
+    }
+    if (until < total) run.autoTimer = setTimeout(() => this._rescheduleNow(run), (until - v) * 500);
+  }
+
+  // Volume automation points changed (also while it plays).
+  setAutomation(run, points) {
+    run.auto = points && points.length ? points : null;
+    this._rescheduleNow(run);
   }
 
   _rescheduleNow(run) {
@@ -257,6 +300,7 @@ export class AudioEngine {
   }
 
   _stopSources(run) {
+    clearTimeout(run.autoTimer);
     const old = run.sources;
     run.sources = [];
     for (const s of old) { try { s.onended = null; s.stop(); } catch { /* */ } try { s.disconnect(); } catch { /* */ } }
@@ -298,6 +342,7 @@ export class AudioEngine {
   stop(run, fade = 0) {
     if (run.stopping) return;
     run.stopping = true;
+    clearTimeout(run.autoTimer);
     const t = this.ctx.currentTime;
     const g = run.gain.gain;
     const finish = () => {
