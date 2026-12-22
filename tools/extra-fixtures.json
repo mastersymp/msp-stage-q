@@ -1,5 +1,78 @@
 [
  {
+  "m": "Czgor",
+  "n": "36W RGB Par",
+  "k": "czgor/36w-rgb-par",
+  "cat": [
+   "Color Changer"
+  ],
+  "modes": [
+   {
+    "n": "7-channel",
+    "s": "7ch",
+    "c": [
+     "Dimmer",
+     "Red",
+     "Green",
+     "Blue",
+     "Strobe",
+     "Mode",
+     "Speed"
+    ],
+    "r": {
+     "4": 0,
+     "5": 1
+    }
+   }
+  ],
+  "rt": [
+   [
+    [
+     0,
+     7,
+     "No flash"
+    ],
+    [
+     8,
+     255,
+     "Strobe slow to fast"
+    ]
+   ],
+   [
+    [
+     0,
+     10,
+     "Manual (DMX colour)"
+    ],
+    [
+     11,
+     60,
+     "7 fixed colours (pick with Speed)"
+    ],
+    [
+     61,
+     110,
+     "Gradient (speed: Speed)"
+    ],
+    [
+     111,
+     160,
+     "Pulse (speed: Speed)"
+    ],
+    [
+     161,
+     210,
+     "Jump (speed: Speed)"
+    ],
+    [
+     211,
+     255,
+     "Sound active"
+    ]
+   ]
+  ]
+ },
+ {
   "m": "Mczaithum",
   "n": "GM-12LM Light Bar",
   "k": "mczaithum/gm-12lm",
