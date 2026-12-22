@@ -297,10 +297,12 @@ export class Stage3D {
     wallMat.lightMapIntensity = 4.5;
     const wall = new T.Mesh(new T.PlaneGeometry(S.w, S.h), wallMat);
     wall.position.set(0, S.h / 2, 0); this.setGroup.add(wall);
-    // black masking legs at the sides
+    // black masking at the sides. It carries on past the front of the stage, along the audience
+    // floor, so in a wide panel the room reaches both edges of the picture.
+    const legLen = S.d + 24;
     for (const sx of [-1, 1]) { // one-sided, so you can see in when you orbit round the side
-      const leg = new T.Mesh(new T.PlaneGeometry(S.d, S.h * 1.1), new T.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 1 }));
-      leg.rotation.y = -sx * Math.PI / 2; leg.position.set(sx * S.w / 2, S.h * 0.55, S.d / 2);
+      const leg = new T.Mesh(new T.PlaneGeometry(legLen, S.h * 1.1), new T.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 1 }));
+      leg.rotation.y = -sx * Math.PI / 2; leg.position.set(sx * S.w / 2, S.h * 0.55, legLen / 2);
       this.setGroup.add(leg);
     }
     this.surfaces = [floor, wall];

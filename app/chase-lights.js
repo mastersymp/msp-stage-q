@@ -61,11 +61,12 @@ export function chaseParams(fixtures) {
   return [...out.values()];
 }
 
-// Lights in running order, left to right as they stand on the stage. split: a light bar counts as
+// Left to right as the lights stand on the stage. Lights at the same spot keep their Patch order.
+export const leftToRight = (fixtures) => [...fixtures].sort((a, b) => (a.stage?.x ?? 0) - (b.stage?.x ?? 0));
+// Lights in running order. split: a light bar counts as
 // one light per section.
 export function lightsFor(fixtures, change, { split = false, param } = {}) {
-  return fixtures.filter((f) => canChase(f, change, param))
-    .sort((a, b) => (a.stage?.x ?? 0) - (b.stage?.x ?? 0))
+  return leftToRight(fixtures.filter((f) => canChase(f, change, param)))
     .flatMap((f) => (split && change !== 'channel' ? wholeOrSections(f, true) : [{ fx: f.id }]));
 }
 export function wholeOrSections(fx, split) {

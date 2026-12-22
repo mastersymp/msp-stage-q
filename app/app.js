@@ -38,6 +38,8 @@ let resizer = null;
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 // StageQ GO: the same app as a home-screen web app, without lighting (see web-platform.js).
 const IS_WEB = !!(window.msp && window.msp.web);
+const IS_STORE = !!(window.msp && window.msp.store); // Microsoft Store version: the Store does the updates
+if (IS_STORE) document.documentElement.classList.add('store');
 
 // ---------------------------------------------------------------- per-computer preferences
 
@@ -3227,12 +3229,13 @@ async function renderSettings() {
       <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')}<span id="about-beta">${betaTag()}</span> by MasterSym Productions</p>
       <p class="muted small">${IS_WEB ? 'Audio cue playback for tablets, and a Remote for StageQ on your computer.' : 'Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC.'} <button class="link" id="open-help">Open the How to Use guide</button></p>
       <p class="muted small lighting-only">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
-      <label><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
-      <br class="lighting-only" /><label class="lighting-only" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
+      <label class="not-store"><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
+      <br class="lighting-only not-store" /><label class="lighting-only not-store" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
       <br class="lighting-only" /><label class="lighting-only" title="Sends a random ID, the StageQ version and Mac or Windows. No names, no show details."><input type="checkbox" id="pref-usageCount" ${P.usageCount === true ? 'checked' : ''}/> Count this computer as using StageQ (anonymous, about once a day)</label>
-      <p><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
+      <p class="store-only">This version came from the Microsoft Store, which keeps it up to date. <button id="store-updates">Check for updates in Microsoft Store</button></p>
+      <p class="not-store"><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
       <p><button id="set-report-bug">Report a bug…</button> <button id="set-show-log" class="link lighting-only">Show log file</button></p>
-      <p class="muted small lighting-only">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
+      <p class="muted small lighting-only not-store">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
       <h3>Support StageQ</h3>
       <p class="muted small">StageQ is free. If it helps your shows, you can support it with a PayPal donation.</p>
       <p><button data-ext="https://paypal.me/OJSymister">Donate in US dollars</button> <button data-ext="https://paypal.me/OSymister">Donate in Jamaican dollars</button></p>`)}
@@ -3547,7 +3550,8 @@ function refreshMidiSection() {
 const remote = { status: null, clients: [] };
 
 async function startRemote() {
-  if (!/^\d{4}$/.test(prefs.remotePin || '')) { prefs.remotePin = String(Math.floor(1000 + Math.random() * 9000)); savePrefs(); }
+  // 8 numbers (older versions had 4: those get a new code, and remotes pair once more).
+  if (!/^\d{8}$/.test(prefs.remotePin || '')) { prefs.remotePin = String(10000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000000)); savePrefs(); }
   remote.status = await window.msp.remoteStart({ port: Number(prefs.remotePort) || 8640, pin: prefs.remotePin, addr: prefs.remoteAddr || '' });
   remote.clients = remote.status.clients || [];
   lastRemoteJson = '';
@@ -3687,7 +3691,7 @@ function renderWebRemoteSection() {
       <p>Run StageQ on a Mac or PC from this tablet. On the computer, turn on <b>Settings → Remote control</b>, then scan the QR code it shows, or type its address and pairing code.</p>
       ${canScanQr() ? '<p><button id="rc-scan" class="primary">Scan QR code</button></p>' : ''}
       <label>Computer address <input id="rc-addr" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="192.168.1.20:8640" value="${esc(list[0]?.addr || '')}" /></label>
-      <label>Pairing code <input id="rc-pin" type="text" inputmode="numeric" maxlength="8" class="num" value="${esc(list[0]?.pin || '')}" /></label>
+      <label>Pairing code <input id="rc-pin" type="text" inputmode="numeric" maxlength="9" class="num" value="${esc(list[0]?.pin || '')}" /></label>
       <p><button id="rc-connect" class="${canScanQr() ? '' : 'primary'}">Connect</button></p>
       ${list.length > 1 ? `<p class="small">Recent: ${list.map((c, i) => `<button class="link" data-rc="${i}">${esc(c.addr)}</button>`).join(' ')}</p>` : ''}
       <p class="muted small">The tablet and the computer must be on the same network. Anything playing on this tablet stops when you switch. To come back, open StageQ from the home screen again.</p>
@@ -3709,7 +3713,7 @@ function renderRemoteSection() {
             <p>Scan the code with the tablet's camera, or open this in its browser:</p>
             <p class="mono remote-url">${url ? esc(url) : 'No network found. Connect this computer to WiFi or a network cable.'}</p>
             ${(st.addrs || []).length > 1 ? `<label class="small">This computer is on ${st.addrs.length} networks. Use: <select id="remote-addr">${st.addrs.map((a) => `<option value="${esc(a.address)}" ${a.address === st.addrs[0].address ? 'selected' : ''}>${esc(a.address)} (${esc(a.label || a.name)}${a.label && a.label !== a.name ? `, ${esc(a.name)}` : ''})</option>`).join('')}</select></label><p class="muted small">Pick the one on the same WiFi as the tablet. Its address starts with the same first three numbers as the tablet's.</p>` : (st.addrs?.[0] ? `<p class="muted small">Network: ${esc(st.addrs[0].label || st.addrs[0].name)}</p>` : '')}
-            <p>Pairing code: <b class="mono remote-pin">${esc(st.pin)}</b> <button id="remote-newpin" class="link">new code</button></p>
+            <p>Pairing code: <b class="mono remote-pin">${esc(st.pin.slice(0, 4))}<i></i>${esc(st.pin.slice(4))}</b> <button id="remote-newpin" class="link">new code</button></p>
             <p class="small">${remote.clients.length ? `Connected: ${remote.clients.map((c) => esc(c.name)).join(', ')}` : '<span class="muted">No remotes connected</span>'}</p>
           </div>
         </div>` : ''}
@@ -5226,13 +5230,14 @@ function wireEvents() {
     if (t.id === 'pref-resetLayout') { prefs.hiddenPanels = []; prefs.showStage = !IS_WEB; prefs.panelSizes = {}; savePrefs(); applyPanels(); toast('Panels are back to their usual layout'); }
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
-    if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value);
+    if (t.id === 'rc-connect') connectToComputer($('#rc-addr').value, $('#rc-pin').value.replace(/\s/g, ''));
     if (t.id === 'rc-scan') scanRemoteQr();
     if (t.dataset.rc) { const c = remoteComputers()[Number(t.dataset.rc)]; if (c) connectToComputer(c.addr, c.pin); }
     if (t.id === 'remote-newpin') { prefs.remotePin = ''; savePrefs(); await startRemote(); refreshRemoteSection(); toast('New pairing code. Remotes need to pair again.'); }
     if (t.id === 'bk-restore') onMenu('restore-backup');
     if (t.id === 'bk-reveal') window.msp.revealBackups();
     if (t.id === 'check-updates') checkForUpdates(true);
+    if (t.id === 'store-updates') window.msp.openStoreUpdates();
     if (t.id === 'set-report-bug') openBugReport();
     if (t.id === 'set-show-log') window.msp.revealLog();
     if (t.id === 'out-rescan') renderSettings();
@@ -5846,6 +5851,7 @@ function offerBeta(b, manual) {
 }
 
 async function checkForUpdates(manual) {
+  if (IS_STORE) return null;
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
   if (IS_WEB) {
     // StageQ GO: ask the download site which version is newest.
