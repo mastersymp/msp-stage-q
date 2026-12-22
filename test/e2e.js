@@ -575,6 +575,69 @@ app.whenReady().then(async () => {
     await sleep(300);
     const picked = await js(`(() => { const sel = document.querySelector('#fixture-cards .fx-card[data-fx="fx1"] select.frange[data-ch="3"]'); if (!sel) return 'no menu'; sel.value = '1'; sel.dispatchEvent(new Event('change', { bubbles: true })); return window.__msp.S.show.scenes.find((x) => x.id === 'rtest').values.fx1[3]; })()`);
     check('channel value ranges: typed on Patch, picked from a menu in the look', rg === '{"3":[[0,10,"Off"],[11,255,"Strobe slow to fast"]]}' && picked === 133, `${rg} -> ${picked}`);
+    // Colour wheel: drag it to colour the ticked fixtures; sections of a light bar; folded colour faders.
+    await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => {
+      S.show.fixtures.push({ id: 'cwbar', name: 'Light bar', profile: 'custom', address: 200, channels: ['Dimmer', 'Strobe', ...Array(4).fill(['Red', 'Green', 'Blue', 'White']).flat()] });
+      S.show.fixtures.push({ id: 'cwuv', name: 'Six colour par', profile: 'rgbwauv', address: 230 });
+      S.show.fixtures.push({ id: 'cwdim', name: 'Plain dimmer', profile: 'dimmer', address: 240 });
+      S.show.scenes.push({ id: 'cwtest', name: 'Wheel test', color: '#888888', values: {} }); });
+      S.selectedSceneId = 'cwtest'; S.selectedFixtures.clear(); document.querySelector('#tabs button[data-tab="scenes"]').click(); m.renderAll(); })()`);
+    await sleep(300);
+    const cwVals = () => js(`JSON.parse(JSON.stringify(window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values))`);
+    const cwTick = (id) => js(`document.querySelector('#fixture-cards .fx-card[data-fx="${id}"] .fx-sel').click()`);
+    // real mouse input: x and y are -1 to 1 across the wheel
+    const cwDrag = async (pts) => {
+      const r = await js(`(() => { const el = document.querySelector('.cw-wheel'); el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }; })()`);
+      const at = ([x, y]) => ({ x: Math.round(r.x + x * r.r), y: Math.round(r.y + y * r.r) });
+      win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...at(pts[0]) });
+      for (const p of pts) { win.webContents.sendInputEvent({ type: 'mouseMove', button: 'left', modifiers: ['leftButtonDown'], ...at(p) }); await sleep(40); }
+      win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...at(pts[pts.length - 1]) });
+      await sleep(120);
+    };
+    await cwDrag([[0, -0.9]]);
+    check('colour wheel does nothing until a fixture is ticked', Object.keys(await cwVals()).length === 0);
+    for (const id of ['fx1', 'cwbar', 'cwuv', 'cwdim']) await cwTick(id);
+    const undo0 = await js(`window.__msp.S.undo.length`);
+    await cwDrag([[0, 0], [0.4, 0.3], [0, -1.2]]); // ends past the edge, straight up: pure red
+    const red = await cwVals();
+    check('dragging the colour wheel colours every ticked fixture and every section, as one undo step',
+      red.fx1[1] === 255 && red.fx1[2] === 0 && red.cwbar[0] === 255 && [2, 6, 10, 14].every((i) => red.cwbar[i] === 255 && red.cwbar[i + 1] === 0 && red.cwbar[i + 3] === 0)
+      && red.cwuv[0] === 255 && red.cwuv[4] === 0 && !red.cwdim && (await js(`window.__msp.S.undo.length`)) === undo0 + 1, JSON.stringify(red));
+    await js(`document.querySelector('.cw-secs [data-sec="1"]').click()`);
+    await cwDrag([[0, 0]]); // the middle: white
+    const sec = await cwVals();
+    check('picking a section colours only that section, white on its white LED', sec.cwbar[6] === 0 && sec.cwbar[9] === 255 && sec.cwbar[2] === 255 && sec.cwbar[5] === 0 && sec.fx1[1] === 255 && sec.fx1[2] === 0, JSON.stringify(sec));
+    await js(`document.querySelector('.cw-secs [data-sec="all"]').click()`);
+    const cwUi = await js(`(async () => {
+      const hex = document.querySelector('.cw-hex'); hex.value = '#0000ff'; hex.dispatchEvent(new Event('change', { bubbles: true }));
+      const uv = document.querySelector('.cw-x[data-x="UV"]'); uv.value = '90'; uv.dispatchEvent(new Event('input', { bubbles: true })); uv.dispatchEvent(new Event('change', { bubbles: true }));
+      const bar = () => document.querySelector('.fx-card[data-fx="cwbar"]'), shown = () => [...bar().querySelectorAll('.fader')].filter((f) => f.offsetParent).length;
+      const folded = shown(); bar().querySelector('.fx-every').click(); const open = shown(); bar().querySelector('.fx-every').click();
+      return { folded, open, again: shown(), hex: document.querySelector('.cw-hex').value, secs: [...bar().querySelectorAll('.cw-secs i')].map((i) => i.style.background), note: document.querySelector('.cw-note').textContent, par: [...document.querySelectorAll('.fx-card[data-fx="fx1"] .fader')].filter((f) => f.offsetParent).length };
+    })()`);
+    const blue = await cwVals();
+    check('typed colour code and UV slider; a light bar shows one set of colour faders, or all 16', blue.fx1[3] === 255 && blue.fx1[1] === 0 && blue.cwuv[2] === 255 && blue.cwuv[5] === 90 && cwUi.folded === 6 && cwUi.open === 18 && cwUi.again === 6
+      && cwUi.par === 4 && cwUi.hex === '#0000ff' && cwUi.secs.length === 4 && cwUi.secs.every((c) => c === 'rgb(0, 0, 255)') && /1 of the 4/.test(cwUi.note), JSON.stringify(cwUi));
+    const tog = await js(`(() => { const v = () => ({ ...window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values.cwbar });
+      const card = () => document.querySelector('.fx-card[data-fx="cwbar"]');
+      const move = (name, n) => { const f = [...card().querySelectorAll('.fader')].find((x) => x.offsetParent && x.dataset.name === name), r = f.querySelector('input[type=range]'); r.value = n; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); };
+      const text = (name) => [...card().querySelectorAll('.fader')].find((x) => x.offsetParent && x.dataset.name === name).querySelector('.fval').textContent;
+      move('Red', 77); const all = v();
+      card().querySelector('[data-sec="2"]').click(); move('Red', 200); const one = v(), t1 = text('Red');
+      card().querySelector('[data-sec="all"]').click(); const t2 = text('Red');
+      return { all: [2, 6, 10, 14].map((i) => all[i]), one: [2, 6, 10, 14].map((i) => one[i]), t1, t2, par: window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values.fx1[1] }; })()`);
+    check('one fader moves every section of a light bar together; picking a section moves only that one', JSON.stringify(tog) === JSON.stringify({ all: [77, 77, 77, 77], one: [77, 77, 200, 77], t1: '200', t2: 'mixed', par: 77 }), JSON.stringify(tog));
+    await cwDrag([[0, 0], [-0.8, 0.46]]); // back to one colour: blue
+    const cueSel = await js(`window.__msp.S.selectedCueId`);
+    await js(`document.querySelector('.cw-wheel').focus()`);
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Down' });
+    await sleep(150);
+    const nud = await cwVals();
+    check('arrow keys nudge the wheel and nothing else', nud.fx1[3] === 255 && nud.fx1[1] > 0 && nud.fx1[2] > 0 && (await js(`window.__msp.S.selectedCueId`)) === cueSel, JSON.stringify(nud.fx1));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/colour-wheel.png', img.toPNG()));
+    await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^cw/.test(f.id)); S.show.scenes = S.show.scenes.filter((x) => x.id !== 'cwtest'); }); S.selectedFixtures.clear(); S.selectedSceneId = 'rtest'; m.renderAll(); document.querySelector('#tabs button[data-tab="show"]').click(); })()`);
+    await sleep(150);
     // Import a QLC+ fixture file, then add it from the library picker: its value ranges come along.
     const qxf = fs.readFileSync(path.join(__dirname, 'fixtures', 'czgor-par.qxf'), 'utf8');
     await js(`document.querySelector('#tabs button[data-tab="patch"]').click()`);

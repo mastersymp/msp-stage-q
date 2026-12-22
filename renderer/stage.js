@@ -47,6 +47,10 @@ export function fixtureLight(fx, frame) {
       level = fog !== null ? fog / 255 : chs.length === 1 ? hi / 255 : hi > 0 ? 1 : 0;
     }
   }
+  // cyan / magenta / yellow flags take colour out of a white lamp
+  const cmy = hasColour ? [] : [get(/^cyan$/i), get(/^magenta$/i), get(/^yellow$/i)];
+  const flags = cmy.length > 0 && cmy.every((v) => v !== null) && cmy.some((v) => v > 0);
+  if (flags) { [r, g, b] = cmy.map((v) => 255 - v); level *= Math.max(r, g, b) / 255; }
   const idx = (re) => chs.map((n, i) => (re.test(String(n).trim()) ? i : -1)).filter((i) => i >= 0);
   const rs = idx(/^red( ?\d+)?$/i), gs = idx(/^green( ?\d+)?$/i), bs = idx(/^blue( ?\d+)?$/i);
   let cells = null;
@@ -56,7 +60,9 @@ export function fixtureLight(fx, frame) {
     const hasW = ws.length === rs.length; // RGBW sections: each has its own white
     cells = rs.map((ri, k) => {
       const cw = hasW ? at(ws[k]) : 0;
-      return [at(ri) + cw, at(gs[k]) + cw, at(bs[k]) + cw * 0.92].map((v) => Math.min(255, v));
+      const c = [at(ri) + cw, at(gs[k]) + cw, at(bs[k]) + cw * 0.92];
+      const over = Math.max(1, Math.max(...c) / 255); // brighter than full keeps its tint: red + white is pink
+      return c.map((v) => v / over);
     });
     // the fixture's overall colour is its sections mixed, not just the first one
     if (hasW) [r, g, b] = [0, 1, 2].map((c) => cells.reduce((sum, x) => sum + x[c], 0) / cells.length);
@@ -85,7 +91,7 @@ export function fixtureLight(fx, frame) {
     intensity,
     pan,
     tilt,
-    plain,
+    plain: plain && !flags,
     master,
     gobo,
     goboSpin: gobRot ? (gobRot / 255) * 2 : 0,
