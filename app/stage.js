@@ -47,6 +47,10 @@ export function fixtureLight(fx, frame) {
       level = fog !== null ? fog / 255 : chs.length === 1 ? hi / 255 : hi > 0 ? 1 : 0;
     }
   }
+  // cyan / magenta / yellow flags take colour out of a white lamp
+  const cmy = hasColour ? [] : [get(/^cyan$/i), get(/^magenta$/i), get(/^yellow$/i)];
+  const flags = cmy.length > 0 && cmy.every((v) => v !== null) && cmy.some((v) => v > 0);
+  if (flags) { [r, g, b] = cmy.map((v) => 255 - v); level *= Math.max(r, g, b) / 255; }
   const idx = (re) => chs.map((n, i) => (re.test(String(n).trim()) ? i : -1)).filter((i) => i >= 0);
   const rs = idx(/^red( ?\d+)?$/i), gs = idx(/^green( ?\d+)?$/i), bs = idx(/^blue( ?\d+)?$/i);
   let cells = null;
@@ -56,7 +60,9 @@ export function fixtureLight(fx, frame) {
     const hasW = ws.length === rs.length; // RGBW sections: each has its own white
     cells = rs.map((ri, k) => {
       const cw = hasW ? at(ws[k]) : 0;
-      return [at(ri) + cw, at(gs[k]) + cw, at(bs[k]) + cw * 0.92].map((v) => Math.min(255, v));
+      const c = [at(ri) + cw, at(gs[k]) + cw, at(bs[k]) + cw * 0.92];
+      const over = Math.max(1, Math.max(...c) / 255); // brighter than full keeps its tint: red + white is pink
+      return c.map((v) => v / over);
     });
     // the fixture's overall colour is its sections mixed, not just the first one
     if (hasW) [r, g, b] = [0, 1, 2].map((c) => cells.reduce((sum, x) => sum + x[c], 0) / cells.length);
@@ -85,7 +91,7 @@ export function fixtureLight(fx, frame) {
     intensity,
     pan,
     tilt,
-    plain,
+    plain: plain && !flags,
     master,
     gobo,
     goboSpin: gobRot ? (gobRot / 255) * 2 : 0,
@@ -93,6 +99,34 @@ export function fixtureLight(fx, frame) {
     cells,
     strobing,
   };
+}
+
+// Each section of a light with separately coloured sections: its pure colour and brightness (0..1).
+export function sectionLights(L) {
+  return (L.cells || []).map((c) => {
+    const mx = Math.max(c[0], c[1], c[2], 1);
+    return { rgb: c.map((v) => (v * 255) / mx), I: (L.master ?? 1) * (Math.max(c[0], c[1], c[2]) / 255) };
+  });
+}
+
+// The same sections mixed down to at most `max` neighbouring groups, so lights with lots of
+// sections stay cheap to draw. o = where the group's middle is along the light, -0.5 to 0.5.
+export function sectionGroups(sections, max) {
+  const n = sections.length, k = Math.min(n, max);
+  return Array.from({ length: k }, (_, j) => {
+    const from = Math.round((j * n) / k), to = Math.round(((j + 1) * n) / k);
+    const part = sections.slice(from, to);
+    const sum = [0, 1, 2].map((c) => part.reduce((t, x) => t + x.rgb[c] * x.I, 0) / part.length);
+    const mx = Math.max(...sum);
+    return { o: (from + to) / 2 / n - 0.5, rgb: sum.map((v) => (mx > 0 ? (v * 255) / mx : 0)), I: mx / 255 };
+  });
+}
+
+// How many separately coloured sections a fixture shows (0 = it's one colour).
+export function sectionCount(fx) {
+  if (!fx.stage || fx.stage.shape !== 'pixel') return 0;
+  const n = fixtureChannels(fx).filter((c) => /^red( ?\d+)?$/i.test(c)).length;
+  return n > 1 ? n : 0;
 }
 
 // True when the picture moves by itself with these DMX levels (strobes flashing, gobos
@@ -681,14 +715,9 @@ const rayColour = (lt, i) => (lt.L.plain ? (lt.kind === 'laser' ? LASER_COLOURS 
 // Pixel bars: each cell's colour and brightness, spread across the bar.
 function pixelCells(lt) {
   const { L } = lt;
-  const list = L.cells || Array.from({ length: 8 }, () => null);
-  const n = list.length;
-  return list.map((c, i) => {
-    const o = n > 1 ? ((i / (n - 1)) * 2 - 1) * 21 : 0;
-    if (!c) return { o, rgb: L.rgb, I: L.intensity };
-    const mx = Math.max(c[0], c[1], c[2], 1);
-    return { o, rgb: [c[0] * 255 / mx, c[1] * 255 / mx, c[2] * 255 / mx], I: (L.master ?? 1) * (Math.max(c[0], c[1], c[2]) / 255) };
-  });
+  const n = L.cells ? L.cells.length : 8;
+  const list = L.cells ? sectionLights(L) : Array.from({ length: n }, () => ({ rgb: L.rgb, I: L.intensity }));
+  return list.map((c, i) => ({ ...c, o: n > 1 ? ((i / (n - 1)) * 2 - 1) * 21 : 0 }));
 }
 const goboCopies = (L) => (L.prism ? [[-0.55, 0.25], [0.55, 0.25], [0, -0.5]] : [[0, 0]]);
 

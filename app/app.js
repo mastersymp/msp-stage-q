@@ -1,3 +1,4 @@
+import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
@@ -8,7 +9,7 @@ import { AudioEngine } from './audio.js';
 import { loopCount, loopLabel } from './loop.js';
 import { Timeline, hexA, textOn, isLayer } from './timeline.js';
 import { SILENT, addPoint, addDip, applyLightAuto, autoParams, autoTargets, hasLightAuto, laneFixtures, laneName, valueAt, volAutoGain } from './automation.js';
-import { EFFECT_TYPES, newChase, newEffect, applyChase, applyEffect, applyTimelineLayers, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
+import { EFFECT_TYPES, newChase, newEffect, applyChase, applyEffect, applyTimelineLayers, blockFades, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
 import { CHASE_PRESETS, EFFECT_PRESETS, buildChasePreset, buildEffectPreset } from './presets.js';
 import { layoutButtons, firstFree, fits, clusterOf, rowsUsed, touchGroupOf, assignTouchGroups } from './livegrid.js';
 import { LTC_RATES, parseTimecode, tcAtPosition, formatTc, LtcReader, tcToSeconds, rateInfo, renderLtc } from './ltc.js';
@@ -29,6 +30,7 @@ import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
 import { StartScreen } from './start.js';
+import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
 import { PERFORM_ACTIONS, PERFORM_BLOCKED_MENU, PERFORM_TABS, PerformPanel, wireHold } from './perform.js';
 let resizer = null;
 
@@ -38,7 +40,7 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 // ---------------------------------------------------------------- per-computer preferences
 
-const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'swap', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
+const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'swap', showStage: true, panicLights: true, checkUpdates: true, betaUpdates: false, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
 // Before 1.4.1 StageQ GO turned the splash off and saved that with any other setting, so
 // turn it back on once; after that, Settings → "Show the splash screen" is theirs to change.
@@ -153,7 +155,13 @@ const cueIndex = (id) => cues().findIndex((c) => c.id === id);
 const scenesById = () => new Map(S.show.scenes.map((s) => [s.id, s]));
 const selectedCue = () => cueById(S.selectedCueId);
 // A song that runs lights: looks, chases or effects on its timeline, or lighting automation.
-const hasLights = (c) => !!c && ((c.events || []).length > 0 || hasLightAuto(c));
+const hasLights = (c) => !!c && (isTimed(c) || (c.type === 'audio' && ((c.events || []).length > 0 || hasLightAuto(c))));
+// A lighting cue with a length plays along its own timeline, like a song without sound. Without
+// one it's a plain fade to its look.
+const isTimed = (c) => !!c && c.type === 'light' && Number(c.length) > 0;
+const hasTimeline = (c) => !!c && (c.type === 'audio' || isTimed(c));
+// What's on a cue's timeline. A lighting cue's own look comes first, at 0:00 (`fixed`: it's set in Cue info).
+const cueEvents = (c) => (isTimed(c) ? [{ id: '__own', time: 0, sceneId: c.sceneId, fade: Number(c.fade) || 0, fixed: true }, ...(c.events || [])] : c.events || []);
 
 const chasesById = () => new Map((S.show.chases || []).map((c) => [c.id, c]));
 const effectsById = () => new Map((S.show.effects || []).map((c) => [c.id, c]));
@@ -340,6 +348,7 @@ function undo() {
   S.show = JSON.parse(S.undo.pop());
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
+  for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
   markDirty(); renderAll();
   toast('Undo');
 }
@@ -349,6 +358,7 @@ function redo() {
   S.show = JSON.parse(S.redo.pop());
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
+  for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
   markDirty(); renderAll();
   toast('Redo');
 }
@@ -414,7 +424,7 @@ function addStopCue(opts = {}) {
   const type = ['pause', 'resume'].includes(opts.type) ? opts.type : 'stop';
   mutate(() => {
     const cue = { id: uid('cue'), number: nextCueNumber(), name: '', type, follow: 'none' };
-    if (type === 'stop') cue.fade = S.show.settings.stopFade;
+    cue.fade = type === 'stop' ? S.show.settings.stopFade : 1; // Pause / Resume fade too (old shows: none)
     if (opts.target) cue.target = opts.target;
     cue.name = stopCueName(cue);
     const at = S.selectedCueId ? cueIndex(S.selectedCueId) + 1 : cues().length;
@@ -436,8 +446,9 @@ function stopCueSummary(c) {
   const t = c.target && cueById(c.target);
   const what = t ? `"${t.name}"` : 'all playing audio';
   const act = stopAction(c);
-  if (act === 'pause') return `Pauses ${what} where it is. Its lighting timeline holds; other cues and Live can take over the lights. Resume it (a Resume cue, its row's ▶ button or right-click) to carry on from the same place.`;
-  if (act === 'resume') return `Resumes ${what} from where it was paused, and its lighting timeline takes the lights back.`;
+  const f = Math.max(0, Number(c.fade) || 0);
+  if (act === 'pause') return `${f > 0 ? `Fades ${what} down over ${f} s, then pauses it` : `Pauses ${what}`} where it is. Its lighting timeline holds; other cues and Live can take over the lights. Resume it (a Resume cue, its row's ▶ button or right-click) to carry on from the same place.`;
+  if (act === 'resume') return `Resumes ${what} from where it was paused${f > 0 ? `, fading back up over ${f} s` : ''}, and its lighting timeline takes the lights back.`;
   return `Fades out and stops ${what}. Lights hold.`;
 }
 
@@ -597,10 +608,19 @@ async function startCue(c, fromPos) {
     S.runs.delete(c.id); // re-insert so the newest run is last ("stop the last cue")
     S.runs.set(c.id, run);
     if (hasLights(c)) {
+      endLightRuns(c.id);
       S.lightSource = { type: 'timeline', cueId: c.id, base: Float32Array.from(S.look) };
     }
     renderCueList();
+  } else if (isTimed(c)) {
+    endLightRuns();
+    const run = audio.startSilent(c, Number(c.length), fromPos != null ? fromPos : 0, onRunEnded);
+    S.runs.delete(c.id);
+    S.runs.set(c.id, run);
+    S.lightSource = { type: 'timeline', cueId: c.id, base: Float32Array.from(S.look) };
+    renderCueList();
   } else if (c.type === 'light') {
+    endLightRuns();
     S.lightSource = {
       type: 'fade', from: Float32Array.from(S.look), target: targetFor(c.sceneId, scenesById(), S.show.fixtures),
       start: performance.now() / 1000, dur: Math.max(0, Number(c.fade) || 0), cueId: c.id,
@@ -612,7 +632,7 @@ async function startCue(c, fromPos) {
   }
   if (c.follow === 'continue') {
     fireNext(c);
-  } else if (c.follow === 'follow' && c.type !== 'audio') {
+  } else if (c.follow === 'follow' && !hasTimeline(c)) {
     // Light/stop cues "follow" once their fade completes.
     startWait(c.id, 'fade', Math.max(0, Number(c.fade) || 0), () => fireNext(c));
   }
@@ -625,12 +645,26 @@ function flash(cueId) {
   setTimeout(() => { flashing.delete(cueId); renderCueListStatus(); }, 1500);
 }
 
+// Something else takes the lights: a lighting cue that was playing along its timeline is done (it
+// has nothing left to do, and mustn't fire its auto-follow later). A paused one waits to be resumed.
+function endLightRuns(exceptId) {
+  for (const r of [...S.runs.values()]) if (r.silent && r.cueId !== exceptId && !r.paused) audio.stop(r);
+}
+
 function onRunEnded(run, why) {
   if (S.runs.get(run.cueId) !== run) return;
-  S.runs.delete(run.cueId);
-  if (S.lightSource.type === 'timeline' && S.lightSource.cueId === run.cueId) S.lightSource = { type: 'static' };
-  renderCueList();
   const c = cueById(run.cueId);
+  S.runs.delete(run.cueId);
+  if (S.lightSource.type === 'timeline' && S.lightSource.cueId === run.cueId) {
+    // The stage holds the timeline's very last moment until the next lighting change (not
+    // wherever the last tick happened to be, a few ms before it).
+    if (why === 'ended' && c) {
+      S.look = timelineLook(S.lightSource.base, cueEvents(c), run.end, scenesById(), S.show.fixtures, S.sceneCache);
+      if (hasLightAuto(c)) S.look = applyLightAuto(S.look, c.lightAuto, run.end, S.show.fixtures);
+    }
+    S.lightSource = { type: 'static' };
+  }
+  renderCueList();
   if (why === 'ended' && c && c.follow === 'follow') fireNext(c);
 }
 
@@ -662,32 +696,34 @@ function runStopCue(c) {
   if (c.target && !tgt) { toast(`${c.name}: its target cue was deleted`, 'error'); return; }
   const fade = Math.max(0, Number(c.fade) || 0);
   if (act === 'stop') { if (tgt) stopCue(tgt, fade); else stopAll(fade); }
-  else if (act === 'pause') { if (tgt) pauseCue(tgt); else for (const r of [...S.runs.values()]) pauseCue(cueById(r.cueId)); }
-  else if (tgt) resumeCue(tgt);
-  else resumeAll();
+  else if (act === 'pause') { if (tgt) pauseCue(tgt, fade); else for (const r of [...S.runs.values()]) pauseCue(cueById(r.cueId), fade); }
+  else if (tgt) resumeCue(tgt, { fade });
+  else resumeAll(fade);
 }
 
 // Pause / resume ONE cue. Its audio holds its place and its lighting timeline stops moving with it.
 // While it's paused anything else (a light cue, another song, Live) can take the lights.
 // Resuming carries on from the same place and its timeline takes the lights back.
-function pauseCue(c) {
+// `fade`: seconds to fade the audio down before it pauses (Pause cues), or back up as it resumes.
+function pauseCue(c, fade = 0) {
   const run = c && S.runs.get(c.id);
-  if (!run || run.paused || run.stopping) return false;
-  audio.pause(run);
+  if (!run || run.paused || run.pausing || run.stopping) return false;
+  run.onPaused = () => renderCueList();
+  audio.pause(run, Math.max(0, Number(fade) || 0));
   renderCueList();
   return true;
 }
-function resumeCue(c, { reclaim = true } = {}) {
+function resumeCue(c, { reclaim = true, fade = 0 } = {}) {
   const run = c && S.runs.get(c.id);
-  if (!run || !run.paused || run.stopping) return false;
-  audio.resume(run);
+  if (!run || !(run.paused || run.pausing) || run.stopping) return false;
+  audio.resume(run, Math.max(0, Number(fade) || 0));
   if (reclaim) reclaimLights(c);
   renderCueList();
   return true;
 }
-function resumeAll() {
-  const paused = [...S.runs.values()].filter((r) => r.paused && !r.stopping);
-  for (const r of paused) resumeCue(cueById(r.cueId), { reclaim: false });
+function resumeAll(fade = 0) {
+  const paused = [...S.runs.values()].filter((r) => (r.paused || r.pausing) && !r.stopping);
+  for (const r of paused) resumeCue(cueById(r.cueId), { reclaim: false, fade });
   // the newest song with a lighting timeline takes the lights back (unless one already has them)
   const owner = S.lightSource.type === 'timeline' && S.runs.get(S.lightSource.cueId);
   const withLights = paused.map((r) => cueById(r.cueId)).filter((c) => hasLights(c));
@@ -697,6 +733,7 @@ function resumeAll() {
 function reclaimLights(c) {
   if (!hasLights(c) || !S.runs.get(c.id)) return;
   if (S.lightSource.type === 'timeline' && S.lightSource.cueId === c.id) return;
+  endLightRuns(c.id);
   S.lightSource = {
     type: 'timeline', cueId: c.id, base: Float32Array.from(S.look),
     blend: { from: Float32Array.from(S.look), start: performance.now() / 1000, dur: Math.max(0, Number(S.show.settings.defaultFade) || 0) },
@@ -706,7 +743,7 @@ function reclaimLights(c) {
 function togglePauseCue(c) {
   const run = c && S.runs.get(c.id);
   if (!run) return false;
-  return run.paused ? resumeCue(c) : pauseCue(c);
+  return run.paused || run.pausing ? resumeCue(c) : pauseCue(c);
 }
 // The shortcut: the selected cue if it's playing, otherwise the cue started most recently.
 function pauseOneCue() {
@@ -830,8 +867,11 @@ function computeShowLook() {
     const run = S.runs.get(src.cueId);
     const c = cueById(src.cueId);
     if (run && c) {
-      S.look = timelineLook(src.base, c.events || [], audio.position(run), scenesById(), S.show.fixtures, S.sceneCache);
-      raw = automated(c, audio.position(run));
+      const { pos, pass } = audio.state(run);
+      // A looping lighting cue comes back to its first look from where the last time through ended.
+      if (run.silent && pass !== (src.pass || 0)) { src.pass = pass; src.base = Float32Array.from(S.look); }
+      S.look = timelineLook(src.base, cueEvents(c), pos, scenesById(), S.show.fixtures, S.sceneCache);
+      raw = automated(c, pos);
       // taking the lights back (a resumed cue): crossfade from what was on stage
       if (src.blend) {
         const k = src.blend.dur > 0 ? (performance.now() / 1000 - src.blend.start) / src.blend.dur : 1;
@@ -846,7 +886,7 @@ function computeShowLook() {
     if (c) raw = automated(c, src.pos);
   } else if (src.type === 'preview') {
     const c = cueById(src.cueId);
-    if (c) S.look = timelineLook(src.base, c.events || [], S.cursor.get(c.id) || 0, scenesById(), S.show.fixtures, S.sceneCache);
+    if (c) S.look = timelineLook(src.base, cueEvents(c), S.cursor.get(c.id) || 0, scenesById(), S.show.fixtures, S.sceneCache);
     if (c) raw = automated(c, S.cursor.get(c.id) || 0);
   }
   const ctx = fxContext();
@@ -1227,6 +1267,7 @@ function updateSandboxUi() {
 // ---------------------------------------------------------------- UI: cue list
 
 function cueDuration(c) {
+  if (isTimed(c)) return formatTime(Number(c.length), false);
   if (c.type === 'pause' || c.type === 'resume') return c.target && cueById(c.target) ? `→ ${cueById(c.target).number || ''}` : 'all';
   if (c.type !== 'audio') return c.fade ? `${c.fade}s fade` : '';
   const d = c.duration || 0;
@@ -1241,9 +1282,9 @@ function renderCueList() {
     const sel = c.id === S.selectedCueId;
     const missing = c.type === 'audio' && S.missing.has(c.file);
     const typeLabel = { audio: 'Audio', light: 'Light', stop: 'Stop', pause: 'Pause', resume: 'Resume' }[c.type];
-    const extra = c.type === 'light' ? `<span class="chip" style="background:${sceneInfo(c.sceneId).color};color:${textOn(sceneInfo(c.sceneId).color)}">${esc(sceneInfo(c.sceneId).name)}</span>`
+    const extra = c.type === 'light' ? `<span class="chip" style="background:${sceneInfo(c.sceneId).color};color:${textOn(sceneInfo(c.sceneId).color)}">${esc(sceneInfo(c.sceneId).name)}</span>${isTimed(c) && (c.events || []).length ? ` <span class="chip lt">+${c.events.length}</span>` : ''}`
       : c.type === 'audio' && (c.events || []).length ? `<span class="chip lt">${c.events.length} light${c.events.length === 1 ? '' : 's'}</span>` : '';
-    const loopChip = c.type === 'audio' && c.loop ? ` <span class="chip loop" title="Loops ${loopCount(c) === Infinity ? 'until stopped' : `(plays ${loopCount(c)} times)`}">↻${loopCount(c) === Infinity ? '' : ` ×${loopCount(c)}`}</span>` : '';
+    const loopChip = hasTimeline(c) && c.loop ? ` <span class="chip loop" title="Loops ${loopCount(c) === Infinity ? 'until stopped' : `(plays ${loopCount(c)} times)`}">↻${loopCount(c) === Infinity ? '' : ` ×${loopCount(c)}`}</span>` : '';
     return `<tr data-id="${c.id}" class="${sel ? 'sel' : ''} ${missing ? 'missing' : ''} t-${c.type} ${c.color ? 'cc' : ''}" ${c.color ? `style="--cc:${esc(c.color)}"` : ''}>
       <td class="c-sb">${sel ? '▶' : ''}</td>
       <td class="c-num" title="Double-click to change the cue number">${esc(c.number)}</td>
@@ -1333,7 +1374,7 @@ function renderCueListStatus() {
     const bar = $('.bar', tr), txt = $('.ptxt', tr);
     tr.classList.toggle('running', !!run);
     tr.classList.toggle('paused', !!run && !!run.paused);
-    const pb = $('.cpause', tr); if (pb) setText(pb, run && run.paused ? '▶' : '❚❚');
+    const pb = $('.cpause', tr); if (pb) setText(pb, run && (run.paused || run.pausing) ? '▶' : '❚❚');
     tr.classList.toggle('waiting', !run && (waitLeft(id, 'pre') != null || waitLeft(id, 'post') != null));
     tr.classList.toggle('flash', flashing.has(id));
     if (run) {
@@ -1408,11 +1449,14 @@ function renderInspector() {
     body = `<div class="grid">
         <label>Look <select data-f="sceneId">${sceneOptions(c.sceneId)}</select></label>
         <label>Fade <input data-f="fade" type="number" step="0.1" min="0" value="${c.fade}" class="num" /> s</label>
+        <label class="lighting-only" title="How long the cue plays along its timeline. Leave it blank for a plain fade to the look.">Length <input data-f="length" data-time type="text" value="${isTimed(c) ? formatTime(c.length) : ''}" placeholder="none" class="tm" /></label>
+        ${isTimed(c) ? `<label title="Start again from the top when it reaches the end"><input data-f="loop" type="checkbox" ${c.loop ? 'checked' : ''}/> Loop</label>
+        <label title="How many times it plays in all. Leave blank to loop until you stop it (or choose End loop).">Play <input data-f="loopTimes" type="number" step="1" min="2" value="${c.loopTimes || ''}" placeholder="∞" class="num" ${c.loop ? '' : 'disabled'}/> times</label>` : ''}
       </div>
-      <p class="muted">Fades the stage to this look. It takes over from any song timeline that is running.</p>`;
+      <p class="muted">${isTimed(c) ? 'Fades the stage to this look, then plays the looks, chases, effects and automation on its timeline. At the end the lights stay as they are until the next lighting change.' : 'Fades the stage to this look. It takes over from any song timeline that is running.<span class="lighting-only"> Give it a Length to play more looks and automation along a timeline.</span>'}</p>`;
   } else if (isControlCue(c)) {
     const act = stopAction(c);
-    const targets = cues().filter((x) => x.type === 'audio');
+    const targets = cues().filter(hasTimeline);
     const tgt = c.target && cueById(c.target);
     body = `<div class="grid">
         <label title="Which cue it works on">Target <select data-f="target">
@@ -1420,7 +1464,7 @@ function renderInspector() {
           ${targets.map((x) => `<option value="${x.id}" ${x.id === c.target ? 'selected' : ''}>${esc(x.number)}  ${esc(x.name)}</option>`).join('')}
           ${c.target && !tgt ? '<option value="" selected>(deleted cue)</option>' : ''}
         </select></label>
-        ${act === 'stop' ? `<label>Fade out <input data-f="fade" type="number" step="0.1" min="0" value="${c.fade}" class="num" /> s</label>` : ''}
+        <label title="${act === 'stop' ? 'Fades the audio out, then stops it' : act === 'pause' ? 'Fades the audio down, then pauses it (0 = pause at once)' : 'Fades the audio back up as it carries on (0 = at full straight away)'}">${act === 'resume' ? 'Fade in' : 'Fade out'} <input data-f="fade" type="number" step="0.1" min="0" value="${Number(c.fade) || 0}" class="num" /> s</label>
       </div>
       <p class="muted">${esc(stopCueSummary(c))}</p>`;
   }
@@ -1466,6 +1510,7 @@ function onInspectorChange(e) {
   } else if (f === 'loopTimes') v = t.value.trim() === '' ? 0 : Math.max(0, Math.floor(Number(t.value) || 0));
   else if (t.type === 'number') v = Number(t.value);
   else v = t.value;
+  if (f === 'length') v = Math.min(86400, v);
   mutate(() => {
     const autoStopName = isControlCue(c) && c.name === stopCueName(c);
     setPath(c, f, v);
@@ -1477,6 +1522,7 @@ function onInspectorChange(e) {
     }
   });
   const run = S.runs.get(c.id);
+  if (f === 'length') syncRunLength(c);
   if (run && f === 'volumeDb') audio.setVolume(run, v);
   if (run && (f === 'fadeIn' || f === 'fadeOut')) audio.setEnvelope(run, { fadeIn: c.fadeIn, fadeOut: c.fadeOut });
   if (run && (f === 'loop' || f === 'loopTimes')) audio.setLoop(run, c);
@@ -1487,8 +1533,12 @@ function onInspectorChange(e) {
 function renderTimelinePanel() {
   const c = selectedCue();
   const panel = $('#timeline-panel');
-  const isAudio = c && c.type === 'audio';
+  const timed = isTimed(c), isAudio = timed || (c && c.type === 'audio'); // has a timeline to edit
   panel.classList.toggle('disabled', !isAudio);
+  panel.classList.toggle('timed', timed);
+  $('#tl-give-length').classList.toggle('hidden', !c || c.type !== 'light' || timed || IS_WEB);
+  $('#tl-view [data-view="wave"]').textContent = c && c.type !== 'audio' && !IS_WEB ? 'Timeline' : 'Waveform';
+  if (timed && document.activeElement !== $('#tl-length')) $('#tl-length').value = formatTime(c.length);
   if (!S.tlScene || (!S.tlSceneUser && S.tlScene === '__blackout' && S.show.scenes.length) || !refExists(S.tlScene)) {
     S.tlScene = S.show.scenes[0] ? S.show.scenes[0].id : '__blackout';
   }
@@ -1503,15 +1553,17 @@ function renderTimelinePanel() {
     return;
   }
   $('#tl-title').textContent = `${IS_WEB ? 'Waveform' : tlView === 'auto' ? 'Automation' : 'Lighting timeline'}: ${c.number} ${c.name}`;
-  const peaks = audio.peaks.get(c.file);
+  const peaks = timed ? null : audio.peaks.get(c.file);
   const sameCue = timeline._cueId === c.id;
   timeline._cueId = c.id;
   timeline.selectedId = S.selectedEventId;
   timeline.cursor = S.cursor.get(c.id) || 0;
   timeline.setCue({
-    peaks, duration: (peaks && peaks.duration) || c.duration || 0, events: c.events || [],
+    peaks, duration: timed ? Number(c.length) : (peaks && peaks.duration) || c.duration || 0, events: cueEvents(c),
     info: eventInfo, startAt: c.startAt, endAt: c.endAt, fadeIn: c.fadeIn, fadeOut: c.fadeOut, volumeDb: c.volumeDb, keepView: sameCue,
-    volAuto: c.volAuto, lane: editedLane(c),
+    volAuto: timed ? null : c.volAuto, lane: editedLane(c), silent: timed,
+    hint: !timed || IS_WEB ? '' : tlView === 'auto' ? 'Double-click here, or use + Lighting line… on the left, to draw a line'
+      : (c.events || []).length ? '' : 'Double-click to add a look, chase or effect · right-click to automate',
   });
   renderEventTable();
   renderAutoList();
@@ -1526,7 +1578,8 @@ function blankTimelineFor(c) {
   }
   const act = stopAction(c);
   if (act === 'stop') return { peaks: null, events: [], duration: Math.max(1, fade), blank: { ramp: fade > 0 ? 'down' : 'none', color: '#e74c3c', label: stopCueName(c) + (fade > 0 ? `: ${fade} s fade out` : ': stops at once') } };
-  return { peaks: null, events: [], duration: 1, blank: { ramp: 'none', color: '#d4a800', label: stopCueName(c) } };
+  const verb = act === 'pause' ? `: ${fade} s fade down, then pauses` : `: ${fade} s fade back up`;
+  return { peaks: null, events: [], duration: Math.max(1, fade), blank: { ramp: fade > 0 ? (act === 'pause' ? 'down' : 'up') : 'none', color: '#d4a800', label: stopCueName(c) + (fade > 0 ? verb : act === 'pause' ? ': pauses at once' : ': carries on at once') } };
 }
 
 // ---------------------------------------------------------------- UI: automation
@@ -1538,16 +1591,16 @@ const laneColor = (l) => LANE_COLORS[String(l.param).toLowerCase()] || '#d4a800'
 const laneById = (c, id) => ((c && c.lightAuto) || []).find((l) => l.id === id);
 // The lighting line on the canvas now, or null (Waveform tab, or Volume picked in the Automation tab).
 function editedLane(c) {
-  if (tlView !== 'auto' || IS_WEB || S.autoLane === 'volume') return null;
+  if (tlView !== 'auto' || IS_WEB || (S.autoLane === 'volume' && !isTimed(c))) return null;
   const l = laneById(c, S.autoLane) || (c.lightAuto || [])[0];
   return l ? { ...l, label: laneName(l, S.show.fixtures), color: laneColor(l) } : null;
 }
 function renderAutoList() {
   const c = selectedCue();
-  if (!c || c.type !== 'audio' || IS_WEB) return;
+  if (!hasTimeline(c) || IS_WEB) return;
   const cur = timeline.lane ? timeline.lane.id : 'volume';
   const row = (id, name, color, n) => `<div class="al-row ${id === cur ? 'on' : ''}" data-lane="${esc(id)}"><button class="al-pick" title="${esc(name)}"><span class="swatch" style="background:${color};margin:0"></span><span class="nm">${esc(name)}</span><span class="n">${n || ''}</span></button>${id === 'volume' ? '' : '<button class="al-del" title="Delete this line">✕</button>'}</div>`;
-  $('#auto-list').innerHTML = row('volume', 'Volume', '#8cd2ff', (c.volAuto || []).length)
+  $('#auto-list').innerHTML = (isTimed(c) ? '' : row('volume', 'Volume', '#8cd2ff', (c.volAuto || []).length))
     + (c.lightAuto || []).map((l) => row(l.id, laneName(l, S.show.fixtures), laneColor(l), l.points.length)).join('')
     + '<button class="al-add">+ Lighting line…</button>';
 }
@@ -1563,7 +1616,7 @@ function addLaneMenu(x, y, at) {
 }
 // Show the line for these lights and this parameter, making it if this song hasn't got one. `at`: a first point there.
 function openLane(target, param, at) {
-  const c = selectedCue(); if (!c || c.type !== 'audio') return;
+  const c = selectedCue(); if (!hasTimeline(c)) return;
   let l = (c.lightAuto || []).find((o) => o.target === target && o.param === param);
   if (!l || (at != null && !l.points.length)) {
     mutate(() => {
@@ -1590,6 +1643,7 @@ function deleteLane(id) {
 function setPoints(points, { volumeDb } = {}) {
   const c = selectedCue(); if (!c) return;
   const lane = timeline.lane && laneById(c, timeline.lane.id);
+  if (!lane && isTimed(c)) return; // a lighting cue has no volume line
   mutate(() => {
     if (lane) lane.points = points;
     else { c.volAuto = points; if (volumeDb != null) c.volumeDb = volumeDb; }
@@ -1599,8 +1653,13 @@ function setPoints(points, { volumeDb } = {}) {
   renderTimelinePanel(); renderCueList();
   if (volumeDb != null) syncInspectorTrim(c);
 }
+// A lighting cue's length changed (or was taken away) while it plays.
+function syncRunLength(c) {
+  const run = c && S.runs.get(c.id); if (!run || !run.silent) return;
+  if (!isTimed(c) || !audio.setLength(run, Number(c.length))) audio.stop(run);
+}
 function syncRunVolume(c) {
-  const run = c && S.runs.get(c.id); if (!run || run.stopping) return;
+  const run = c && S.runs.get(c.id); if (!run || run.stopping || run.silent) return;
   audio.setVolume(run, Number(c.volumeDb) || 0);
   audio.setAutomation(run, c.volAuto);
 }
@@ -1654,6 +1713,16 @@ function pointMenu(i, at) {
 // Right-click on the line (or, on a lighting line, anywhere over the waveform).
 function lineMenu(p, at) {
   const c = selectedCue(), lane = timeline.lane, pts = timeline.points;
+  if (!lane && isTimed(c)) {
+    openMenu(at.x, at.y, [
+      { header: 'Lighting' },
+      { label: `Add "${refInfo(S.tlScene).name}" here`, run: () => addEventAt(p.t) },
+      '-',
+      { label: 'Automate brightness from here', run: () => openLane('all', 'bright', p.t) },
+      { label: 'Automate other lighting…', run: () => addLaneMenu(at.x, at.y, p.t) },
+    ]);
+    return;
+  }
   const dip = (ramp, hold) => {
     const val = (t, low) => (lane ? { t, v: (pts.length ? valueAt(pts, t) : 1) * (low ? 0.25 : 1) }
       : { t, db: Math.max(SILENT, 20 * Math.log10(Math.max(1e-6, volAutoGain(pts, t))) - (low ? 12 : 0)) });
@@ -1674,6 +1743,7 @@ function eventMenu(ev, at) {
     { header: eventInfo(ev).name },
     { label: 'Automate brightness from here', run: () => openLane('all', 'bright', ev.time) },
     { label: 'Automate other lighting…', run: () => addLaneMenu(at.x, at.y, ev.time) },
+    ...(isLayer(ev) ? [{ label: 'Same fade in and fade out', checked: blockFades(ev).linked, run: () => toggleFadeLink(ev) }] : []),
     '-',
     { label: 'Delete', danger: true, key: keymap.deleteItem && keymap.deleteItem[0] ? formatCombo(keymap.deleteItem[0], IS_MAC) : '', run: () => deleteEvent(ev.id) },
   ]);
@@ -1693,9 +1763,16 @@ function applyTimelineSnap() {
   $('#tl-grid').value = g;
 }
 
+const LINK_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>';
+// Link a block's fades (one time for both ends) or let them be set separately.
+function toggleFadeLink(ev) {
+  mutate(() => { if (blockFades(ev).linked) ev.fadeOut = blockFades(ev).fadeIn; else delete ev.fadeOut; }, { render: false });
+  renderTimelinePanel();
+}
+
 function renderEventTable() {
   const c = selectedCue();
-  if (!c || c.type !== 'audio') return;
+  if (!hasTimeline(c)) return;
   const evs = [...(c.events || [])].sort((a, b) => a.time - b.time);
   // no lighting on this cue yet: no empty table under the waveform
   $('#tl-events-scroll').classList.toggle('empty', !evs.length);
@@ -1706,10 +1783,11 @@ function renderEventTable() {
       <td><input data-ef="time" value="${formatTime(ev.time)}" class="tm" /></td>
       <td><span class="swatch" style="background:${info.color}"></span><select data-ef="ref">${refOptions(refOfEvent(ev))}</select></td>
       <td><input data-ef="fade" type="number" min="0" step="0.1" value="${ev.fade}" class="num" /></td>
+      <td>${layer ? `<button data-act="link-fades" class="fade-link ${blockFades(ev).linked ? 'on' : ''}" aria-pressed="${blockFades(ev).linked}" title="${blockFades(ev).linked ? 'Linked: both fades are the same, and changing one changes both. Click to set them separately.' : 'Click to link the fades (fade out becomes the same as fade in)'}">${LINK_ICON}</button><input data-ef="fadeOut" type="number" min="0" step="0.1" value="${blockFades(ev).fadeOut}" class="num" />` : ''}</td>
       <td>${layer ? `<input data-ef="length" type="number" min="0.1" step="0.1" value="${ev.length}" class="num" />` : '<span class="muted">until next</span>'}</td>
       <td><button data-act="del-ev" class="link">Delete</button> <button data-act="jump-ev" class="link">Go to</button></td>
     </tr>`;
-  }).join('') || '<tr><td colspan="5" class="muted">No lighting yet. Pick a look, chase or effect and double-click the waveform, press M, or arm ● Rec and hit 1-9 while the song plays.</td></tr>';
+  }).join('') || '<tr><td colspan="6" class="muted">No lighting yet. Pick a look, chase or effect and double-click the waveform, press M, or arm ● Rec and hit 1-9 while the song plays.</td></tr>';
 }
 
 // Apply a ref ('scene id' | '__blackout' | 'chase:id' | 'fx:id') to a timeline event.
@@ -1726,12 +1804,13 @@ function setEventRef(ev, ref, cue) {
   } else {
     ev.sceneId = ref;
     delete ev.length;
+    delete ev.fadeOut;
   }
 }
 
 function addEventAt(time, ref) {
   const c = selectedCue();
-  if (!c || c.type !== 'audio') return;
+  if (!hasTimeline(c)) return;
   const r = ref || S.tlScene || (S.show.scenes[0] && S.show.scenes[0].id);
   if (!r || (!refExists(r))) { toast('Create a look in the Scenes & FX tab first', 'error'); return; }
   const fade = Math.max(0, Number($('#tl-fade').value) || 0);
@@ -1761,7 +1840,7 @@ function setPreview(on) {
   S.preview = on;
   $('#tl-preview').checked = on;
   const c = selectedCue();
-  if (on && c && c.type === 'audio' && !S.runs.size) {
+  if (on && hasTimeline(c) && !S.runs.size) {
     S.lightSource = { type: 'preview', cueId: c.id, base: new Float32Array(S.look.length) };
   } else if (!on && S.lightSource.type === 'preview') {
     S.lightSource = { type: 'static' };
@@ -1987,8 +2066,6 @@ function renderSceneEditor() {
     el.innerHTML = `<div class="empty">Patch some fixtures first (Patch tab), then build looks here.</div>`;
     return;
   }
-  const quick = [['Red', '#ff0000'], ['Orange', '#ff7a00'], ['Yellow', '#ffd000'], ['Green', '#00ff00'], ['Cyan', '#00ffff'], ['Blue', '#0000ff'], ['Magenta', '#ff00ff'], ['White', '#ffffff']];
-  const allSel = S.show.fixtures.every((f) => S.selectedFixtures.has(f.id));
   el.innerHTML = `
     <div class="scene-head">
       <input id="scene-name" value="${esc(sc.name)}" class="cname" />
@@ -1996,35 +2073,146 @@ function renderSceneEditor() {
       <label class="live ${S.sceneLive ? 'on' : ''}" title="Also send this to the real lights (the stage view on the right always shows it)"><input type="checkbox" id="scene-live" ${S.sceneLive ? 'checked' : ''}/> Send to rig</label>
       <button id="scene-clear">Clear look</button>
     </div>
-    <div class="scene-tools">
-      <label><input type="checkbox" id="fx-all" ${allSel ? 'checked' : ''}/> Select all</label>
-      <span class="muted">Selected fixtures:</span>
-      ${quick.map(([n, c]) => `<button class="qc" data-color="${c}" title="${n}" style="background:${c}"></button>`).join('')}
-      <label title="Sets only the dimmer of the selected fixtures (fixtures with no dimmer channel: their colour, kept the same hue)">Dimmer <input type="range" id="sel-int" min="0" max="100" value="100" data-default="100" data-unit="%" /></label>
-      <button id="sel-full">Full</button><button id="sel-off">Off</button>
-      <span class="rm-group" title="Take one thing out of the look for the selected fixtures; everything else stays">Remove
-        <button data-rm="colour">Colour</button><button data-rm="dimmer">Dimmer</button><button data-rm="position">Position</button><button data-rm="all" class="danger">All</button></span>
-    </div>
+    ${colourPanel(sc)}
     <div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look ("–"), so those channels are left to whatever else is running; that's different from 0, which sets the channel to 0. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look); the ✕ under a fader takes just that one out. Dimmers show as ${prefs.dimmerRaw ? 'DMX 0-255 (Settings → Appearance switches to %)' : '% (0% = DMX 0, 100% = DMX 255)'}. Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>
     <div id="param-edit" class="param-edit muted small"></div>
     <div id="fixture-cards">
       ${S.show.fixtures.map((fx) => fixtureCard(fx, sc)).join('')}
     </div>`;
+  refreshFaderLabels(sc);
+}
+
+// ---- colour wheel: colour and dimmer for the ticked fixtures
+
+const tickedFixtures = () => S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
+const wheelSections = new Set(); // light bar sections the wheel and faders work on; empty = all of them together
+const everyFader = new Set();    // light bars showing each section's own faders instead of one set (fixture ids)
+
+const sectionsIn = (list) => Math.max(0, ...list.map((f) => colourChannels(fixtureChannels(f)).sections));
+// The picked sections as a Set, or null for the whole light.
+function pickedSections(list = tickedFixtures()) {
+  const n = sectionsIn(list);
+  const on = n > 1 ? [...wheelSections].filter((k) => k < n) : [];
+  return on.length ? new Set(on) : null;
+}
+const lookValues = (sc, fx) => (sc.values && sc.values[fx.id]) || {};
+
+// A light bar shows one set of colour faders for the picked sections. Which channels fader `i` of
+// `fx` moves on fixture `to`, or null when it only moves itself.
+const togetherChannels = (fx, i, to = fx) => (everyFader.has(fx.id) ? null : linkedChannels(fixtureChannels(fx), i, fixtureChannels(to), pickedSections([fx])));
+// The set's faders are the first picked section's; the other sections' are hidden.
+const faderHidden = (fx, i) => { const at = togetherChannels(fx, i); return !!at && at[0] !== i; };
+const sectionButtons = (n, only) => `<button data-sec="all" class="${only ? '' : 'on'}">All</button>
+          ${Array.from({ length: n }, (_, k) => `<button data-sec="${k}" class="${only && only.has(k) ? 'on' : ''}"><i></i>${k + 1}</button>`).join('')}`;
+
+// What the wheel shows: the colour of the first ticked fixture that has the picked section.
+function wheelColour(sc, list, only) {
+  const k = only ? Math.min(...only) : 0;
+  const fx = list.find((f) => { const n = colourChannels(fixtureChannels(f)).sections; return n > k && (!only || n > 1); });
+  return fx ? readColour(fixtureChannels(fx), lookValues(sc, fx), k) : null;
+}
+// Dimmer slider position: the first ticked fixture's dimmer, or its brightest colour if it has none.
+function wheelDimmer(sc, list) {
+  for (const fx of list) {
+    const chs = fixtureChannels(fx), v = lookValues(sc, fx);
+    const dim = chs.findIndex(isDimmerChannel);
+    const at = dim >= 0 ? [dim] : colourChannels(chs).mode === 'rgb' ? colourFaders(chs) : [];
+    const set = at.filter((i) => v[i] !== undefined);
+    if (set.length) return dmxToPct(Math.max(...set.map((i) => v[i])));
+  }
+  return 100;
+}
+function wheelExtra(sc, list, name, only) {
+  for (const fx of list) { const i = extraChannels(fixtureChannels(fx), name, only)[0]; if (i !== undefined) return lookValues(sc, fx)[i] ?? 0; }
+  return 0;
+}
+
+function colourPanel(sc) {
+  const list = tickedFixtures();
+  const chans = list.map((f) => colourChannels(fixtureChannels(f)));
+  const mixers = chans.filter((c) => c.mode).length;
+  const n = sectionsIn(list), only = pickedSections(list);
+  const extras = ['White', 'Amber', 'UV', 'Lime', 'Warm white', 'Cool white'].filter((x) => list.some((f) => extraChannels(fixtureChannels(f), x, only).length));
+  const note = !list.length ? 'Tick the fixtures you want to colour, below.'
+    : !mixers ? `${list.length === 1 ? "This light doesn't" : "These lights don't"} mix colours, so the wheel is off.`
+      : mixers < list.length ? `${list.length - mixers} of the ${list.length} ticked don't mix colours, so the wheel skips ${list.length - mixers === 1 ? 'it' : 'them'}.` : '';
+  return `<div id="colour-panel" class="${mixers ? '' : 'off'}">
+      <div class="cw-wheel" tabindex="${mixers ? 0 : -1}" role="group" aria-label="Colour wheel" title="Drag to pick a colour: round for the colour, towards the middle for white. Arrow keys nudge it."><span class="cw-dot hidden"></span></div>
+      <div class="cw-side">
+        <div class="cw-row">
+          <label><input type="checkbox" id="fx-all" ${list.length === S.show.fixtures.length ? 'checked' : ''}/> Select all</label>
+          <span class="muted">${list.length} of ${S.show.fixtures.length} ticked</span>
+          <span class="cw-now"><span class="cw-chip"></span><input class="cw-hex" size="8" maxlength="7" spellcheck="false" placeholder="#rrggbb" title="Type a colour code, such as #ff7a00" ${mixers ? '' : 'disabled'} /></span>
+        </div>
+        ${n > 1 ? `<div class="cw-row cw-secs" title="Which sections of the light bar the wheel colours. Click several to colour them together."><span class="muted">Sections</span>
+          ${sectionButtons(n, only)}</div>` : ''}
+        <div class="cw-row">
+          <label title="Sets only the dimmer of the selected fixtures (fixtures with no dimmer channel: their colour, kept the same hue)">Dimmer <input type="range" id="sel-int" min="0" max="100" value="${wheelDimmer(sc, list)}" data-default="100" data-unit="%" /></label>
+          <button id="sel-full">Full</button><button id="sel-off">Off</button>
+        </div>
+        ${extras.length ? `<div class="cw-row cw-extras">${extras.map((x) => `<label title="${x === 'White' ? 'The white LEDs. The wheel sets this for pale colours; move it to add more or less' : `Adds the ${x} LEDs to the colour. The wheel leaves this where you put it`}">${x} <input type="range" class="cw-x" data-x="${x}" min="0" max="255" value="${wheelExtra(sc, list, x, only)}" data-default="0" /></label>`).join('')}</div>` : ''}
+        <div class="cw-row">
+          <span class="rm-group" title="Take one thing out of the look for the selected fixtures; everything else stays">Remove
+            <button data-rm="colour">Colour</button><button data-rm="dimmer">Dimmer</button><button data-rm="position">Position</button><button data-rm="all" class="danger">All</button></span>
+        </div>
+        ${note ? `<div class="muted small cw-note">${note}</div>` : ''}
+      </div>
+    </div>`;
+}
+
+// Move the wheel's dot, code, sliders and section colours to match the look.
+function refreshColourPanel(sc) {
+  const el = $('#colour-panel'); if (!el) return;
+  const list = tickedFixtures(), only = pickedSections(list);
+  const c = wheelColour(sc, list, only);
+  const lit = !!c && c.level > 0;
+  const dot = $('.cw-dot', el);
+  dot.classList.toggle('hidden', !lit);
+  if (lit) {
+    const p = hsToPoint(rgbToHs(c.rgb));
+    dot.style.left = `${50 + p.x * 50}%`; dot.style.top = `${50 + p.y * 50}%`; dot.style.background = toHex(c.rgb);
+  }
+  $('.cw-chip', el).style.background = lit ? toHex(c.rgb) : '';
+  const hex = $('.cw-hex', el); if (document.activeElement !== hex) hex.value = lit ? toHex(c.rgb) : '';
+  const slide = (r, v) => { if (r && document.activeElement !== r) r.value = v; };
+  slide($('#sel-int', el), wheelDimmer(sc, list));
+  for (const r of $$('.cw-x', el)) slide(r, wheelExtra(sc, list, r.dataset.x, only));
+  for (const b of $$('.cw-secs [data-sec] i', el)) {
+    const s = wheelColour(sc, list, new Set([Number(b.parentElement.dataset.sec)]));
+    b.style.background = s && s.level ? toHex(s.rgb) : '';
+  }
+  for (const card of $$('#fixture-cards .fx-card')) {
+    const fx = S.show.fixtures.find((f) => f.id === card.dataset.fx); if (!fx) continue;
+    const chs = fixtureChannels(fx), v = lookValues(sc, fx);
+    $$('.cw-secs i', card).forEach((i, k) => { const s = readColour(chs, v, k); i.style.background = s && s.level ? toHex(s.rgb) : ''; });
+    const pick = $('.fx-color', card); if (pick && document.activeElement !== pick) pick.value = cardColour(chs, v);
+  }
+}
+function redrawColourPanel(sc) {
+  const el = $('#colour-panel'); if (!el) return;
+  el.outerHTML = colourPanel(sc);
+  refreshColourPanel(sc);
+}
+// The colour button on a fixture's card: its colour at the brightness its faders are at.
+function cardColour(chs, v) {
+  const c = readColour(chs, v);
+  return c ? toHex(c.rgb.map((x) => (x * c.level) / 255)) : '#000000';
 }
 
 function fixtureCard(fx, sc) {
   const chs = fixtureChannels(fx);
   const vals = (sc.values && sc.values[fx.id]) || {};
-  const ri = chs.findIndex((n) => /^red$/i.test(n)), gi = chs.findIndex((n) => /^green$/i.test(n)), bi = chs.findIndex((n) => /^blue$/i.test(n));
-  const hasRgb = ri >= 0 && gi >= 0 && bi >= 0;
-  const hex = hasRgb ? `#${[ri, gi, bi].map((i) => (vals[i] ?? 0).toString(16).padStart(2, '0')).join('')}` : '';
+  const col = colourChannels(chs);
   const sel = S.selectedFixtures.has(fx.id);
   return `<div class="fx-card ${sel ? 'sel' : ''}" data-fx="${fx.id}">
     <div class="fx-head">
       <label><input type="checkbox" class="fx-sel" ${sel ? 'checked' : ''}/> <b>${esc(fx.name)}</b></label>
       <span class="muted">@${addrText(fx)}</span>
-      ${hasRgb ? `<input type="color" class="fx-color" value="${hex}" title="Set colour" />` : ''}
+      ${col.mode ? `<input type="color" class="fx-color" value="${cardColour(chs, vals)}" title="Set colour" />` : ''}
     </div>
+    ${col.sections > 1 ? `<div class="cw-secs" title="Which sections the colour faders and the wheel change. All moves every section together; click several numbers to move just those.">
+      <span class="muted">Sections</span> ${sectionButtons(col.sections, pickedSections([fx]))}
+      <button class="link fx-every">${everyFader.has(fx.id) ? 'One set of faders' : `Show all ${colourFaders(chs).length} faders`}</button></div>` : ''}
     <div class="faders">
       ${isMover(fx) ? positionPad(fx, sc) : ''}
       ${chs.map((n, i) => {
@@ -2032,7 +2220,7 @@ function fixtureCard(fx, sc) {
         const rg = channelRanges(fx, i);
         const cur = inc ? rangeAt(rg, vals[i]) : -1;
         const pct = isDimmerChannel(n) && !prefs.dimmerRaw;
-        return `<div class="fader ${inc ? 'inc' : ''} ${rg ? 'ranged' : ''}" data-name="${esc(n)}">
+        return `<div class="fader ${inc ? 'inc' : ''} ${rg ? 'ranged' : ''} ${faderHidden(fx, i) ? 'hidden' : ''}" data-name="${esc(n)}">
           <span class="fval" data-ch="${i}" title="Click to type a value (${pct ? '0-100%' : '0-255'}). Leave it empty, or Alt-click, to take it out of the look">${inc ? chValueText(n, vals[i]) : '–'}</span>
           <input type="range" orient="vertical" min="0" max="255" value="${vals[i] ?? 0}" data-ch="${i}" data-default="${(fx.defaults && fx.defaults[i]) ?? 0}" ${rg ? `title="${esc(rg.map(([a, b, l]) => `${a}-${b} ${l}`).join('\n'))}"` : ''} />
           <span class="fname" title="${esc(n)}">${esc(n)}</span>
@@ -2079,6 +2267,13 @@ function setSceneChannel(sc, fx, ci, value, opts = {}) {
   const name = fixtureChannels(fx)[ci];
   const targets = S.selectedFixtures.has(fx.id) && !opts.only ? S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)) : [fx];
   for (const t of targets) {
+    const together = togetherChannels(fx, ci, t);
+    if (together) { // one fader for several sections of a light bar
+      if (!together.length) continue;
+      const v = ((sc.values = sc.values || {})[t.id] = sc.values[t.id] || {});
+      for (const i of together) { if (value === null) delete v[i]; else v[i] = value; }
+      continue;
+    }
     // same place first, so section 3's Red moves section 3 on the other bars too
     const same = (n) => String(n || '').toLowerCase() === name.toLowerCase();
     const chs = fixtureChannels(t);
@@ -2091,19 +2286,12 @@ function setSceneChannel(sc, fx, ci, value, opts = {}) {
   }
 }
 
-function applyColorToFixtures(sc, fxList, hex) {
-  const n = parseInt(hex.slice(1), 16);
-  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+// rgb: [r, g, b], 0-255. opts: see setColour. Lights that can't mix colours are left alone.
+function applyColorToFixtures(sc, fxList, rgb, opts) {
+  sc.values = sc.values || {};
   for (const fx of fxList) {
-    const chs = fixtureChannels(fx);
-    sc.values = sc.values || {};
-    const v = (sc.values[fx.id] = sc.values[fx.id] || {});
-    const set = (re, val) => chs.forEach((c, i) => { if (re.test(c)) v[i] = val; });
-    const isWhite = rgb[0] === 255 && rgb[1] === 255 && rgb[2] === 255;
-    const hasW = chs.some((c) => /^white$/i.test(c));
-    if (isWhite && hasW) { set(/^red$/i, 0); set(/^green$/i, 0); set(/^blue$/i, 0); set(/^white$/i, 255); }
-    else { set(/^red$/i, rgb[0]); set(/^green$/i, rgb[1]); set(/^blue$/i, rgb[2]); if (hasW) set(/^white$/i, 0); }
-    if (chs.some((c) => /^(dimmer|intensity)$/i.test(c)) && v[chs.findIndex((c) => /^(dimmer|intensity)$/i.test(c))] === undefined) set(/^(dimmer|intensity)$/i, 255);
+    const v = sc.values[fx.id] || {};
+    if (setColour(fixtureChannels(fx), v, rgb, opts)) sc.values[fx.id] = v;
   }
 }
 
@@ -2653,6 +2841,7 @@ function userFixtures() {
 }
 async function importFixtureText(name, text) {
   const f = importFixtureFile(name, text);
+  for (const m of f.modes) if (m.d) m.d = Object.fromEntries(Object.entries(m.d).map(([i, v]) => [i, Number(v) || 0]));
   const mine = userFixtures().filter((x) => x.k !== f.k);
   mine.unshift(f);
   localStorage.setItem('msp-user-fixtures', JSON.stringify(mine));
@@ -2670,7 +2859,7 @@ async function renderLibResults() {
   const hits = lib.filter((f) => (!patchUi.cat || f.cat.includes(patchUi.cat))
     && words.every((w) => `${f.m} ${f.n}`.toLowerCase().includes(w)));
   $('#lib-count').textContent = `${hits.length} of ${lib.length} fixtures`;
-  sel.innerHTML = hits.slice(0, 300).map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
+  sel.innerHTML = hits.map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
   if (!hits.some((f) => f.k === patchUi.key)) { patchUi.key = hits[0] ? hits[0].k : ''; patchUi.mode = 0; if (sel.options[0]) sel.options[0].selected = true; }
   renderLibDetail();
 }
@@ -2866,10 +3055,12 @@ async function renderSettings() {
       </div>`, 'Saved on this computer.')}
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
     ${sec('about', 'About', `
-      <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')} by MasterSym Productions</p>
+      <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')}<span id="about-beta">${betaTag()}</span> by MasterSym Productions</p>
       <p class="muted small">${IS_WEB ? 'Audio cue playback for tablets, and a Remote for StageQ on your computer.' : 'Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC.'} <button class="link" id="open-help">Open the How to Use guide</button></p>
       <p class="muted small lighting-only">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
       <label><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
+      <br class="lighting-only" /><label class="lighting-only" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
+      <br class="lighting-only" /><label class="lighting-only" title="Sends a random ID, the StageQ version and Mac or Windows. No names, no show details."><input type="checkbox" id="pref-usageCount" ${P.usageCount === true ? 'checked' : ''}/> Count this computer as using StageQ (anonymous, about once a day)</label>
       <p><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
       <p><button id="set-report-bug">Report a bug…</button> <button id="set-show-log" class="link lighting-only">Show log file</button></p>
       <p class="muted small lighting-only">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
@@ -3472,6 +3663,7 @@ function chaseTick() {
   // Lights only: hold the last look when timecode stops.
   if (!hit) { if (S.lightSource.type === 'chase' && t == null) S.lightSource = { type: 'static' }; return; }
   if (S.lightSource.type !== 'chase' || S.lightSource.cueId !== hit.c.id) {
+    endLightRuns();
     S.lightSource = { type: 'chase', cueId: hit.c.id, base: Float32Array.from(S.look), pos: hit.pos };
   } else S.lightSource.pos = hit.pos;
 }
@@ -3668,7 +3860,7 @@ function uiLoop() {
   }
   // the waveform and Cue info follow the selected cue (StageQ GO too)
   if (S.performing) tickPerform();
-  else if (sel && sel.type === 'audio') {
+  else if (hasTimeline(sel)) {
     const run = S.runs.get(sel.id);
     timeline.setPlayhead(run ? audio.position(run) : S.lightSource.type === 'chase' && S.lightSource.cueId === sel.id ? S.lightSource.pos : null);
   }
@@ -3679,7 +3871,7 @@ function uiLoop() {
   const songLoaded = runs.length > 0;
   $('#tl-preview-wrap').classList.toggle('dim', songLoaded);
   $('#tl-following').classList.toggle('hidden', !songLoaded);
-  if (songLoaded) setText($('#tl-following'), runs.every((r) => r.paused) ? 'Paused: lights follow the song position' : 'Playing: lights follow the song');
+  if (songLoaded) setText($('#tl-following'), runs.every((r) => r.silent) ? (runs.every((r) => r.paused) ? 'Paused: lights follow the position' : 'Playing: lights follow the timeline') : runs.every((r) => r.paused) ? 'Paused: lights follow the song position' : 'Playing: lights follow the song');
   renderCueListStatus();
   updateMonitor();
   updateLiveUi();
@@ -3702,6 +3894,7 @@ const moreOutputsFrom = (settings) => (Array.isArray(settings?.moreOutputs) ? se
 
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
+  data = tidyShow(data);
   stopAll(0);
   const base = newShow();
   S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [], labels: Array.isArray(data.stage?.labels) ? data.stage.labels : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
@@ -3874,6 +4067,7 @@ async function loadLightingTemplate(intoNewShow = false) {
   if (!r) return false;
   const bad = checkTemplate(r.data);
   if (bad) { toast(bad, 'error'); return false; }
+  r.data = tidyShow(r.data);
   const name = stripExt(basename(r.path));
   const preview = applyTemplate(newShow(), r.data).counts;
   if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
@@ -4000,7 +4194,7 @@ function runAction(id, e) {
       else deleteSelectedCue();
       return true;
     case 'addLook':
-      if (c && c.type === 'audio') addEventAt(currentTimeForCue(c));
+      if (hasTimeline(c)) addEventAt(currentTimeForCue(c));
       return true;
   }
   return false;
@@ -4031,6 +4225,7 @@ function onKey(e) {
   if (!$('#bug-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeBugReport(); } return; }
   if (!$('#help').classList.contains('hidden') && e.key === 'Escape' && !e.repeat) { e.preventDefault(); closeHelp(); return; }
   if (startScreen && startScreen.isOpen()) { startScreen.onKey(e); return; }
+  if (/^Arrow/.test(e.key) && e.target.classList && e.target.classList.contains('cw-wheel') && !e.metaKey && !e.ctrlKey && !e.altKey) return; // nudges the colour wheel
   const combo = comboFromEvent(e);
   const action = findAction(keymap, combo);
   if (isTyping(e)) {
@@ -4053,7 +4248,7 @@ function onKey(e) {
     const c = selectedCue();
     // Drop on the cue that's driving the lights, else the selected one.
     const target = S.lightSource.type === 'timeline' ? cueById(S.lightSource.cueId) : c;
-    if (sc && target && target.type === 'audio') {
+    if (sc && hasTimeline(target)) {
       if (target.id !== S.selectedCueId) { S.selectedCueId = target.id; renderAll(); }
       addEventAt(currentTimeForCue(target), sc.id);
       toast(`${sc.name} @ ${formatTime(currentTimeForCue(target))}`);
@@ -4110,14 +4305,15 @@ function refreshKeymapSection() {
 
 function openHelp(sectionId) {
   const h = $('#help');
+  const sections = HELP_SECTIONS.filter((s) => !(IS_WEB && s.computerOnly));
   if (!h.dataset.built) {
-    $('#help-toc').innerHTML = HELP_SECTIONS.map((s) => `<button data-help="${s.id}">${esc(s.title)}</button>`).join('')
+    $('#help-toc').innerHTML = sections.map((s) => `<button data-help="${s.id}">${esc(s.title)}</button>`).join('')
       + `<button data-help="__keys">Keyboard shortcuts</button>`;
     h.dataset.built = '1';
   }
   const keysHtml = `<h2 id="help-__keys">Keyboard shortcuts</h2><p class="muted">Change these in Settings → Keyboard shortcuts.</p>
     <table class="keys">${ACTIONS.map((a) => `<tr><td class="kl">${esc(a.label)}</td><td>${(keymap[a.id] || []).map((k) => `<span class="kbd">${esc(formatCombo(k, IS_MAC))}</span>`).join(' ') || '<span class="muted">none</span>'}</td></tr>`).join('')}</table>`;
-  $('#help-body').innerHTML = HELP_SECTIONS.map((s) => `<h2 id="help-${s.id}">${esc(s.title)}</h2>${s.html}`).join('') + keysHtml;
+  $('#help-body').innerHTML = sections.map((s) => `<h2 id="help-${s.id}">${esc(s.title)}</h2>${s.html}`).join('') + keysHtml;
   h.classList.remove('hidden');
   if (sectionId) $(`#help-${sectionId}`)?.scrollIntoView();
   else $('#help-body').scrollTop = 0;
@@ -4264,6 +4460,7 @@ function wireEvents() {
         audio.seek(run, t);
         // seeking a cue makes its timeline drive the lights again
         if (hasLights(c) && !(S.lightSource.type === 'timeline' && S.lightSource.cueId === c.id)) {
+          endLightRuns(c.id);
           S.lightSource = { type: 'timeline', cueId: c.id, base: Float32Array.from(S.look) };
         }
       } else {
@@ -4322,7 +4519,10 @@ function wireEvents() {
       if (timeline.lane) { const l = laneById(c, timeline.lane.id); if (l) l.points = before; } else c.volAuto = before; // so undo records the line before the drag
       setPoints(pts);
     },
-    onAddAt: (t) => addEventAt(t),
+    onAddAt: (t, e) => {
+      if (tlView === 'auto' && isTimed(selectedCue())) addLaneMenu(e.clientX, e.clientY, t); // no line yet: pick one
+      else addEventAt(t);
+    },
     onEditEvent: (id) => { S.selectedEventId = id; renderEventTable(); const inp = $(`#tl-events tr[data-ev="${id}"] select`); inp && inp.focus(); },
   });
   timeline.follow = timeline.followPref = prefs.followPlayhead;
@@ -4333,6 +4533,23 @@ function wireEvents() {
     const row = e.target.closest('.al-row'); if (!row) return;
     if (e.target.closest('.al-del')) { deleteLane(row.dataset.lane); return; }
     S.autoLane = row.dataset.lane; renderTimelinePanel();
+  });
+  const setLength = (v) => {
+    const c = selectedCue(); if (!c || c.type !== 'light') return;
+    mutate(() => { c.length = Math.min(86400, v); });
+    syncRunLength(c);
+  };
+  $('#tl-give-length').addEventListener('click', () => {
+    const c = selectedCue(); if (!c || c.type !== 'light') return;
+    setLength(Math.max(30, Math.ceil((Number(c.fade) || 0) * 2)));
+    if (tlView === 'info') return;
+    $('#tl-length').focus(); $('#tl-length').select();
+  });
+  $('#tl-length').addEventListener('change', (e) => {
+    const v = e.target.value.trim() === '' ? 0 : parseTime(e.target.value);
+    if (isNaN(v)) { toast('Use m:ss.xx or seconds', 'error'); e.target.value = formatTime(selectedCue().length); return; }
+    setLength(v);
+    if (v) e.target.value = formatTime(v);
   });
   $('#tl-view').addEventListener('click', (e) => { if (e.target.dataset.view) setTlView(e.target.dataset.view); });
   applyInspectorPos();
@@ -4349,7 +4566,7 @@ function wireEvents() {
   $('#tl-add').addEventListener('click', () => { const c = selectedCue(); if (c) addEventAt(currentTimeForCue(c)); });
   $('#tl-record').addEventListener('click', () => { S.record = !S.record; toast(S.record ? 'Record armed: press 1-9 to drop looks at the playhead' : 'Record off'); });
   $('#tl-preview').addEventListener('change', (e) => setPreview(e.target.checked));
-  $('#tl-play-cursor').addEventListener('click', () => { const c = selectedCue(); if (c && c.type === 'audio') fireCue(c, S.cursor.get(c.id) || 0); });
+  $('#tl-play-cursor').addEventListener('click', () => { const c = selectedCue(); if (hasTimeline(c)) fireCue(c, S.cursor.get(c.id) || 0); });
   $('#tl-zoom-in').addEventListener('click', () => timeline.zoom(1 / 1.5, timeline.playhead ?? undefined));
   $('#tl-zoom-out').addEventListener('click', () => timeline.zoom(1.5, timeline.playhead ?? undefined));
   $('#tl-fit').addEventListener('click', () => timeline.fit());
@@ -4359,11 +4576,12 @@ function wireEvents() {
     const tr = e.target.closest('tr[data-ev]'); const c = selectedCue();
     if (!tr || !c) return;
     const ev = (c.events || []).find((x) => x.id === tr.dataset.ev);
-    const f = e.target.dataset.ef;
+    let f = e.target.dataset.ef;
     if (!ev || !f) return;
     let v = e.target.value;
     if (f === 'time') { v = parseTime(v); if (isNaN(v)) { toast('Use m:ss.xx or seconds', 'error'); renderEventTable(); return; } }
-    if (f === 'fade') v = Math.max(0, Number(v) || 0);
+    if (f === 'fade' || f === 'fadeOut') v = Math.max(0, Number(v) || 0);
+    if (f === 'fadeOut' && blockFades(ev).linked) f = 'fade'; // linked: either one changes both
     if (f === 'length') v = Math.max(0.1, Number(v) || 1);
     if (f === 'ref') mutate(() => setEventRef(ev, v, c), { render: false });
     else mutate(() => { ev[f] = v; }, { render: false });
@@ -4374,6 +4592,7 @@ function wireEvents() {
     if (!tr || !c) return;
     S.selectedEventId = tr.dataset.ev; S.focus = 'timeline';
     const ev = (c.events || []).find((x) => x.id === tr.dataset.ev);
+    if (e.target.closest('[data-act="link-fades"]')) { if (ev) toggleFadeLink(ev); return; }
     if (e.target.dataset.act === 'del-ev') { deleteEvent(tr.dataset.ev); return; }
     if (e.target.dataset.act === 'jump-ev' && ev) {
       const run = S.runs.get(c.id);
@@ -4497,13 +4716,46 @@ function wireEvents() {
     mutate(() => { for (const t of sceneMovers(fx)) setScenePanTilt(sc, t, 0.5, 0.5); }, { render: false });
     renderSceneEditor();
   });
+  // colour wheel: drag to colour the ticked fixtures
+  let wheelDrag = null;
+  const wheelSet = (e) => {
+    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc || !wheelDrag) return;
+    const r = wheelDrag.getBoundingClientRect();
+    const { h, s } = pointToHs(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
+    applyColorToFixtures(sc, tickedFixtures(), hsToRgb(h, s), { only: pickedSections(), keepLevel: true });
+    S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+  };
+  ed.addEventListener('pointerdown', (e) => {
+    const wheel = e.target.closest('.cw-wheel'); if (!wheel || e.button || S.looksMode !== 'scenes') return;
+    e.preventDefault();
+    if (!sectionsIn(tickedFixtures())) { toast(S.selectedFixtures.size ? "The ticked fixtures don't mix colours" : 'Tick some fixtures first'); return; }
+    S.undo.push(snapshot()); S.redo = [];
+    wheelDrag = wheel; wheel.focus();
+    try { wheel.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    wheelSet(e);
+  });
+  ed.addEventListener('pointermove', (e) => { if (wheelDrag) wheelSet(e); });
+  for (const end of ['pointerup', 'pointercancel']) ed.addEventListener(end, () => { wheelDrag = null; });
+  ed.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
+    if (!step || !e.target.classList.contains('cw-wheel') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc) return;
+    e.preventDefault(); e.stopPropagation();
+    const list = tickedFixtures(), only = pickedSections(list), c = wheelColour(sc, list, only);
+    const at = c && c.level ? rgbToHs(c.rgb) : { h: 0, s: 0 };
+    const rgb = hsToRgb((at.h + step[0] + 360) % 360, Math.max(0, Math.min(1, at.s + step[1])));
+    mutate(() => applyColorToFixtures(sc, list, rgb, { only, keepLevel: true }), { render: false });
+    S.sceneCache.clear(); refreshFaderLabels(sc);
+  });
   // say which fixture + parameter the fader you're on changes
   const showParam = (e) => {
     const f = e.target.closest && e.target.closest('.fader'); const card = f && f.closest('.fx-card');
     const out = $('#param-edit'); if (!out || !f || !card) return;
     const fx = S.show.fixtures.find((x) => x.id === card.dataset.fx); if (!fx) return;
     const many = S.selectedFixtures.has(fx.id) && S.selectedFixtures.size > 1;
-    out.textContent = `Editing: ${fx.name} · ${f.dataset.name}${many ? ` (and the same channel on ${S.selectedFixtures.size - 1} other selected fixture${S.selectedFixtures.size === 2 ? '' : 's'})` : ''}`;
+    const secs = togetherChannels(fx, $$('.fader', card).indexOf(f)), only = pickedSections([fx]);
+    const where = !secs ? '' : only ? ` · section${only.size > 1 ? 's' : ''} ${[...only].sort((a, b) => a - b).map((k) => k + 1).join(', ')}` : ` · all ${secs.length} sections together`;
+    out.textContent = `Editing: ${fx.name} · ${f.dataset.name}${where}${many ? ` (and the same channel on ${S.selectedFixtures.size - 1} other selected fixture${S.selectedFixtures.size === 2 ? '' : 's'})` : ''}`;
   };
   ed.addEventListener('focusin', showParam);
   ed.addEventListener('pointerdown', showParam);
@@ -4523,11 +4775,20 @@ function wireEvents() {
       const fx = S.show.fixtures.find((f) => f.id === card.dataset.fx);
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       const list = S.selectedFixtures.has(fx.id) ? S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)) : [fx];
-      applyColorToFixtures(sc, list, t.value);
+      applyColorToFixtures(sc, list, fromHex(t.value));
       S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
     } else if (t.id === 'sel-int') {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       setIntensity(sc, S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)), pctToDmx(t.value));
+      S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+    } else if (t.classList.contains('cw-x')) {
+      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      const only = pickedSections();
+      sc.values = sc.values || {};
+      for (const fx of tickedFixtures()) {
+        const at = extraChannels(fixtureChannels(fx), t.dataset.x, only);
+        if (at.length) { const v = (sc.values[fx.id] = sc.values[fx.id] || {}); for (const i of at) v[i] = Number(t.value); }
+      }
       S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
     } else if (t.id === 'scene-color') {
       sc.color = t.value; markDirty();
@@ -4545,6 +4806,12 @@ function wireEvents() {
     else if (t.classList.contains('fx-sel')) {
       const id = t.closest('.fx-card').dataset.fx; t.checked ? S.selectedFixtures.add(id) : S.selectedFixtures.delete(id);
       t.closest('.fx-card').classList.toggle('sel', t.checked);
+      redrawColourPanel(sc);
+    } else if (t.classList.contains('cw-hex')) {
+      const rgb = fromHex(t.value);
+      if (rgb) mutate(() => applyColorToFixtures(sc, tickedFixtures(), rgb, { only: pickedSections() }), { render: false });
+      else if (t.value.trim()) toast('Type a colour code such as #ff7a00');
+      S.sceneCache.clear(); renderSceneEditor();
     } else if (t.id === 'scene-color') { renderScenes(); }
     else if (t.classList.contains('frange') && t.value !== '') {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
@@ -4559,9 +4826,16 @@ function wireEvents() {
     const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
     const t = e.target;
     const selList = S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
-    if (t.classList.contains('qc')) {
-      if (!selList.length) { toast('Tick some fixtures first'); return; }
-      mutate(() => applyColorToFixtures(sc, selList, t.dataset.color), { render: false }); renderSceneEditor();
+    const sec = t.closest('[data-sec]');
+    if (sec) {
+      const k = Number(sec.dataset.sec);
+      if (sec.dataset.sec === 'all') wheelSections.clear();
+      else if (!wheelSections.delete(k)) wheelSections.add(k);
+      renderSceneEditor();
+    } else if (t.classList.contains('fx-every')) {
+      const id = t.closest('.fx-card').dataset.fx;
+      if (!everyFader.delete(id)) everyFader.add(id);
+      renderSceneEditor();
     } else if (t.id === 'sel-full' || t.id === 'sel-off') {
       if (!selList.length) { toast('Tick some fixtures first'); return; }
       mutate(() => setIntensity(sc, selList, t.id === 'sel-full' ? 255 : 0), { render: false }); renderSceneEditor();
@@ -4751,6 +5025,7 @@ function wireEvents() {
     else if (t.id === 'remote-port') { prefs.remotePort = Math.max(1024, Math.min(65535, Number(t.value) || 8640)); savePrefs(); if (prefs.remoteOn) { await startRemote(); refreshRemoteSection(); } }
     else if (t.id === 'midi-msc') mutate(() => { midiMap().mscDevice = Math.max(0, Math.min(127, Number(t.value) || 0)); }, { render: false });
     else if (t.id === 'midi-learn-action') { if (midi.learn) { midi.learn = t.value; } }
+    else if (t.id === 'pref-usageCount') setUsageCount(t.checked);
     else if (t.id && t.id.startsWith('pref-')) {
       const k = t.id.slice(5);
       if (k === 'goGuard') prefs.goGuardMs = t.checked ? Math.max(100, Math.round((Number($('#pref-goGuardMs').value) || 0.4) * 1000)) : 0;
@@ -4759,6 +5034,7 @@ function wireEvents() {
       else prefs[k] = t.checked;
       savePrefs();
       if (k === 'showStage') applyShowStage();
+      if (k === 'betaUpdates') checkForUpdates(true);
       if (k === 'ltcInEnabled') { if (t.checked) startChase(); else stopChase(); refreshChaseStatus(); }
       if (k === 'followPlayhead') timeline.follow = timeline.followPref = prefs.followPlayhead;
       if (k === 'dimmerRaw' && S.looksMode === 'scenes') renderSceneEditor();
@@ -4808,16 +5084,20 @@ function defaultPlacementAppend() {
 
 function refreshFaderLabels(sc) {
   refreshPositionPads(sc);
+  refreshColourPanel(sc);
   for (const card of $$('#fixture-cards .fx-card')) {
     const vals = (sc.values && sc.values[card.dataset.fx]) || {};
+    const owner = S.show.fixtures.find((x) => x.id === card.dataset.fx);
     $$('.fader', card).forEach((f, i) => {
-      const inc = vals[i] !== undefined;
+      // a fader for several sections says "mixed" when they aren't all at the same level
+      const set = ((owner && !f.classList.contains('hidden') && togetherChannels(owner, i)) || [i]).map((k) => vals[k]);
+      const inc = set.some((v) => v !== undefined);
       f.classList.toggle('inc', inc);
       const lab = $('.fval', f);
-      lab.textContent = inc ? chValueText(f.dataset.name, vals[i]) : '–';
+      if (!lab.classList.contains('rv-editing')) lab.textContent = set.some((v) => v !== set[0]) ? 'mixed' : inc ? chValueText(f.dataset.name, vals[i]) : '–';
       const rm = $('.frm', f); if (rm) rm.disabled = !inc;
       const r = $('input[type=range]', f);
-      if (inc && Number(r.value) !== vals[i] && document.activeElement !== r) r.value = vals[i];
+      if (vals[i] !== undefined && Number(r.value) !== vals[i] && document.activeElement !== r) r.value = vals[i];
       const sel = $('select.frange', f);
       if (sel) { const fx = S.show.fixtures.find((x) => x.id === card.dataset.fx); const k = inc ? rangeAt(channelRanges(fx, i), vals[i]) : -1; sel.value = k < 0 ? '' : String(k); }
     });
@@ -5286,6 +5566,28 @@ function showBanner(id, html, actions) {
   bar.onclick = (e) => { const b = e.target.closest('button[data-i]'); if (!b) return; const a = actions[Number(b.dataset.i)]; bar.classList.add('hidden'); a.run && a.run(); };
 }
 
+// Counting how many computers use StageQ (src/usage-count.js). prefs.usageCount: true = yes,
+// false = turned off, not set = notice not answered yet. Nothing is sent until the person has answered.
+// The notice and the sending both wait while a cue is running, and the notice also waits for Perform mode to end.
+async function usageTick() {
+  if (IS_WEB || prefs.usageCount === false || S.runs.size) return;
+  if (!(await window.msp.usageAvailable())) return;
+  if (prefs.usageCount === true) { await window.msp.usagePing(); return; }
+  const free = $('#notice-bar').classList.contains('hidden') && $('#help').classList.contains('hidden') && !(startScreen && startScreen.isOpen());
+  if (!free || S.performing) return;
+  showBanner('usage', '<b>Usage</b> <span>So we know how many computers use StageQ, it sends a random ID, its version and Mac or Windows about once a day. No names, no show details.</span>', [
+    { label: 'OK', primary: true, run: () => setUsageCount(true) },
+    { label: 'Turn off', run: () => setUsageCount(false) },
+    { label: 'More about this', run: () => openHelp('usage') },
+  ]);
+}
+function setUsageCount(on) {
+  prefs.usageCount = on; savePrefs();
+  const c = $('#pref-usageCount'); if (c) c.checked = on;
+  if ($('#notice-bar').dataset.id === 'usage') $('#notice-bar').classList.add('hidden');
+  if (on) usageTick(); else window.msp.usageOff();
+}
+
 function showRecovery(saved) {
   const when = new Date(saved.time || Date.now()).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   const name = saved.filePath ? basename(saved.filePath) : 'Untitled show';
@@ -5301,7 +5603,23 @@ function showRecovery(saved) {
 
 const verParts = (v) => String(v || '').replace(/^v/, '').split(/[.-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0);
 function isNewer(a, b) { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; } return false; }
+// Every new version starts as a beta and is later marked stable without a new build, so
+// this compares with the newest stable version we know of: the one from when this was
+// built, or the one the last update check found.
+function isBeta() {
+  const cur = window.msp.version;
+  if (IS_WEB || !cur || !window.msp.stableVersion) return false;
+  return isNewer(cur, window.msp.stableVersion) && isNewer(cur, localStorage.getItem('msp-stable-version') || window.msp.stableVersion);
+}
+const betaTag = () => (isBeta() ? '<span class="beta-tag">Beta</span>' : '');
+function showVersion() {
+  if (!window.msp.version) return;
+  if ($('#sp-ver')) $('#sp-ver').textContent = `Version ${window.msp.version}${isBeta() ? ' beta' : ''}`;
+  if ($('#hdr-ver')) $('#hdr-ver').innerHTML = `v${esc(window.msp.version)}${betaTag()}`;
+  if ($('#about-beta')) $('#about-beta').innerHTML = betaTag();
+}
 const DOWNLOAD_PAGE = 'https://mastersymp.github.io/msp-stage-q/';
+const changeLog = (tag) => `${DOWNLOAD_PAGE}#${encodeURIComponent(tag)}`; // that version's notes on the download page
 
 // Install update: the app downloads the new version itself (so a Mac doesn't need the
 // Terminal / Open Anyway step), then restarts on it. Unsaved changes are offered a save first.
@@ -5312,7 +5630,7 @@ async function installUpdate() {
   bar.innerHTML = '<b>Update</b> <span id="upd-text">Getting ready…</span><div class="upd-prog"><div id="upd-fill"></div></div>';
   bar.onclick = null;
   bar.classList.remove('hidden');
-  const r = await window.msp.installUpdate();
+  const r = await window.msp.installUpdate(!!prefs.betaUpdates);
   if (r && r.ok) { $('#upd-text').textContent = `Installed ${r.version}. Restarting…`; return; }
   const err = (r && r.error) || 'Something went wrong.';
   showBanner('update', `<b>Update</b> <span>${esc(err)}</span>`, [
@@ -5333,6 +5651,24 @@ function onUpdateProgress(p) {
   }
 }
 
+// People on stable are told once about each new beta; it only installs if they ask for betas.
+function offerBeta(b, manual) {
+  if (!b || prefs.betaUpdates || !isNewer(b.tag_name, window.msp.version)) return false;
+  if (!manual && (S.runs.size || prefs.betaNotice === false || localStorage.getItem('msp-beta-told') === b.tag_name)) return false;
+  localStorage.setItem('msp-beta-told', b.tag_name);
+  showBanner('beta', `<span class="beta-tag">Beta</span> <span>StageQ ${esc(b.tag_name)} is ready to try. It has the newest features, but hasn't been through a real show yet.</span>`, [
+    { label: 'Get beta updates', run: () => {
+      prefs.betaUpdates = true; savePrefs();
+      if ($('#pref-betaUpdates')) $('#pref-betaUpdates').checked = true;
+      checkForUpdates(true);
+    } },
+    { label: "What's new", run: () => window.msp.openExternal(changeLog(b.tag_name)) },
+    { label: 'Stay on stable', run: () => {} },
+    { label: "Don't tell me about betas", run: () => { prefs.betaNotice = false; savePrefs(); toast('You can still turn on beta updates in Settings → About'); } },
+  ]);
+  return true;
+}
+
 async function checkForUpdates(manual) {
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
   if (IS_WEB) {
@@ -5350,22 +5686,26 @@ async function checkForUpdates(manual) {
   }
   msg('Checking…');
   try {
-    const rel = await window.msp.latestRelease();
+    const rel = await window.msp.latestRelease(!!prefs.betaUpdates);
     if (!rel || rel.error) throw new Error(rel ? rel.error : 'no answer');
     const cur = window.msp.version || '0.0.0';
+    if (rel.stable) { localStorage.setItem('msp-stable-version', rel.stable); showVersion(); }
+    const kind = rel.prerelease ? ' beta' : '';
     if (isNewer(rel.tag_name, cur)) {
-      msg(`${rel.tag_name} is available.`);
+      msg(`${rel.tag_name}${kind} is available.`);
       if (!manual && localStorage.getItem('msp-update-skip') === rel.tag_name) return rel;
-      showBanner('update', `<b>Update</b> <span>MSP StageQ ${esc(rel.tag_name)} is available (you have v${esc(cur)}).</span>`, [
+      showBanner('update', `<b>Update</b> <span>MSP StageQ ${esc(rel.tag_name)}${kind} is available (you have v${esc(cur)}).</span>`, [
         { label: 'Install update', primary: true, run: () => installUpdate() },
         { label: 'Download page', run: () => window.msp.openExternal(DOWNLOAD_PAGE) },
-        { label: "What's new", run: () => window.msp.openExternal(rel.html_url) },
+        { label: "What's new", run: () => window.msp.openExternal(changeLog(rel.tag_name)) },
         { label: 'Not now', run: () => {} },
         { label: 'Skip this version', run: () => localStorage.setItem('msp-update-skip', rel.tag_name) },
       ]);
     } else {
-      msg(`You're up to date (v${cur}).`);
-      if (manual) toast(`You're up to date (v${cur})`);
+      const t = isBeta() && !prefs.betaUpdates ? `You have a beta (v${cur}). The stable version is ${rel.stable}` : `You're up to date (v${cur}${isBeta() ? ' beta' : ''})`;
+      msg(`${t}.`);
+      if (manual) toast(t);
+      offerBeta(rel.newestBeta, manual);
     }
     return rel;
   } catch (e) {
@@ -5412,7 +5752,7 @@ function cueMenu(e, c) {
   const playing = S.runs.has(c.id);
   const items = [
     { label: playing ? 'Restart now' : 'Fire now', run: () => fireCue(c) },
-    ...(audioCue && !S.performing ? [{ label: 'Play from cursor', run: () => fireCue(c, S.cursor.get(c.id) || 0), disabled: !(S.cursor.get(c.id) > 0) }] : []),
+    ...(hasTimeline(c) && !S.performing ? [{ label: 'Play from cursor', run: () => fireCue(c, S.cursor.get(c.id) || 0), disabled: !(S.cursor.get(c.id) > 0) }] : []),
     ...(playing ? [{ label: S.runs.get(c.id).paused ? 'Resume this cue' : 'Pause this cue', key: k('pauseCue'), run: () => togglePauseCue(c) }] : []),
     ...(playing ? [{ label: 'Stop this cue', key: k('stopCue'), run: () => stopCue(c) }] : []),
     ...(playing && S.runs.get(c.id).count - audio.state(S.runs.get(c.id)).pass > 1 ? [{ label: `End loop (finish this time through)${k('endLoop') ? `\t${k('endLoop')}` : ''}`, run: () => endLoop(c) }] : []),
@@ -5439,7 +5779,10 @@ function cueEditItems(c, k) {
       ...(IS_WEB ? [] : [{ label: IS_MAC ? 'Show in Finder' : 'Show in Explorer', run: () => window.msp.reveal(c.file) }]),
       { label: 'Loop', checked: !!c.loop, run: () => { mutate(() => { c.loop = !c.loop; }); const r = S.runs.get(c.id); if (r) audio.setLoop(r, c); } },
       { label: 'Send SMPTE timecode', checked: !!c.timecode?.enabled, run: () => mutate(() => { c.timecode = { ...(c.timecode || {}), enabled: !c.timecode?.enabled }; }) },
-      { label: 'Clear automation', disabled: !(c.volAuto || []).length && !(c.lightAuto || []).length, run: () => { if (confirm(`Remove the volume and lighting automation from "${c.name}"?`)) { mutate(() => { delete c.volAuto; delete c.lightAuto; }); syncRunVolume(c); } } },
+    ] : []),
+    ...(isTimed(c) ? [{ label: 'Loop', checked: !!c.loop, run: () => { mutate(() => { c.loop = !c.loop; }); const r = S.runs.get(c.id); if (r) audio.setLoop(r, c); } }] : []),
+    ...(hasTimeline(c) ? [
+      { label: 'Clear automation', disabled: !(c.volAuto || []).length && !(c.lightAuto || []).length, run: () => { if (confirm(`Remove the ${audioCue ? 'volume and ' : ''}lighting automation from "${c.name}"?`)) { mutate(() => { delete c.volAuto; delete c.lightAuto; }); syncRunVolume(c); } } },
       { label: 'Clear lighting timeline', disabled: !(c.events || []).length, run: () => { if (confirm(`Remove all ${c.events.length} lighting markers from "${c.name}"?`)) mutate(() => { c.events = []; S.selectedEventId = null; }); } },
     ] : []),
     '-',
@@ -5453,7 +5796,7 @@ function cueEditItems(c, k) {
     { label: 'Stop cue', run: () => { S.selectedCueId = c.id; addStopCue(); } },
     { label: 'Pause cue', run: () => { S.selectedCueId = c.id; addStopCue({ type: 'pause' }); } },
     { label: 'Resume cue', run: () => { S.selectedCueId = c.id; addStopCue({ type: 'resume' }); } },
-    ...(audioCue ? [
+    ...(hasTimeline(c) ? [
       { label: `Stop cue for "${c.name}"`, run: () => { S.selectedCueId = c.id; addStopCue({ target: c.id }); } },
       { label: `Pause cue for "${c.name}"`, run: () => { S.selectedCueId = c.id; addStopCue({ type: 'pause', target: c.id }); } },
       { label: `Resume cue for "${c.name}"`, run: () => { S.selectedCueId = c.id; addStopCue({ type: 'resume', target: c.id }); } },
@@ -5692,8 +6035,7 @@ function wireBugReport() {
 // ---------------------------------------------------------------- boot
 
 async function boot() {
-  if ($('#sp-ver') && window.msp.version) $('#sp-ver').textContent = `Version ${window.msp.version}`;
-  if ($('#hdr-ver') && window.msp.version) $('#hdr-ver').textContent = `v${window.msp.version}`;
+  showVersion();
   setUiTheme(uiTheme());
   audio = new AudioEngine();
   wireEvents();
@@ -5743,6 +6085,7 @@ async function boot() {
   lastBackupJson = JSON.stringify(S.show);
   setInterval(() => { if (S.dirty) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
   if (prefs.checkUpdates !== false) setTimeout(() => checkForUpdates(false), 4000);
+  if (!IS_WEB) setInterval(usageTick, 60 * 1000);
   if (IS_WEB) wireWeb();
   setInterval(lightingTick, 1000 / 60);
   startMidi();
@@ -5844,4 +6187,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, usageTick, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

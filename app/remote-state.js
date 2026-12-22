@@ -4,6 +4,7 @@
 const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
 
 export function cueLength(c) {
+  if (c.type === 'light' && Number(c.length) > 0) return Number(c.length);
   if (c.type !== 'audio') return Number(c.fade) || 0;
   const d = Number(c.duration) || 0;
   const end = c.endAt > 0 ? Math.min(c.endAt, d) : d;
@@ -20,6 +21,7 @@ export function buildRemoteState({ show, standbyId, standbyEnd, runs = [], waits
     name: String(c.name ?? ''),
     type: c.type,
     length: r1(cueLength(c)),
+    ...(c.type === 'light' && Number(c.length) > 0 ? { timed: true } : {}), // a lighting cue that plays along its own timeline
     startAt: r1(c.startAt),
     follow: c.follow || 'none',
     preWait: r1(c.preWait),
