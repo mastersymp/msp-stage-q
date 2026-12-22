@@ -1,4 +1,5 @@
 // Canvas waveform + lighting-event timeline for one audio cue.
+import { blockFades } from './fx.js';
 import { formatTime } from './engine.js';
 import { valueAt, volAutoGain, clampPointTime, laneValueText, SILENT } from './automation.js';
 
@@ -72,9 +73,11 @@ export class Timeline {
 
   // blank: a cue with no audio (stop / light cue) shows an empty timeline as long as its fade,
   // { label, ramp: 'down' | 'up' | 'none', color }. No waveform, handles or lighting lane.
-  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, volAuto, lane, keepView, blank }) {
+  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, volAuto, lane, keepView, blank, silent, hint }) {
     if (this.drag && (this.drag.type === 'trim' || this.drag.type === 'point')) return; // don't fight the handle being dragged
     this.blank = blank || null;
+    this.silent = !!silent; // a lighting cue with a length: the lighting lanes, with no waveform or volume
+    this.hint = hint || '';
     this.fadeIn = Number(fadeIn) || 0;
     this.fadeOut = Number(fadeOut) || 0;
     this.volumeDb = Number(volumeDb) || 0;
@@ -279,7 +282,7 @@ export class Timeline {
     };
   }
   hitTrim(e) {
-    if (!this.duration || this.handles === false || this.blank || this.lane) return null;
+    if (!this.duration || this.handles === false || this.blank || this.silent || this.lane) return null;
     const { x, y } = this.evtX(e);
     if (y < this.waveTop || y > this.waveBot) return null;
     const p = this.trimPoints();
@@ -312,7 +315,7 @@ export class Timeline {
     if (y >= laneTop + ROW) {
       for (let i = this.events.length - 1; i >= 0; i--) {
         const ev = this.events[i];
-        if (isLayer(ev)) continue;
+        if (isLayer(ev) || ev.fixed) continue; // `fixed`: the cue's own look, set in Cue info
         const ex = this.tx(ev.time);
         if (x >= ex - 3 && x <= ex + (ev.__w || 60)) return { ev, part: 'move' };
       }
@@ -320,7 +323,7 @@ export class Timeline {
     }
     if (this.lane) return null; // the waveform area belongs to the line being edited
     // over the waveform: grab a look marker line within 4 px
-    for (const ev of this.events) if (!isLayer(ev) && Math.abs(this.tx(ev.time) - x) <= 4) return { ev, part: 'move' };
+    for (const ev of this.events) if (!isLayer(ev) && !ev.fixed && Math.abs(this.tx(ev.time) - x) <= 4) return { ev, part: 'move' };
     return null;
   }
 
@@ -494,7 +497,7 @@ export class Timeline {
     if (hit) { this.cb.onEditEvent && this.cb.onEditEvent(hit.ev.id); return; }
     const raw = Math.max(0, this.xt(this.evtX(e).x));
     const t = this.snapStep > 0 ? this.snap(raw, null, e.altKey).t : raw;
-    this.cb.onAddAt && this.cb.onAddAt(Math.min(this.duration, t));
+    this.cb.onAddAt && this.cb.onAddAt(Math.min(this.duration, t), e);
   }
 
   onWheel(e) {
@@ -588,7 +591,7 @@ export class Timeline {
       const x1 = this.tx(Math.min(ev.time + (ev.fade || 0), nextT));
       const xEnd = this.tx(nextT);
       if (xEnd < 0 || x0 > W) continue;
-      g.fillStyle = hexA(info.color, 0.13);
+      g.fillStyle = hexA(info.color, this.silent && !this.lane ? 0.3 : 0.13);
       g.beginPath();
       g.moveTo(x0, waveBot); g.lineTo(x1, waveTop); g.lineTo(xEnd, waveTop); g.lineTo(xEnd, waveBot); g.closePath();
       g.fill();
@@ -613,7 +616,9 @@ export class Timeline {
 
     // start / end trim, fades and volume (drag them)
     if (this.lane) this.drawLane(g, W);
-    else if (this.handles !== false) this.drawTrim(g, W);
+    else if (this.silent) {
+      if (this.hint) { g.fillStyle = '#a3a394'; g.font = '13px Figtree, system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(this.hint, W / 2, mid + 4, W - 24); g.textAlign = 'left'; }
+    } else if (this.handles !== false) this.drawTrim(g, W);
 
     // ruler
     g.fillStyle = '#1c1c16'; g.fillRect(0, 0, W, RULER);
@@ -644,12 +649,11 @@ export class Timeline {
       roundRect(g, x0, laneTop + 3, bw, ROW - 6, 4); g.fill();
       if (sel) { g.strokeStyle = '#fff'; g.lineWidth = 2; roundRect(g, x0, laneTop + 3, bw, ROW - 6, 4); g.stroke(); g.lineWidth = 1; }
       // fade ramps
-      const fpx = ((Number(ev.fade) || 0) / this.viewDur) * W;
-      if (fpx > 1) {
-        g.fillStyle = 'rgba(0,0,0,0.3)';
-        g.beginPath(); g.moveTo(x0, laneTop + 3); g.lineTo(x0 + Math.min(fpx, bw / 2), laneTop + 3); g.lineTo(x0, laneTop + ROW - 3); g.fill();
-        g.beginPath(); g.moveTo(x1, laneTop + 3); g.lineTo(x1 - Math.min(fpx, bw / 2), laneTop + 3); g.lineTo(x1, laneTop + ROW - 3); g.fill();
-      }
+      const { fadeIn, fadeOut } = blockFades(ev);
+      const inPx = Math.min(bw, (fadeIn / this.viewDur) * W), outPx = Math.min(bw, (fadeOut / this.viewDur) * W);
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      if (inPx > 1) { g.beginPath(); g.moveTo(x0, laneTop + 3); g.lineTo(x0 + inPx, laneTop + 3); g.lineTo(x0, laneTop + ROW - 3); g.fill(); }
+      if (outPx > 1) { g.beginPath(); g.moveTo(x1, laneTop + 3); g.lineTo(x1 - outPx, laneTop + 3); g.lineTo(x1, laneTop + ROW - 3); g.fill(); }
       // resize handles, both ends
       g.fillStyle = 'rgba(255,255,255,0.5)';
       g.fillRect(x1 - 3, laneTop + 7, 2, ROW - 14);

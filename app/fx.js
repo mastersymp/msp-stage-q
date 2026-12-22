@@ -177,14 +177,20 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
 
 // Chase/effect blocks on a song timeline: { time, length, fade, kind: 'chase'|'effect', refId }.
 // Fades in over `fade` and out over the last `fade` seconds.
+// A block's fade in and fade out. One time for both (linked) until it has a `fadeOut` of its own.
+export function blockFades(ev) {
+  const fadeIn = Math.max(0, Number(ev.fade) || 0);
+  return { fadeIn, fadeOut: ev.fadeOut == null ? fadeIn : Math.max(0, Number(ev.fadeOut) || 0), linked: ev.fadeOut == null };
+}
+
 export function applyTimelineLayers(look, events, t, ctx) {
   for (const ev of events) {
     if (ev.kind !== 'chase' && ev.kind !== 'effect') continue;
     const len = Math.max(0, Number(ev.length) || 0);
     if (t < ev.time || t >= ev.time + len) continue;
-    const fade = Math.max(0, Number(ev.fade) || 0);
+    const { fadeIn, fadeOut } = blockFades(ev);
     const local = t - ev.time;
-    const amount = fade > 0 ? Math.min(1, local / fade, (len - local) / fade) : 1;
+    const amount = Math.min(1, fadeIn > 0 ? local / fadeIn : 1, fadeOut > 0 ? (len - local) / fadeOut : 1);
     if (ev.kind === 'chase') {
       const ch = ctx.chasesById.get(ev.refId);
       if (ch) applyChase(look, ch, local, amount, ctx.scenesById, ctx.fixtures, ctx.bpm, ctx.followAll);

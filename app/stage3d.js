@@ -4,7 +4,7 @@
 // its ring) to aim it; drag empty space to orbit, right-drag / Shift-drag to pan,
 // scroll to zoom, double-click to reset the view.
 import * as T from './vendor/three.min.js';
-import { fixtureLight, DEFAULT_STAGE } from './stage.js';
+import { fixtureLight, sectionLights, sectionGroups, sectionCount, DEFAULT_STAGE } from './stage.js';
 import { trussEnds, trussCentre } from './truss.js';
 import { fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, mountOf, panTiltDegrees, isMover } from './aim.js';
 import { typeOf, lookKind, isMoverType, drawGobo, rayAngles, DERBY_COLOURS, LASER_COLOURS } from './looks.js';
@@ -27,6 +27,9 @@ const LOOK3D = {
   none:   {},
 };
 const MAX_RAYS = 14;
+// Lights with separately coloured sections (LED bars): the length of the lit strip in metres, and
+// how many beams / patches of light on the set they are mixed down to when they have more sections.
+const STRIP = 0.92, MAX_SECTION_BEAMS = 16, MAX_SECTION_POOLS = 4;
 
 const BEAM_VERT = `
 varying float vAlong; varying vec3 vN; varying vec3 vV;
@@ -46,6 +49,104 @@ void main() {
   float a = uI * uHaze * uGain * (0.1 + 0.85 * pow(fall, 1.6)) * edge;
   gl_FragColor = vec4(uColor * a, 1.0);
 }`;
+
+// All of a light's section beams (and all its section glows) in one mesh each, so a bar costs
+// the same number of draw calls however many sections it has. aColor = colour x brightness.
+const SECTION_BEAM_VERT = `
+attribute float aOff; attribute vec3 aColor;
+uniform float uRad; uniform float uLen;
+varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vC;
+void main() {
+  vAlong = -position.y; vC = aColor;
+  float r = mix(min(0.03, uRad), uRad, vAlong);
+  vec4 wp = modelMatrix * vec4(aOff + position.x * r, position.y * uLen, position.z * r, 1.0);
+  vN = normalize(mat3(modelMatrix) * vec3(position.x, 0.0, position.z));
+  vV = normalize(cameraPosition - wp.xyz);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+const SECTION_BEAM_FRAG = `
+uniform float uHaze; uniform float uSoft; uniform float uGain;
+varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vC;
+void main() {
+  float edge = pow(abs(dot(normalize(vN), normalize(vV))), uSoft);
+  float fall = 1.0 - clamp(vAlong, 0.0, 1.0);
+  gl_FragColor = vec4(vC * uHaze * uGain * (0.1 + 0.85 * pow(fall, 1.6)) * edge, 1.0);
+}`;
+const SECTION_GLOW_VERT = `
+attribute float aOff; attribute vec3 aColor;
+uniform float uSize;
+varying vec2 vP; varying vec3 vC;
+void main() {
+  vP = position.xy; vC = aColor;
+  vec4 mv = viewMatrix * modelMatrix * vec4(aOff, 0.0, 0.0, 1.0);
+  mv.xy += position.xy * uSize;
+  gl_Position = projectionMatrix * mv;
+}`;
+const SECTION_GLOW_FRAG = `
+varying vec2 vP; varying vec3 vC;
+void main() {
+  float d = 1.0 - min(1.0, length(vP));
+  gl_FragColor = vec4(vC * d * d, 1.0);
+}`;
+
+function sectionGeometry(n, verts, index) {
+  const pos = [], off = [], idx = [];
+  const each = verts.length / 3;
+  for (let i = 0; i < n; i++) {
+    pos.push(...verts);
+    for (let v = 0; v < each; v++) off.push(((i + 0.5) / n - 0.5) * STRIP);
+    for (const v of index) idx.push(v + i * each);
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aOff', new T.Float32BufferAttribute(off, 1));
+  geo.setAttribute('aColor', new T.Float32BufferAttribute(new Float32Array(pos.length), 3));
+  geo.setIndex(idx);
+  return geo;
+}
+// n open cones, unit size, pointing down -Y
+function sectionBeamGeometry(n, seg = 28) {
+  const verts = [], index = [];
+  for (let k = 0; k <= seg; k++) {
+    const a = (k / seg) * Math.PI * 2, x = Math.sin(a), z = Math.cos(a);
+    verts.push(x, 0, z, x, -1, z);
+    if (k < seg) { const j = k * 2; index.push(j, j + 1, j + 2, j + 2, j + 1, j + 3); }
+  }
+  return sectionGeometry(n, verts, index);
+}
+const sectionGlowGeometry = (n) => sectionGeometry(n, [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], [0, 1, 2, 0, 2, 3]);
+// the lit strip on the bar: one tile per section
+function sectionLensGeometry(n) {
+  const w = STRIP / n, hw = (w - Math.min(0.015, w * 0.2)) / 2, y = 0.01, z = 0.035;
+  const pos = [], idx = [];
+  for (let i = 0; i < n; i++) {
+    const c = ((i + 0.5) / n - 0.5) * STRIP, b = i * 8;
+    for (const sy of [-y, y]) pos.push(c - hw, sy, -z, c + hw, sy, -z, c + hw, sy, z, c - hw, sy, z);
+    idx.push(0 + b, 1 + b, 2 + b, 0 + b, 2 + b, 3 + b); // the face light comes out of
+    for (let k = 0; k < 4; k++) { const m = (k + 1) % 4; idx.push(k + b, k + 4 + b, m + b, m + b, k + 4 + b, m + 4 + b); }
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(pos.length), 3));
+  geo.setIndex(idx);
+  return geo;
+}
+// Give each section's vertices its colour: fn(section) -> [r, g, b].
+function paintSections(geo, name, list, fn) {
+  const at = geo.attributes[name], each = at.count / list.length;
+  list.forEach((s, i) => { const c = fn(s); for (let v = 0; v < each; v++) at.setXYZ(i * each + v, c[0], c[1], c[2]); });
+  at.needsUpdate = true;
+}
+const X_AXIS = new T.Vector3(1, 0, 0);
+// Turn a bar about its own beam so it lies left to right as the audience sees it, with its first
+// section on the left (as in 2D), whether it hangs or stands on the floor. q already aims it.
+function levelBar(q, dir) {
+  const want = X_AXIS.clone().addScaledVector(dir, -X_AXIS.dot(dir));
+  if (want.lengthSq() < 1e-4) return; // pointing straight along itself: any way round will do
+  const x = X_AXIS.clone().applyQuaternion(q);
+  const turn = Math.atan2(new T.Vector3().crossVectors(x, want).dot(dir), x.dot(want));
+  q.premultiply(new T.Quaternion().setFromAxisAngle(dir, turn));
+}
 
 function radialTexture(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)') {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -208,7 +309,7 @@ export class Stage3D {
   }
 
   buildFixtures(fixtures, stage) {
-    const key = fixtures.map((f) => f.stage ? `${f.id}:${f.stage.shape}:${f.name}:${mountOf(f.stage, stage)}:${f.stage.y.toFixed(3)}:${(f.stage.z ?? '').toString()}:${f.stage.x.toFixed(3)}` : '').join('|') + `|${stage.showLabels !== false}|${JSON.stringify(stage.size || {})}|${JSON.stringify(stage.trusses || [])}|${stage.floor}`;
+    const key = fixtures.map((f) => f.stage ? `${f.id}:${f.stage.shape}:${sectionCount(f)}:${f.name}:${mountOf(f.stage, stage)}:${f.stage.y.toFixed(3)}:${(f.stage.z ?? '').toString()}:${f.stage.x.toFixed(3)}` : '').join('|') + `|${stage.showLabels !== false}|${JSON.stringify(stage.size || {})}|${JSON.stringify(stage.trusses || [])}|${stage.floor}`;
     if (key === this.fxKey) return;
     this.fxKey = key;
     for (const o of [...this.fxGroup.children]) { o.traverse((m) => { if (m.userData.dispose) m.geometry.dispose(); }); this.fxGroup.remove(o); }
@@ -301,11 +402,12 @@ export class Stage3D {
     const head = new T.Group(); root.add(head); // oriented so -Y is the beam direction
     const geos = [];
     const mesh = (geo, mat) => { geos.push(geo); const m = new T.Mesh(geo, mat); m.userData.fx = fx; return m; };
-    const lensMat = new T.MeshBasicMaterial({ color: 0x222222 });
+    const sections = sectionCount(fx);
+    const lensMat = new T.MeshBasicMaterial(sections ? { vertexColors: true, side: T.DoubleSide } : { color: 0x222222 });
     let lens;
     if (shape === 'bar' || shape === 'pixel') {
       head.add(mesh(new T.BoxGeometry(1.0, 0.12, 0.12), this.bodyMat));
-      lens = mesh(new T.BoxGeometry(0.92, 0.02, 0.07), lensMat); lens.position.y = -0.065;
+      lens = mesh(sections ? sectionLensGeometry(sections) : new T.BoxGeometry(STRIP, 0.02, 0.07), lensMat); lens.position.y = -0.065;
     } else if (shape === 'blinder') {
       head.add(mesh(new T.BoxGeometry(0.45, 0.18, 0.45), this.bodyMat));
       lens = mesh(new T.BoxGeometry(0.38, 0.02, 0.38), lensMat); lens.position.y = -0.1;
@@ -342,6 +444,7 @@ export class Stage3D {
     const poolGeo = new T.PlaneGeometry(1, 1); geos.push(poolGeo);
     const pool = new T.Mesh(poolGeo, new T.MeshBasicMaterial({ map: this.poolTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true }));
     pool.renderOrder = 1; root.add(pool);
+    const sec = sections ? this.makeSections(sections, root, geos) : null;
     // laser lines / derby rays, and puffs of haze, for the types that have them
     let rays = null, puffs = null;
     const kind = typeOf(shape).kind;
@@ -379,9 +482,68 @@ export class Stage3D {
     const pickables = [];
     root.traverse((o) => { if (o.userData.fx && o.isMesh) pickables.push(o); });
     return {
-      fx, root, head, base, yoke, lens, lensMat, beam, beamMat, glow, pool, ring, line, label, pickables, rays, puffs,
-      dispose() { geos.forEach((g) => g.dispose()); rays?.forEach((r) => r.material.dispose()); puffs?.forEach((p) => p.material.dispose()); lensMat.dispose(); beamMat.dispose(); glow.material.dispose(); pool.material.dispose(); ring?.material.dispose(); ring?.children[0]?.material.dispose(); line?.material.dispose(); if (label) { label.material.map.dispose(); label.material.dispose(); } },
+      fx, root, head, base, yoke, lens, lensMat, beam, beamMat, glow, pool, ring, line, label, pickables, rays, puffs, sec,
+      dispose() { geos.forEach((g) => g.dispose()); rays?.forEach((r) => r.material.dispose()); puffs?.forEach((p) => p.material.dispose()); sec?.mats.forEach((m) => m.dispose()); lensMat.dispose(); beamMat.dispose(); glow.material.dispose(); pool.material.dispose(); ring?.material.dispose(); ring?.children[0]?.material.dispose(); line?.material.dispose(); if (label) { label.material.map.dispose(); label.material.dispose(); } },
     };
+  }
+
+  // The beams, glows and patches of light of a bar whose sections each have their own colour.
+  makeSections(n, root, geos) {
+    const add = (geo, mat, order) => { geos.push(geo); const m = new T.Mesh(geo, mat); m.renderOrder = order; m.frustumCulled = false; m.visible = false; root.add(m); return m; };
+    const see = { transparent: true, depthWrite: false, blending: T.AdditiveBlending };
+    const beams = Math.min(n, MAX_SECTION_BEAMS);
+    const beam = add(sectionBeamGeometry(beams), new T.ShaderMaterial({ ...see, vertexShader: SECTION_BEAM_VERT, fragmentShader: SECTION_BEAM_FRAG, side: T.DoubleSide,
+      uniforms: { uRad: { value: 1 }, uLen: { value: 1 }, uHaze: { value: 0.5 }, uSoft: { value: 1.4 }, uGain: { value: 1 } } }), 2);
+    const glow = add(sectionGlowGeometry(beams), new T.ShaderMaterial({ ...see, vertexShader: SECTION_GLOW_VERT, fragmentShader: SECTION_GLOW_FRAG, uniforms: { uSize: { value: Math.max(0.12, Math.min(0.3, (STRIP / beams) * 1.2)) } } }), 3);
+    const pools = Array.from({ length: Math.min(n, MAX_SECTION_POOLS) }, () => add(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ ...see, map: this.poolTex }), 1));
+    return { beam, glow, pools, mats: [beam.material, glow.material, ...pools.map((p) => p.material)] };
+  }
+
+  // Colour a sectioned bar's strip, beams and glows, and list the light its sections throw on the set.
+  drawSections(it, L, P, dir, half, len, lk, haze, stage) {
+    const { beam, glow, pools } = it.sec;
+    const all = sectionLights(L);
+    const beams = sectionGroups(all, MAX_SECTION_BEAMS);
+    const out = (s) => s.rgb.map((v) => (v / 255) * s.I);
+    paintSections(it.lens.geometry, 'color', all, (s) => out(s).map((v) => 0.08 + v * 0.92));
+    const on = beams.some((s) => s.I > 0.01);
+    const narrow = half * 0.55; // each section's own beam, as in 2D
+    beam.visible = on && haze > 0; glow.visible = on;
+    for (const p of pools) p.visible = false;
+    if (!on) return [];
+    const bright = Math.min(0.6, 1.8 / beams.length); // neighbours overlap and add up, so each is dimmer the more there are
+    for (const m of [beam, glow]) { m.position.copy(P).addScaledVector(dir, 0.08); m.quaternion.copy(it.head.quaternion); }
+    paintSections(beam.geometry, 'aColor', beams, (s) => out(s).map((v) => v * bright));
+    paintSections(glow.geometry, 'aColor', beams, out);
+    const u = beam.material.uniforms;
+    u.uRad.value = Math.max(0.05, len * Math.tan(narrow)); u.uLen.value = len;
+    u.uHaze.value = haze; u.uSoft.value = lk.soft; u.uGain.value = lk.gain;
+    // the set gets a few patches of light, sharing out what one single-colour bar throws
+    const along = X_AXIS.clone().applyQuaternion(it.head.quaternion);
+    const lit = [];
+    sectionGroups(all, MAX_SECTION_POOLS).forEach((s, i, list) => {
+      if (s.I <= 0.01) return;
+      const from = P.clone().addScaledVector(along, s.o * STRIP);
+      const hit = beamHit([from.x, from.y, from.z], [dir.x, dir.y, dir.z], stage);
+      const l = Math.min(hit.length, 40);
+      const col = new T.Color(s.rgb[0] / 255, s.rgb[1] / 255, s.rgb[2] / 255);
+      const I = s.I * Math.min(1, 2 / list.length);
+      const E = new T.Vector3(...hit.point), rad = Math.max(0.05, l * Math.tan(narrow));
+      this.placePool(pools[i], E, hit.surface, dir, rad, col, I * 0.8);
+      lit.push({ it, pool: pools[i], section: true, I, col, P: from, E, half: narrow, rad, dir: [dir.x, dir.y, dir.z], surface: hit.surface, air: hit.surface === 'air', kind: 'pixel', pen: lk.pen, ang: lk.ang });
+    });
+    return lit;
+  }
+
+  // Lay a painted pool of light where a beam lands, stretched along the throw.
+  placePool(pool, E, surface, dir, rad, col, bright) {
+    const normal = surface === 'wall' ? new T.Vector3(0, 0, 1) : UP;
+    pool.position.copy(E).addScaledVector(normal, 0.01);
+    pool.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal);
+    const cosI = Math.max(0.25, Math.abs(dir.dot(normal)));
+    pool.scale.set(rad * 2.6, (rad * 2.6) / cosI, 1);
+    if (normal === UP) pool.rotateZ(-Math.atan2(dir.x, dir.z));
+    pool.material.color.copy(col).multiplyScalar(bright);
   }
 
   // ---------------------------------------------------------------- frame
@@ -414,6 +576,7 @@ export class Stage3D {
       it.root.position.set(0, 0, 0);
       it.head.position.copy(P);
       it.head.quaternion.setFromUnitVectors(DOWN, dir);
+      if (it.sec) levelBar(it.head.quaternion, dir);
       const hang = mountOf(fx.stage, stage) === 'hang';
       if (it.base) {
         it.base.position.set(P.x, P.y + (hang ? 0.3 : -0.3), P.z);
@@ -425,14 +588,14 @@ export class Stage3D {
       if (it.base) { it.base.material = sel ? this.selMat : this.bodyMat; }
       const I = L.intensity;
       const col = new T.Color(L.rgb[0] / 255, L.rgb[1] / 255, L.rgb[2] / 255);
-      it.lensMat.color.setRGB(0.08 + col.r * I * 0.92, 0.08 + col.g * I * 0.92, 0.09 + col.b * I * 0.91);
+      if (!it.sec) it.lensMat.color.setRGB(0.08 + col.r * I * 0.92, 0.08 + col.g * I * 0.92, 0.09 + col.b * I * 0.91);
       const half = beamHalfAngle(fx);
       const len = Math.min(hit.length, 40);
       const rad = Math.max(0.05, len * Math.tan(half));
       const kind = lookKind(fx.stage.shape, L);
       const lk = LOOK3D[kind] || LOOK3D.wash;
       const cone = lk.soft != null;
-      it.beam.visible = I > 0.01 && cone && (haze > 0 || !!lk.minHaze);
+      it.beam.visible = !it.sec && I > 0.01 && cone && (haze > 0 || !!lk.minHaze);
       it.beam.position.copy(P).addScaledVector(dir, 0.16);
       it.beam.quaternion.setFromUnitVectors(DOWN, dir);
       it.beam.scale.set(rad, len, rad);
@@ -441,7 +604,7 @@ export class Stage3D {
       it.beamMat.uniforms.uHaze.value = Math.max(haze, lk.minHaze || 0);
       it.beamMat.uniforms.uSoft.value = lk.soft ?? 1.4;
       it.beamMat.uniforms.uGain.value = lk.gain ?? 1;
-      it.glow.visible = I > 0.01 && kind !== 'haze' && kind !== 'none';
+      it.glow.visible = !it.sec && I > 0.01 && kind !== 'haze' && kind !== 'none';
       this.drawRays(it, kind, lk, L, I, P, dir, pos, stage, haze);
       this.drawPuffs(it, I, P, dir);
       it.glow.position.copy(P).addScaledVector(dir, 0.2);
@@ -449,16 +612,12 @@ export class Stage3D {
       const E = new T.Vector3(...hit.point);
       const normal = hit.surface === 'wall' ? new T.Vector3(0, 0, 1) : UP;
       it.pool.visible = false;
-      it.pool.position.copy(E).addScaledVector(normal, 0.01);
-      it.pool.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), normal);
-      const cosI = Math.max(0.25, Math.abs(dir.dot(normal)));
-      it.pool.scale.set(rad * 2.6, (rad * 2.6) / cosI, 1); // stretched along the throw
-      if (normal === UP) it.pool.rotateZ(-Math.atan2(dir.x, dir.z));
-      it.pool.material.color.copy(col).multiplyScalar(I * (lk.gobo ? 1.3 : 0.8));
+      this.placePool(it.pool, E, hit.surface, dir, rad, col, I * (lk.gobo ? 1.3 : 0.8));
       it.pool.material.map = lk.gobo ? this.goboTex(L.gobo || 1) : this.poolTex;
       if (lk.gobo) it.pool.rotateZ((performance.now() / 1000) * (L.goboSpin || 0));
       if (lk.gobo && I > 0.01 && hit.surface !== 'air') it.pool.visible = true;
-      if (I > 0.01 && cone) lit.push({ it, I, col, P, E, half, rad, dir: d, surface: hit.surface, air: hit.surface === 'air', kind, pen: lk.pen, ang: lk.ang, noSpot: !!lk.gobo });
+      if (it.sec) lit.push(...this.drawSections(it, L, P, dir, half, len, lk, haze, stage));
+      else if (I > 0.01 && cone) lit.push({ it, pool: it.pool, I, col, P, E, half, rad, dir: d, surface: hit.surface, air: hit.surface === 'air', kind, pen: lk.pen, ang: lk.ang, noSpot: !!lk.gobo });
       if (it.ring) {
         const onSurface = hit.surface !== 'air';
         it.ring.visible = true;
@@ -476,8 +635,9 @@ export class Stage3D {
       if (it.label) it.label.position.set(P.x, P.y + (hang ? 0.62 : -0.45), P.z);
     }
     this.paintWall(stage, lit);
-    // real spotlights for the brightest beams, painted pools for the rest
-    const spotted = lit.filter((l) => !l.noSpot).sort((a, b) => b.I - a.I);
+    // real spotlights for the brightest beams, painted pools for the rest. A bar's sections come
+    // after the single-colour lights, so a few bars can't take every spotlight from the rig.
+    const spotted = lit.filter((l) => !l.noSpot).sort((a, b) => !!a.section - !!b.section || b.I - a.I);
     this.spots.forEach((s, i) => {
       const l = spotted[i];
       if (!l) { s.intensity = 0; return; }
@@ -486,7 +646,7 @@ export class Stage3D {
       const dist = Math.max(1, l.P.distanceTo(l.E));
       s.color.copy(l.col); s.intensity = l.I * LIGHT_GAIN * 2.2 * Math.pow(dist, 1.3) / 4;
     });
-    for (let i = MAX_SPOTS; i < spotted.length; i++) spotted[i].it.pool.visible = !spotted[i].air;
+    for (let i = MAX_SPOTS; i < spotted.length; i++) spotted[i].pool.visible = !spotted[i].air;
     this.applyCam();
     this.renderer.render(this.scene, this.camera);
     this.drawReadout();
@@ -550,20 +710,35 @@ export class Stage3D {
     });
   }
 
+  // Paint a light map unblurred on a layer with a margin, then blur it once onto the map. Much
+  // cheaper than blurring every shape, and the margin keeps light from just outside the edges.
+  softLayer(canvas, blur) {
+    const pad = blur * 3, w = canvas.width + pad * 2, h = canvas.height + pad * 2;
+    const c = this._soft || (this._soft = document.createElement('canvas'));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'lighter';
+    g.setTransform(1, 0, 0, 1, pad, pad);
+    return { g, finish: () => {
+      const out = canvas.getContext('2d');
+      out.filter = `blur(${blur}px)`;
+      out.drawImage(c, -pad, -pad);
+      out.filter = 'none';
+    } };
+  }
+
   // The backdrop's light map: each lit fixture's beam spills a soft glow on the wall behind
   // it (less the further downstage it hangs), and pools on the floor bounce light up the
   // bottom of the wall. Blurred, and added together, so overlapping colours mix.
   paintWall(stage, lit) {
     const c = this.wallLmCanvas; if (!c) return;
-    const g = c.getContext('2d');
+    const soft = this.softLayer(c, Math.round(c.width / 40));
+    const g = soft.g;
     const W = c.width, H = c.height, S = stageSize(stage);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.filter = 'none';
-    g.globalCompositeOperation = 'source-over';
-    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     if (stage.realistic !== false) {
-      g.globalCompositeOperation = 'lighter';
-      g.filter = `blur(${Math.round(W / 40)}px)`;
       const X = (x) => (x / S.w + 0.5) * W, Y = (y) => (1 - y / S.h) * H, R = (m) => (m / S.w) * W;
       for (const l of lit) {
         const rgb = `${Math.round(l.col.r * 255)},${Math.round(l.col.g * 255)},${Math.round(l.col.b * 255)}`;
@@ -609,18 +784,15 @@ export class Stage3D {
           g.fillStyle = sp; g.beginPath(); g.arc(x1, y1, sr, 0, Math.PI * 2); g.fill();
         }
       }
-      g.filter = 'none';
     }
+    soft.finish();
     this.wallLm.needsUpdate = true;
     // the floor: a wide, soft glow around every pool, so pools blend into each other
     const f = this.floorLmCanvas; if (!f) return;
-    const fg = f.getContext('2d');
     const FW = f.width, FH = f.height;
-    fg.filter = 'none'; fg.globalCompositeOperation = 'source-over';
-    fg.fillStyle = '#000'; fg.fillRect(0, 0, FW, FH);
+    const softF = this.softLayer(f, Math.round(FW / 48));
+    const fg = softF.g;
     if (stage.realistic !== false) {
-      fg.globalCompositeOperation = 'lighter';
-      fg.filter = `blur(${Math.round(FW / 48)}px)`;
       // plane UVs: x across, v = 0 at the front edge (rotated plane), so canvas top = back wall
       const FX = (x) => (x / S.w + 0.5) * FW, FZ = (z) => (z / S.d) * FH, FR = (m) => (m / S.w) * FW;
       for (const l of lit) {
@@ -631,8 +803,8 @@ export class Stage3D {
         gr.addColorStop(0, `rgba(${rgb},${Math.min(1, 0.5 * l.I)})`); gr.addColorStop(0.5, `rgba(${rgb},${Math.min(1, 0.22 * l.I)})`); gr.addColorStop(1, `rgba(${rgb},0)`);
         fg.fillStyle = gr; fg.beginPath(); fg.arc(x, z, r, 0, Math.PI * 2); fg.fill();
       }
-      fg.filter = 'none';
     }
+    softF.finish();
     this.floorLm.needsUpdate = true;
   }
 
