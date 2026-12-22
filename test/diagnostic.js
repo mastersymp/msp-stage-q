@@ -160,7 +160,7 @@ const MAIN = {
   604: [6, (T) => [new Set(range(4, (k) => T.L[2].colours(T.d(1.6))[k].join())).size === 4, T.L[2].name3(T.d(0.4)) !== T.L[2].name3(T.d(1.9))]],
   605: [6, (T) => [seen(T, 0.4, 5.8, (t) => bars(T, t)).every((x) => lit([...x]) === 7), T.L[2].name3(T.d(3), 0) === BLUE || T.L[2].name3(T.d(3), 1) === BLUE]],
 
-  701: [5, (T) => [T.on(1.1) === T.on(3), T.vol(2.5) < 0.005, T.notes(3.5, 4.8).length >= 1 && T.on(4.8) !== T.on(3)], async (js, key) => { await sleep(1300); key('P'); await sleep(1900); key('P'); }],
+  701: [5, (T) => [T.on(2) === T.on(3.1), T.vol(2.5) < 0.005, T.notes(3.5, 4.8).length >= 1 && T.on(4.8) !== T.on(3)], async (js, key) => { await sleep(1300); key('P'); await sleep(1900); key('P'); }],
   702: [6, (T) => [T.has(0.8, LOW) && T.has(0.8, HIGH), T.has(3, LOW) && !T.has(3, HIGH), T.vol(5.7) < 0.005], async (js, key) => { await sleep(1200); key(','); await sleep(2300); key('.'); }],
   703: [3, (T) => [T.has(0.8, LOW) && T.on(0.8) === all, T.vol(1.6) < 0.005 && T.on(1.6) === none, T.on(2.8) === all], async (js, key) => { await sleep(1100); key('Escape'); await sleep(1100); key('B'); }],
   704: [2.8, (T) => [T.levels(1.4).every((v) => near(v, 0.5, 0.02)), T.levels(2.6).every((v) => v === 1)], async (js) => {

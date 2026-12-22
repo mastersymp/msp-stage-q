@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { laneFixtures } from '../renderer/automation.js';
 import { canChase, isLightChase, sectionCount } from '../renderer/chase-lights.js';
 import { fixtureChannels, patchConflicts } from '../renderer/engine.js';
+import { assignTouchGroups, touchGroupOf } from '../renderer/livegrid.js';
 import { tidyShow } from '../renderer/show-data.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,4 +105,12 @@ test('the demo shows the newer features', () => {
 
 test('loading the demo changes none of its text', () => {
   assert.deepEqual(tidyShow(show), show);
+});
+
+test('on the demo Live page, a chase or effect runs over a look instead of taking turns with it', () => {
+  const buttons = structuredClone(show.live.buttons);
+  assignTouchGroups(buttons);
+  const looks = buttons.filter((b) => b.row === 0).map((b) => b.id);
+  assert.ok(looks.length >= 5);
+  for (const b of buttons.filter((x) => x.row > 0)) assert.deepEqual(touchGroupOf(buttons, b.id).filter((id) => looks.includes(id)), [], b.id);
 });
