@@ -132,11 +132,14 @@ export class AudioEngine {
     const gain = ctx.createGain();
     // A second gain after the cue's own volume, fades and automation: the Perform volume slider.
     const ride = ctx.createGain();
+    // A third gain for Pause / Resume fades (down before it pauses, back up as it resumes).
+    const hold = ctx.createGain();
     gain.connect(ride);
-    ride.connect(this.musicBus);
+    ride.connect(hold);
+    hold.connect(this.musicBus);
     const vol = dbToGain(Number(cue.volumeDb) || 0);
     const run = {
-      cueId: cue.id, entry, gain, ride, rideDb: 0, end, vol, sources: [], paused: false, pausePos: 0,
+      cueId: cue.id, entry, gain, ride, hold, rideDb: 0, end, vol, sources: [], paused: false, pausePos: 0,
       auto: cue.volAuto || null, // volume automation points
       startCtx: 0, offset: from, stopping: false, onEnded, ltc: null,
       // Looping: plays Start→End `count` times (Infinity = until stopped); `pass` counts from 0.
@@ -324,19 +327,48 @@ export class AudioEngine {
     this._startSources(run, pos);
   }
 
-  pause(run) {
-    if (run.paused) return;
-    const s = this.state(run);
-    run.pausePos = s.pos;
-    run.pass = s.pass;
-    run.paused = true;
-    this._stopSources(run);
+  // Pause, fading out over `fade` seconds first (it keeps playing while it fades; run.pausing).
+  pause(run, fade = 0) {
+    if (run.paused || run.pausing) return;
+    const doPause = () => {
+      clearTimeout(run.pauseTimer);
+      run.pausing = false;
+      const s = this.state(run);
+      run.pausePos = s.pos;
+      run.pass = s.pass;
+      run.paused = true;
+      this._stopSources(run);
+    };
+    if (fade > 0 && run.hold) {
+      const t = this.ctx.currentTime, g = run.hold.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(0, t + fade);
+      run.pausing = true;
+      run.pauseTimer = setTimeout(() => { if (run.pausing) { doPause(); run.onPaused && run.onPaused(run); } }, fade * 1000);
+      return;
+    }
+    doPause();
   }
 
-  resume(run) {
-    if (!run.paused) return;
-    run.paused = false;
-    this._startSources(run, run.pausePos);
+  // Resume, fading back in over `fade` seconds. Resuming while a pause is still fading out
+  // takes it straight back up from where the fade got to.
+  resume(run, fade = 0) {
+    if (!run.paused && !run.pausing) return;
+    const t = this.ctx.currentTime, g = run.hold && run.hold.gain;
+    if (run.pausing) {
+      clearTimeout(run.pauseTimer);
+      run.pausing = false;
+    } else {
+      run.paused = false;
+      if (g) { g.cancelScheduledValues(t); g.setValueAtTime(fade > 0 ? 0 : 1, t); }
+      this._startSources(run, run.pausePos);
+    }
+    if (!g) return;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    if (fade > 0) g.linearRampToValueAtTime(1, t + fade);
+    else g.setValueAtTime(1, t);
   }
 
   setVolume(run, db) {
@@ -358,11 +390,13 @@ export class AudioEngine {
     run.stopping = true;
     run.stopBy = t + fade;
     clearTimeout(run.stopTimer);
+    clearTimeout(run.pauseTimer);
+    run.pausing = false;
     clearTimeout(run.autoTimer);
     const g = run.gain.gain;
     const finish = () => {
       this._stopSources(run);
-      try { run.gain.disconnect(); run.ride.disconnect(); } catch { /* */ }
+      try { run.gain.disconnect(); run.ride.disconnect(); run.hold && run.hold.disconnect(); } catch { /* */ }
       run.onEnded && run.onEnded(run, 'stopped');
     };
     if (fade > 0 && !run.paused) {

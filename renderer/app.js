@@ -414,7 +414,7 @@ function addStopCue(opts = {}) {
   const type = ['pause', 'resume'].includes(opts.type) ? opts.type : 'stop';
   mutate(() => {
     const cue = { id: uid('cue'), number: nextCueNumber(), name: '', type, follow: 'none' };
-    if (type === 'stop') cue.fade = S.show.settings.stopFade;
+    cue.fade = type === 'stop' ? S.show.settings.stopFade : 1; // Pause / Resume fade too (old shows: none)
     if (opts.target) cue.target = opts.target;
     cue.name = stopCueName(cue);
     const at = S.selectedCueId ? cueIndex(S.selectedCueId) + 1 : cues().length;
@@ -436,8 +436,9 @@ function stopCueSummary(c) {
   const t = c.target && cueById(c.target);
   const what = t ? `"${t.name}"` : 'all playing audio';
   const act = stopAction(c);
-  if (act === 'pause') return `Pauses ${what} where it is. Its lighting timeline holds; other cues and Live can take over the lights. Resume it (a Resume cue, its row's ▶ button or right-click) to carry on from the same place.`;
-  if (act === 'resume') return `Resumes ${what} from where it was paused, and its lighting timeline takes the lights back.`;
+  const f = Math.max(0, Number(c.fade) || 0);
+  if (act === 'pause') return `${f > 0 ? `Fades ${what} down over ${f} s, then pauses it` : `Pauses ${what}`} where it is. Its lighting timeline holds; other cues and Live can take over the lights. Resume it (a Resume cue, its row's ▶ button or right-click) to carry on from the same place.`;
+  if (act === 'resume') return `Resumes ${what} from where it was paused${f > 0 ? `, fading back up over ${f} s` : ''}, and its lighting timeline takes the lights back.`;
   return `Fades out and stops ${what}. Lights hold.`;
 }
 
@@ -662,32 +663,34 @@ function runStopCue(c) {
   if (c.target && !tgt) { toast(`${c.name}: its target cue was deleted`, 'error'); return; }
   const fade = Math.max(0, Number(c.fade) || 0);
   if (act === 'stop') { if (tgt) stopCue(tgt, fade); else stopAll(fade); }
-  else if (act === 'pause') { if (tgt) pauseCue(tgt); else for (const r of [...S.runs.values()]) pauseCue(cueById(r.cueId)); }
-  else if (tgt) resumeCue(tgt);
-  else resumeAll();
+  else if (act === 'pause') { if (tgt) pauseCue(tgt, fade); else for (const r of [...S.runs.values()]) pauseCue(cueById(r.cueId), fade); }
+  else if (tgt) resumeCue(tgt, { fade });
+  else resumeAll(fade);
 }
 
 // Pause / resume ONE cue. Its audio holds its place and its lighting timeline stops moving with it.
 // While it's paused anything else (a light cue, another song, Live) can take the lights.
 // Resuming carries on from the same place and its timeline takes the lights back.
-function pauseCue(c) {
+// `fade`: seconds to fade the audio down before it pauses (Pause cues), or back up as it resumes.
+function pauseCue(c, fade = 0) {
   const run = c && S.runs.get(c.id);
-  if (!run || run.paused || run.stopping) return false;
-  audio.pause(run);
+  if (!run || run.paused || run.pausing || run.stopping) return false;
+  run.onPaused = () => renderCueList();
+  audio.pause(run, Math.max(0, Number(fade) || 0));
   renderCueList();
   return true;
 }
-function resumeCue(c, { reclaim = true } = {}) {
+function resumeCue(c, { reclaim = true, fade = 0 } = {}) {
   const run = c && S.runs.get(c.id);
-  if (!run || !run.paused || run.stopping) return false;
-  audio.resume(run);
+  if (!run || !(run.paused || run.pausing) || run.stopping) return false;
+  audio.resume(run, Math.max(0, Number(fade) || 0));
   if (reclaim) reclaimLights(c);
   renderCueList();
   return true;
 }
-function resumeAll() {
-  const paused = [...S.runs.values()].filter((r) => r.paused && !r.stopping);
-  for (const r of paused) resumeCue(cueById(r.cueId), { reclaim: false });
+function resumeAll(fade = 0) {
+  const paused = [...S.runs.values()].filter((r) => (r.paused || r.pausing) && !r.stopping);
+  for (const r of paused) resumeCue(cueById(r.cueId), { reclaim: false, fade });
   // the newest song with a lighting timeline takes the lights back (unless one already has them)
   const owner = S.lightSource.type === 'timeline' && S.runs.get(S.lightSource.cueId);
   const withLights = paused.map((r) => cueById(r.cueId)).filter((c) => hasLights(c));
@@ -706,7 +709,7 @@ function reclaimLights(c) {
 function togglePauseCue(c) {
   const run = c && S.runs.get(c.id);
   if (!run) return false;
-  return run.paused ? resumeCue(c) : pauseCue(c);
+  return run.paused || run.pausing ? resumeCue(c) : pauseCue(c);
 }
 // The shortcut: the selected cue if it's playing, otherwise the cue started most recently.
 function pauseOneCue() {
@@ -1333,7 +1336,7 @@ function renderCueListStatus() {
     const bar = $('.bar', tr), txt = $('.ptxt', tr);
     tr.classList.toggle('running', !!run);
     tr.classList.toggle('paused', !!run && !!run.paused);
-    const pb = $('.cpause', tr); if (pb) setText(pb, run && run.paused ? '▶' : '❚❚');
+    const pb = $('.cpause', tr); if (pb) setText(pb, run && (run.paused || run.pausing) ? '▶' : '❚❚');
     tr.classList.toggle('waiting', !run && (waitLeft(id, 'pre') != null || waitLeft(id, 'post') != null));
     tr.classList.toggle('flash', flashing.has(id));
     if (run) {
@@ -1420,7 +1423,7 @@ function renderInspector() {
           ${targets.map((x) => `<option value="${x.id}" ${x.id === c.target ? 'selected' : ''}>${esc(x.number)}  ${esc(x.name)}</option>`).join('')}
           ${c.target && !tgt ? '<option value="" selected>(deleted cue)</option>' : ''}
         </select></label>
-        ${act === 'stop' ? `<label>Fade out <input data-f="fade" type="number" step="0.1" min="0" value="${c.fade}" class="num" /> s</label>` : ''}
+        <label title="${act === 'stop' ? 'Fades the audio out, then stops it' : act === 'pause' ? 'Fades the audio down, then pauses it (0 = pause at once)' : 'Fades the audio back up as it carries on (0 = at full straight away)'}">${act === 'resume' ? 'Fade in' : 'Fade out'} <input data-f="fade" type="number" step="0.1" min="0" value="${Number(c.fade) || 0}" class="num" /> s</label>
       </div>
       <p class="muted">${esc(stopCueSummary(c))}</p>`;
   }
@@ -1526,7 +1529,8 @@ function blankTimelineFor(c) {
   }
   const act = stopAction(c);
   if (act === 'stop') return { peaks: null, events: [], duration: Math.max(1, fade), blank: { ramp: fade > 0 ? 'down' : 'none', color: '#e74c3c', label: stopCueName(c) + (fade > 0 ? `: ${fade} s fade out` : ': stops at once') } };
-  return { peaks: null, events: [], duration: 1, blank: { ramp: 'none', color: '#d4a800', label: stopCueName(c) } };
+  const verb = act === 'pause' ? `: ${fade} s fade down, then pauses` : `: ${fade} s fade back up`;
+  return { peaks: null, events: [], duration: Math.max(1, fade), blank: { ramp: fade > 0 ? (act === 'pause' ? 'down' : 'up') : 'none', color: '#d4a800', label: stopCueName(c) + (fade > 0 ? verb : act === 'pause' ? ': pauses at once' : ': carries on at once') } };
 }
 
 // ---------------------------------------------------------------- UI: automation
