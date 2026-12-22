@@ -124,4 +124,10 @@ function isNewer(tag, cur) {
   return false;
 }
 
-module.exports = { pickAsset, currentBundle, looksLikeDmg, prepareUpdate, isNewer };
+// From GitHub's list of releases: the newest beta (pre-release) above this version, or null.
+function pickBeta(list, currentVersion) {
+  const betas = (Array.isArray(list) ? list : []).filter((r) => r && !r.draft && r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name || '') && isNewer(r.tag_name, currentVersion));
+  return betas.reduce((a, r) => (!a || isNewer(r.tag_name, a) ? r.tag_name : a), null);
+}
+
+module.exports = { pickBeta, pickAsset, currentBundle, looksLikeDmg, prepareUpdate, isNewer };

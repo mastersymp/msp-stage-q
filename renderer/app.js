@@ -4397,6 +4397,20 @@ function onUpdateProgress(p) {
   }
 }
 
+// Tell people on a stable version once about each new beta. It's only a notice: nothing installs.
+async function offerBeta(manual) {
+  const tag = await window.msp.latestBeta();
+  if (!tag || S.runs.size || !$('#notice-bar').classList.contains('hidden')) return;
+  if (!manual && (prefs.betaNotice === false || localStorage.getItem('msp-beta-told') === tag)) return;
+  localStorage.setItem('msp-beta-told', tag);
+  showBanner('beta', `<b>Beta</b> <span>StageQ ${esc(tag)} is ready to try. It has the newest features, but hasn't been through a real show yet.</span>`, [
+    { label: "What's new", run: () => window.msp.openExternal(`${DOWNLOAD_PAGE}#${encodeURIComponent(tag)}`) },
+    { label: 'Download page', run: () => window.msp.openExternal(DOWNLOAD_PAGE) },
+    { label: 'Stay on stable', run: () => {} },
+    { label: "Don't tell me about betas", run: () => { prefs.betaNotice = false; savePrefs(); } },
+  ]);
+}
+
 async function checkForUpdates(manual) {
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
   if (IS_WEB) {
@@ -4430,6 +4444,7 @@ async function checkForUpdates(manual) {
     } else {
       msg(`You're up to date (v${cur}).`);
       if (manual) toast(`You're up to date (v${cur})`);
+      offerBeta(manual);
     }
     return rel;
   } catch (e) {

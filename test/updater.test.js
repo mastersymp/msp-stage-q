@@ -42,3 +42,13 @@ test('version compare', () => {
   assert.ok(!isNewer('v0.11.1', '0.11.1'));
   assert.ok(isNewer('v1.0.0', '0.99.9'));
 });
+
+test('picks the newest beta above this version', () => {
+  const { pickBeta } = require('../src/updater');
+  const R = (tag_name, prerelease, draft = false) => ({ tag_name, prerelease, draft });
+  const list = [R('v1.9.0', true), R('v1.10.0', true), R('v1.11.0', true, true), R('v1.5.1', false), R('v2.0.0<b>', true)];
+  assert.equal(pickBeta(list, '1.5.1'), 'v1.10.0');
+  assert.equal(pickBeta(list, '1.10.0'), null);
+  assert.equal(pickBeta([R('v1.6.0', false)], '1.5.1'), null);
+  assert.equal(pickBeta(null, '1.5.1'), null);
+});

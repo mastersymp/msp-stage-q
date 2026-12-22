@@ -479,6 +479,13 @@ ipcMain.handle('update:latest', async () => {
     return { tag_name: j.tag_name, html_url: j.html_url };
   } catch (e) { return { error: String(e && e.message || e) }; }
 });
+// The newest beta above this version (its tag, such as v1.10.0), or null when there is none or no answer.
+ipcMain.handle('update:beta', async () => {
+  try {
+    const r = await net.fetch('https://api.github.com/repos/mastersymp/msp-stage-q/releases?per_page=30', { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'MSP-StageQ' } });
+    return r.ok ? updater.pickBeta(await r.json(), app.getVersion()) : null;
+  } catch { return null; }
+});
 ipcMain.handle('backup:reveal', () => shell.openPath(backupDir()));
 
 // In-app update: download the new version (no quarantine, so no Terminal step on a Mac),
