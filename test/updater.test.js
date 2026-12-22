@@ -55,6 +55,10 @@ test('stable people get stable versions, beta people get the newest', () => {
 test('the update check asks GitHub for the right releases', async () => {
   const net = { fetch: async (url) => ({ ok: true, json: async () => (url.endsWith('/latest') ? R('v1.5.0') : [R('v1.11.0', true), R('v1.9.0', true)]) }) };
   assert.equal((await findRelease(net, false)).release.tag_name, 'v1.5.0');
+  assert.equal((await findRelease(net, false)).newest.tag_name, 'v1.11.0');
+  const noList = { fetch: async (url) => (url.endsWith('/latest') ? { ok: true, json: async () => R('v1.5.0') } : { ok: false, status: 403 }) };
+  assert.equal((await findRelease(noList, false)).release.tag_name, 'v1.5.0');
+  await assert.rejects(findRelease(noList, true));
   const b = await findRelease(net, true);
   assert.equal(b.release.tag_name, 'v1.11.0');
   assert.equal(b.stable.tag_name, 'v1.5.0');

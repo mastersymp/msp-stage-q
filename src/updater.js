@@ -29,11 +29,13 @@ async function getJson(net, url) {
 }
 
 // The newest release this person gets: stable only, or the newest of all with beta updates on.
+// `newest` is the newest of all either way, so people on stable can be told about a beta.
 async function findRelease(net, beta) {
   const stable = await getJson(net, `${API}/latest`);
-  if (!beta) return { release: stable, stable };
-  const { release } = pickRelease([stable, ...(await getJson(net, `${API}?per_page=30`))], true);
-  return { release, stable };
+  let list = [];
+  try { list = await getJson(net, `${API}?per_page=30`); } catch (e) { if (beta) throw e; } // stable updates don't need the list
+  const newest = pickRelease([stable, ...list], true).release;
+  return { release: beta ? newest : stable, stable, newest };
 }
 
 // Which file in the release is for this computer.

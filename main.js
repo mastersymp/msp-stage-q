@@ -476,8 +476,8 @@ ipcMain.handle('backup:dir', () => backupDir());
 // Latest release info for the in-app update alert (fetched here so the page's CSP stays closed).
 ipcMain.handle('update:latest', async (_e, beta) => {
   try {
-    const { release, stable } = await updater.findRelease(net, !!beta);
-    return { tag_name: release.tag_name, html_url: release.html_url, prerelease: !!release.prerelease, stable: stable.tag_name };
+    const { release, stable, newest } = await updater.findRelease(net, !!beta);
+    return { tag_name: release.tag_name, html_url: release.html_url, prerelease: !!release.prerelease, stable: stable.tag_name, newestBeta: newest && newest.prerelease ? { tag_name: newest.tag_name, html_url: newest.html_url } : null };
   } catch (e) { return { error: String(e && e.message || e) }; }
 });
 ipcMain.handle('backup:reveal', () => shell.openPath(backupDir()));

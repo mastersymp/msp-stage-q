@@ -5594,6 +5594,7 @@ function showVersion() {
   if ($('#about-beta')) $('#about-beta').innerHTML = betaTag();
 }
 const DOWNLOAD_PAGE = 'https://mastersymp.github.io/msp-stage-q/';
+const changeLog = (tag) => `${DOWNLOAD_PAGE}#${encodeURIComponent(tag)}`; // that version's notes on the download page
 
 // Install update: the app downloads the new version itself (so a Mac doesn't need the
 // Terminal / Open Anyway step), then restarts on it. Unsaved changes are offered a save first.
@@ -5625,6 +5626,24 @@ function onUpdateProgress(p) {
   }
 }
 
+// People on stable are told once about each new beta; it only installs if they ask for betas.
+function offerBeta(b, manual) {
+  if (!b || prefs.betaUpdates || !isNewer(b.tag_name, window.msp.version)) return false;
+  if (!manual && (S.runs.size || prefs.betaNotice === false || localStorage.getItem('msp-beta-told') === b.tag_name)) return false;
+  localStorage.setItem('msp-beta-told', b.tag_name);
+  showBanner('beta', `<span class="beta-tag">Beta</span> <span>StageQ ${esc(b.tag_name)} is ready to try. It has the newest features, but hasn't been through a real show yet.</span>`, [
+    { label: 'Get beta updates', run: () => {
+      prefs.betaUpdates = true; savePrefs();
+      if ($('#pref-betaUpdates')) $('#pref-betaUpdates').checked = true;
+      checkForUpdates(true);
+    } },
+    { label: "What's new", run: () => window.msp.openExternal(changeLog(b.tag_name)) },
+    { label: 'Stay on stable', run: () => {} },
+    { label: "Don't tell me about betas", run: () => { prefs.betaNotice = false; savePrefs(); toast('You can still turn on beta updates in Settings → About'); } },
+  ]);
+  return true;
+}
+
 async function checkForUpdates(manual) {
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
   if (IS_WEB) {
@@ -5653,7 +5672,7 @@ async function checkForUpdates(manual) {
       showBanner('update', `<b>Update</b> <span>MSP StageQ ${esc(rel.tag_name)}${kind} is available (you have v${esc(cur)}).</span>`, [
         { label: 'Install update', primary: true, run: () => installUpdate() },
         { label: 'Download page', run: () => window.msp.openExternal(DOWNLOAD_PAGE) },
-        { label: "What's new", run: () => window.msp.openExternal(rel.html_url) },
+        { label: "What's new", run: () => window.msp.openExternal(changeLog(rel.tag_name)) },
         { label: 'Not now', run: () => {} },
         { label: 'Skip this version', run: () => localStorage.setItem('msp-update-skip', rel.tag_name) },
       ]);
@@ -5661,6 +5680,7 @@ async function checkForUpdates(manual) {
       const t = isBeta() && !prefs.betaUpdates ? `You have a beta (v${cur}). The stable version is ${rel.stable}` : `You're up to date (v${cur}${isBeta() ? ' beta' : ''})`;
       msg(`${t}.`);
       if (manual) toast(t);
+      offerBeta(rel.newestBeta, manual);
     }
     return rel;
   } catch (e) {
@@ -6141,4 +6161,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, isBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
