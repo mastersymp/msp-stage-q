@@ -5788,7 +5788,7 @@ function isNewer(a, b) { const x = verParts(a), y = verParts(b); for (let i = 0;
 // built, or the one the last update check found.
 function isBeta() {
   const cur = window.msp.version;
-  if (IS_WEB || IS_STORE || !cur || !window.msp.stableVersion) return false; // the Store only gets stable versions
+  if (IS_WEB || !cur || !window.msp.stableVersion) return false;
   return isNewer(cur, window.msp.stableVersion) && isNewer(cur, localStorage.getItem('msp-stable-version') || window.msp.stableVersion);
 }
 const betaTag = () => (isBeta() ? '<span class="beta-tag">Beta</span>' : '');

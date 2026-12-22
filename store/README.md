@@ -17,13 +17,13 @@ The Store version is the same app in a different package. Microsoft signs it, so
 
 ## For each version
 
-Only stable versions go in the Store.
+For now the Store gets betas that MSP has tried and picked, not every one. It moves to stable versions once one includes the Store changes. The Store installs updates by itself, so everyone there gets whatever is submitted.
 
 1. Run the "Microsoft Store package" workflow from the Actions page, on that version's tag.
 2. Download the `microsoft-store-package` artifact and unzip it.
 3. Upload the `.appx` in Partner Center. It isn't signed, which is right: the Store signs it.
 
-Each upload needs a higher version number than the last one.
+Each upload needs a higher version number than the last one. The Beta label comes from `channels.json` at the time of the build, and the Store version never checks it again. So a beta that later becomes stable keeps its label in the Store until the next upload, and a stable package must be built after `channels.json` names that version.
 
 ## Trying it on a real computer first
 
@@ -36,7 +36,7 @@ Afterwards uninstall that copy, and remove the certificate in "Manage computer c
 
 ## How it differs from the website version
 
-- The in-app updater, the beta option and the Beta label are off (`src/store.js`, `IS_STORE`).
+- The in-app updater and the "Get beta updates" option are off (`src/store.js`, `IS_STORE`).
 - Windows keeps settings, backups and the log in the package's own folder, and deletes them when StageQ is uninstalled. Shows are saved in the person's own folders as usual.
 - The manifest adds a firewall rule, so remote control works without Windows asking after every update.
 

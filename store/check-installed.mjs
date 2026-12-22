@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const WebSocket = require('ws');
 const { version } = require('../package.json');
+const { stable } = require('../channels.json');
 
 const OUT = process.env.STORE_TEST_OUT || '.';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -42,7 +43,8 @@ try {
   const about = await js(`({ store: window.msp.store, version: window.msp.version })`);
   check('knows it is the Store version', about.store === true && about.version === version, JSON.stringify(about));
   const upd = await js(`(async () => ({ latest: await window.msp.latestRelease(false), install: await window.msp.installUpdate(false), beta: window.__msp.isBeta() }))()`);
-  check('the in-app updater is off', /Microsoft Store/.test(upd.latest.error) && /Microsoft Store/.test(upd.install.error) && !upd.beta, JSON.stringify(upd));
+  check('the in-app updater is off', /Microsoft Store/.test(upd.latest.error) && /Microsoft Store/.test(upd.install.error), JSON.stringify(upd));
+  check('the Beta label is right for this version', upd.beta === (version !== stable), JSON.stringify({ version, stable, beta: upd.beta }));
 
   // The USB code is a compiled module: an answer (even an empty list) means it loaded inside the package.
   const ports = await js(`window.msp.listSerialPorts().then((p) => ({ ok: Array.isArray(p), n: p.length, names: p.map((x) => x.path) }), (e) => ({ ok: false, error: String(e) }))`);
