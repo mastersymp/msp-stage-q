@@ -5,6 +5,7 @@ const fs = require('fs/promises');
 const { DmxOutputManager } = require('./src/dmx-output');
 const { DmxRig } = require('./src/dmx-rig');
 const updater = require('./src/updater');
+const channels = require('./channels.json');
 const peakCache = require('./src/peak-cache');
 const showFolder = require('./src/show-folder');
 const { Logger } = require('./src/logger');
@@ -50,7 +51,7 @@ function createWindow() {
       nodeIntegration: false,
       // A show must keep running (audio + DMX) when the window is in the background.
       backgroundThrottling: false,
-      additionalArguments: [`--msp-version=${app.getVersion()}`],
+      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`],
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -470,12 +471,10 @@ ipcMain.handle('backup:open', async () => {
 ipcMain.handle('backup:dir', () => backupDir());
 
 // Latest release info for the in-app update alert (fetched here so the page's CSP stays closed).
-ipcMain.handle('update:latest', async () => {
+ipcMain.handle('update:latest', async (_e, beta) => {
   try {
-    const r = await net.fetch('https://api.github.com/repos/mastersymp/msp-stage-q/releases/latest', { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'MSP-StageQ' } });
-    if (!r.ok) return { error: `GitHub said ${r.status}` };
-    const j = await r.json();
-    return { tag_name: j.tag_name, html_url: j.html_url };
+    const { release, stable } = await updater.findRelease(net, !!beta);
+    return { tag_name: release.tag_name, html_url: release.html_url, prerelease: !!release.prerelease, stable: stable.tag_name };
   } catch (e) { return { error: String(e && e.message || e) }; }
 });
 ipcMain.handle('backup:reveal', () => shell.openPath(backupDir()));
@@ -483,12 +482,12 @@ ipcMain.handle('backup:reveal', () => shell.openPath(backupDir()));
 // In-app update: download the new version (no quarantine, so no Terminal step on a Mac),
 // then quit and let the new version take this one's place and start.
 let updating = false;
-ipcMain.handle('update:install', async (e) => {
+ipcMain.handle('update:install', async (e, beta) => {
   if (updating) return { error: 'An update is already downloading.' };
   updating = true;
   try {
     const u = await updater.prepareUpdate({
-      net, currentVersion: app.getVersion(), exePath: app.getPath('exe'), isPackaged: app.isPackaged, isNewer: updater.isNewer,
+      net, currentVersion: app.getVersion(), exePath: app.getPath('exe'), isPackaged: app.isPackaged, beta: !!beta,
       onProgress: (p) => { try { e.sender.send('update:progress', p); } catch { /* */ } },
     });
     log('info', 'update', `installing ${u.version} (from ${app.getVersion()})`);

@@ -9,7 +9,32 @@ const os = require('os');
 const { execFile, spawn } = require('child_process');
 
 const REPO = 'mastersymp/msp-stage-q';
-const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const API = `https://api.github.com/repos/${REPO}/releases`;
+
+// Stable and beta: a beta is a GitHub "pre-release", and the newest stable version is
+// GitHub's "latest". Every new version starts as a beta; channels.json says which version
+// is stable (see tools/sync-channels.js).
+// From GitHub's list of releases: the newest version to offer, and the newest stable one.
+function pickRelease(list, beta) {
+  const newest = (rels) => rels.reduce((a, r) => (!a || isNewer(r.tag_name, a.tag_name) ? r : a), null);
+  const out = (Array.isArray(list) ? list : []).filter((r) => r && !r.draft && /^v?\d+\.\d+\.\d+$/.test(r.tag_name || ''));
+  const stable = newest(out.filter((r) => !r.prerelease));
+  return { release: beta ? newest(out) : stable, stable };
+}
+
+async function getJson(net, url) {
+  const r = await net.fetch(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'MSP-StageQ' } });
+  if (!r.ok) throw new Error(`GitHub said ${r.status}`);
+  return r.json();
+}
+
+// The newest release this person gets: stable only, or the newest of all with beta updates on.
+async function findRelease(net, beta) {
+  const stable = await getJson(net, `${API}/latest`);
+  if (!beta) return { release: stable, stable };
+  const { release } = pickRelease([stable, ...(await getJson(net, `${API}?per_page=30`))], true);
+  return { release, stable };
+}
 
 // Which file in the release is for this computer.
 function pickAsset(release, platform = process.platform, arch = process.arch) {
@@ -96,11 +121,9 @@ function prepareWin(exe) {
 
 // Check, download and get ready to install. Returns a function that starts the
 // install (call it just before quitting), or throws with a message for the person.
-async function prepareUpdate({ net, currentVersion, exePath, isPackaged, onProgress, isNewer }) {
+async function prepareUpdate({ net, currentVersion, exePath, isPackaged, onProgress, beta }) {
   if (!isPackaged) throw new Error('Updates install only in the installed app.');
-  const r = await net.fetch(API, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'MSP-StageQ' } });
-  if (!r.ok) throw new Error(`GitHub said ${r.status}`);
-  const rel = await r.json();
+  const { release: rel } = await findRelease(net, beta);
   if (!isNewer(rel.tag_name, currentVersion)) throw new Error("You're already on the latest version.");
   const asset = pickAsset(rel);
   if (!asset) throw new Error('This version has no installer for this computer yet.');
@@ -124,4 +147,4 @@ function isNewer(tag, cur) {
   return false;
 }
 
-module.exports = { pickAsset, currentBundle, looksLikeDmg, prepareUpdate, isNewer };
+module.exports = { pickAsset, currentBundle, looksLikeDmg, prepareUpdate, pickRelease, findRelease, isNewer };
