@@ -8,6 +8,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 - **Edit and Perform.** Perform locks the show while you run it, with a bigger GO, cue list, cue notes and time left. Hold Edit for a second to unlock.
 - **Audio cues.** Each one has volume, fade-in, start/end trim, pause/resume, and seeking by clicking the waveform.
 - **Automation.** Draw volume, brightness, colour or pan/tilt through a song with points on a line. Right-click the volume line, or use the Automation tab for lights.
+- **Lighting cues with a length.** Give a lighting cue a length and it plays looks, chases, effects and automation along its own timeline, no song needed.
 - **Lighting timeline per song.** Drop looks on the waveform, each with a fade time. Lights are worked out from the playhead, so seeking or starting mid-song always shows the right look. You can drag markers, nudge them with the arrow keys, or record live: arm ● Rec and press 1-9 while the song plays.
 - **Looks (scenes).** Faders per fixture, colour pickers, quick colours and intensity for the selected fixtures, plus "Live on stage" while editing. A look only sets the channels you touched, and everything else holds.
 - **Patch.** Comes with built-in profiles (Dimmer, RGB, RGBW, D+RGB, RGBWA+UV, a basic 8-channel mover) and custom channel lists. It warns you about address clashes.

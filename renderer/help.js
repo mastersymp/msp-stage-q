@@ -20,7 +20,7 @@ export const HELP_SECTIONS = [
       <p>The cue with the <b>▶</b> marker is on standby. <b>GO</b> (Space) fires it and moves standby to the next cue. Click any cue, or use ↑ ↓, to change what's on standby. Double-click a cue to fire it straight away without moving standby.</p>
       <ul>
         <li><b>Audio cue</b> plays a song with its own volume, fade-in, start/end trim, lighting timeline and timecode.</li>
-        <li><b>Light cue</b> fades the stage to a look over a set time. It takes over from any song timeline that is running.</li>
+        <li><b>Light cue</b> fades the stage to a look over a set time. It takes over from any song timeline that is running.<span class="lighting-only"> Give it a <b>Length</b> and it plays along its own timeline, with more looks, chases, effects and automation (see <i>Lighting timeline</i>).</span></li>
         <li><b>Stop cue</b> fades out all audio, or just one cue: pick it under <i>Target</i> in the cue info. The lights hold.</li>
         <li><b>Pause cue</b> pauses all audio or one target cue where it is. Its lighting timeline holds too, and anything you fire meanwhile (a light cue, another song, Live buttons) can take over the lights.</li>
         <li><b>Resume cue</b> carries on all paused audio or one target cue from where it stopped. A song with a lighting timeline takes the lights back, crossfading over the default fade.</li>
@@ -61,7 +61,7 @@ export const HELP_SECTIONS = [
   {
     id: 'automation', title: 'Automation',
     html: `
-      <p>Automation draws a line through a song that moves something for you: the volume, the brightness of the lights, a colour, or where a moving head points.</p>
+      <p>Automation draws a line through a song, or a lighting cue that has a length, that moves something for you: the volume, the brightness of the lights, a colour, or where a moving head points.</p>
       <ul>
         <li><b>Volume:</b> right-click the light-blue volume line on the waveform and choose <i>Add volume point here</i> (or ⌥/Alt-click the line). Drag the points to shape it. <i>Dip the volume here</i> makes a ready-made dip, handy under talking. Dragging the line itself between points moves all of it up or down, and the volume in Cue info still sets the overall level. Fade in and fade out work on top. In StageQ GO, touch and hold the line for the same menu.</li>
         <li class="lighting-only"><b>Lighting:</b> open the <b>Automation</b> tab beside Waveform and click <b>+ Lighting line…</b>. Pick all lights, every light of one type, or one light, then <b>Brightness</b> or one of its channels. The lines are listed on the left, and the one you click is shown over the song's waveform. Drag lines in the list to reorder them, or ✕ to delete one. You can also right-click a look, a chase or the waveform and choose <i>Automate brightness from here</i>.</li>
@@ -74,6 +74,7 @@ export const HELP_SECTIONS = [
     id: 'timeline', title: 'Lighting timeline',
     html: `
       <p>Each song has its own lighting timeline under the cue list. Coloured markers are looks, and the shaded ramp after each one is its fade time.</p>
+      <p><b>Lighting cues without a song.</b> Select a lighting cue and click <b>+ Add a timeline</b>, or type a <b>Length</b> in Cue info. The cue then plays for that long, like a song with no sound: it fades to its own look first, then runs the looks, chases, effects and automation you put on its timeline. You can pause it, click along it, stop it and loop it. At the end the lights stay as they are until the next lighting change. Auto-follow fires the next cue at the end of the length. When another cue takes the lights, this one ends (its Auto-follow doesn't fire). Clear the Length to go back to a plain fade.</p>
       <ul>
         <li><b>Start, end, fades and volume:</b> drag the light-blue <b>START</b> and <b>END</b> lines to trim the song, the small squares to set the fade in and fade out, and the level line between them up or down to set the volume (it clicks to 0 dB; drag to the bottom for silent). Hold ⌥ (Alt) to move start/end off the snap grid. Changes apply while the song plays, and the same values are in the cue info, where you can type them.</li>
         <li><b>Add a look:</b> double-click the waveform, press <b>M</b> at the playhead or cursor, or use <b>Add at playhead</b>.</li>
@@ -112,7 +113,7 @@ export const HELP_SECTIONS = [
         <li><b>Bring dimmers up if they're off</b>: a colour-only chase or effect can't be seen on a fixture whose dimmer is at 0, so with this ticked it opens dimmers that nothing else is setting. A dimmer that is set keeps its level.</li>
         <li>The <b>Stage preview</b> on the right shows it as you edit. Tick <b>Send to rig</b> to watch it on the real lights too.</li>
       </ul>
-      <p>To put one on a song, pick it under <b>Look</b> above the waveform and double-click the waveform. Chases and effects show as blocks on the top row of the lane. Drag a block to move it, drag either edge to make it longer or shorter (the left edge moves where it starts, the right edge where it ends), and set its fade in the list below. It fades in and out by that time and plays over the song's looks.</p>`,
+      <p>To put one on a song, pick it under <b>Look</b> above the waveform and double-click the waveform. Chases and effects show as blocks on the top row of the lane. Drag a block to move it, drag either edge to make it longer or shorter (the left edge moves where it starts, the right edge where it ends), and set its fades in the list below. It plays over the song's looks. <b>Fade in</b> and <b>Fade out</b> start out linked, so changing one changes both. Click the link between them (or right-click the block → <i>Same fade in and fade out</i>) to set each on its own, for example a slow build and a quick finish. Click it again to make them equal.</p>`,
   },
   {
     id: 'live', title: 'Live page',

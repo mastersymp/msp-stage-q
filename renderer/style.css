@@ -147,6 +147,10 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 #tl-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
 /* Automation tab: the lines on the left, the one being edited on the canvas */
 #auto-list { display: none; }
+#tl-events .fade-link { border: 0; background: none; padding: 2px 5px; margin-right: 2px; color: var(--muted); opacity: .7; vertical-align: middle; line-height: 0; }
+#tl-events .fade-link.on { color: var(--accent); opacity: 1; }
+#tl-give-length { position: absolute; left: 50%; bottom: 18%; transform: translateX(-50%); }
+#timeline-panel:not(.timed) #tl-length-wrap, html.web #tl-length-wrap { display: none; }
 #timeline-panel.view-auto:not(.disabled) #auto-list { display: flex; flex-direction: column; gap: 3px; position: absolute; left: 0; top: 0; bottom: 0; width: 216px; overflow-y: auto; padding: 6px; border-right: 1px solid var(--line); }
 #timeline-panel.view-auto:not(.disabled) #tl-canvas { left: 216px; width: calc(100% - 216px); }
 #auto-list .al-row { display: flex; align-items: center; gap: 4px; border-radius: 5px; }

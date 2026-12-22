@@ -78,6 +78,7 @@ export class PerformPanel {
     const r = { el, name: q('.pf-rname'), left: q('.pf-left'), bar: q('.pf-bar i'), vol: q('.pf-vol') };
     const note = String(cue.notes || '').trim();
     q('.pf-rnotes').textContent = note;
+    if (run.silent) q('.pf-vrow').remove(); // a lighting cue has no volume
     this.runs.prepend(el); // newest first
     this.rows.set(run, r);
     return r;

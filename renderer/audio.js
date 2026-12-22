@@ -151,13 +151,47 @@ export class AudioEngine {
     return run;
   }
 
+  // A lighting cue with a length: the same kind of run with no sound in it, so pause, seek, loop,
+  // stop, the clock and the remote treat it like a song. It keeps its own time, so the lights
+  // carry on even if the audio device goes away.
+  startSilent(cue, length, from, onEnded) {
+    const run = {
+      cueId: cue.id, silent: true, rideDb: 0, end: length, vol: 1, sources: [], paused: false, pausePos: 0, auto: null,
+      startCtx: 0, offset: from, stopping: false, onEnded, ltc: null, env: null,
+      loopStart: 0, count: loopCount(cue), pass: 0,
+    };
+    this._startSources(run, Math.max(0, Math.min(length, from)));
+    return run;
+  }
+
+  // A silent run's length changed while it plays. False: it's already past the new end.
+  setLength(run, length) {
+    if (length === run.end) return true;
+    const s = this.state(run);
+    if (s.pos >= length) { if (run.count - s.pass <= 1) return false; s.pos = 0; }
+    run.end = length; run.pass = s.pass;
+    if (run.paused) { run.pausePos = s.pos; return true; }
+    this._startSources(run, s.pos);
+    return true;
+  }
+
+  _now(run) { return run.silent ? performance.now() / 1000 : this.ctx.currentTime; }
+
   // Where a run is now: file position + which pass of its loop.
   state(run) {
     if (run.paused) return { pos: run.pausePos, pass: run.pass, done: false };
-    return loopState(run, this.ctx.currentTime - run.startCtx);
+    return loopState(run, this._now(run) - run.startCtx);
   }
 
   _startSources(run, from) {
+    if (run.silent) {
+      clearTimeout(run.endTimer);
+      run.startCtx = this._now(run);
+      run.offset = from;
+      const left = loopTotal(run) - loopTime(run, from, run.pass);
+      if (left !== Infinity) this._endSilentIn(run, left);
+      return;
+    }
     const ctx = this.ctx;
     const when = ctx.currentTime + 0.02;
     const dur = Math.max(0, run.end - from);
@@ -192,6 +226,16 @@ export class AudioEngine {
     this._scheduleEnvelope(run, loopTime(run, from, run.pass), when);
   }
 
+  // Timers can't wait longer than about 24 days, and may fire a touch early: check, then wait again.
+  _endSilentIn(run, left) {
+    run.endTimer = setTimeout(() => {
+      if (run.stopping || run.paused) return;
+      const s = this.state(run);
+      if (s.done) { run.onEnded && run.onEnded(run, 'ended'); return; }
+      this._endSilentIn(run, loopTotal(run) - loopTime(run, s.pos, s.pass));
+    }, Math.min(2e9, Math.max(0, left * 1000)));
+  }
+
   // Level at "loop time" `v` (seconds since the Start point, counting every pass):
   // volume (with its automation, which repeats each pass) x fade in (first pass only) x fade out
   // (end of the last pass only).
@@ -210,7 +254,7 @@ export class AudioEngine {
   // Schedule the gain from loop time `v` (heard at context time `at`) to the end.
   _scheduleEnvelope(run, v, at) {
     clearTimeout(run.autoTimer);
-    if (run.stopping) return;
+    if (run.stopping || run.silent) return;
     if (run.auto && run.auto.length) { this._scheduleAutomated(run, v, at); return; }
     const g = run.gain.gain, e = run.env || {};
     const total = loopTotal(run);
@@ -288,6 +332,7 @@ export class AudioEngine {
     if (run.count - s.pass <= 1) return false;
     run.count = s.pass + 1;
     if (run.paused) { run.pass = s.pass; return true; }
+    if (run.silent) { run.pass = s.pass; this._startSources(run, s.pos); return true; }
     const at = this.ctx.currentTime + Math.max(0, run.end - s.pos);
     // The sources keep their own loop count; moving their stop time ends them after this pass.
     // run.offset/pass stay as they were so state() still counts from the start of the sources.
@@ -306,6 +351,7 @@ export class AudioEngine {
 
   _stopSources(run) {
     clearTimeout(run.autoTimer);
+    clearTimeout(run.endTimer);
     const old = run.sources;
     run.sources = [];
     for (const s of old) { try { s.onended = null; s.stop(); } catch { /* */ } try { s.disconnect(); } catch { /* */ } }
@@ -347,11 +393,19 @@ export class AudioEngine {
   // Louder or quieter for this time only, on top of the cue's volume (the slider in Perform).
   // Glides over a few ms so moving it doesn't click; the bottom of the slider is silence.
   setRide(run, db) {
+    if (run.silent) return;
     run.rideDb = db;
     run.ride.gain.setTargetAtTime(db <= RIDE_MIN_DB ? 0 : dbToGain(db), this.ctx.currentTime, 0.02);
   }
 
   stop(run, fade = 0) {
+    if (run.silent) { // nothing to fade: the lights hold where they are
+      if (run.stopping) return;
+      run.stopping = true;
+      this._stopSources(run);
+      run.onEnded && run.onEnded(run, 'stopped');
+      return;
+    }
     const t = this.ctx.currentTime;
     // Already fading out: only a quicker stop takes over (Panic during a long fade).
     if (run.stopping && t + fade >= run.stopBy) return;

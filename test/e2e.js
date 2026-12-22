@@ -1041,6 +1041,77 @@ app.whenReady().then(async () => {
     await sleep(300);
     check('lights hold the automated level when the song ends', last && Math.abs(last[0] - au.dmx[0]) <= 1, last && `[${last[0]}]`);
     await js(`(() => { const m = window.__msp, i = m.S.show.cues.findIndex((x) => x.type === 'audio'); m.setTlView('wave'); m.mutate(() => { m.S.show.cues[i] = ${au.keep}; }); })()`);
+    // A lighting cue with a length: made from the page, plays its looks and automation, holds the end, then follows on.
+    const tl1 = await js(`(async () => {
+      const m = window.__msp, S = m.S, tl = m.timeline, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      m.stopAll(0);
+      m.mutate(() => { S.show.cues.push({ id: 'tlA', number: '80', name: 'Timed', type: 'light', sceneId: 'red', fade: 0, follow: 'none' }, { id: 'tlB', number: '81', name: 'Next', type: 'light', sceneId: 'blue', fade: 0, follow: 'none' }); S.selectedCueId = 'tlA'; });
+      m.setTlView('wave'); await wait(200);
+      const c = () => S.show.cues.find((x) => x.id === 'tlA');
+      const out = {};
+      await m.fireCue(c()); await wait(100);
+      out.plain = S.runs.size === 0 && S.look[1] === 255 && S.look[3] === 0;
+      document.querySelector('#tl-give-length').click(); await wait(100);
+      out.len = c().length; out.canvas = tl.silent && tl.duration;
+      const inp = document.querySelector('#tl-length'); inp.value = '4'; inp.dispatchEvent(new Event('change')); inp.blur(); await wait(200);
+      out.typed = c().length;
+      const cv = tl.canvas, r = cv.getBoundingClientRect();
+      const at = (t, y) => ({ bubbles: true, cancelable: true, clientX: r.left + tl.tx(t), clientY: r.top + y, button: 0 });
+      S.tlScene = 'blue'; S.tlSceneUser = true;
+      cv.dispatchEvent(new MouseEvent('dblclick', at(2, 60)));
+      out.events = c().events.map((e) => [Math.round(e.time), e.sceneId]);
+      m.mutate(() => { c().events[0].fade = 0; c().lightAuto = [{ id: 'l1', target: 'all', param: 'bright', points: [{ t: 0, v: 1 }, { t: 3, v: 1 }, { t: 4, v: 0.25 }] }]; });
+      m.setTlView('auto'); await wait(200);
+      out.lanes = [...document.querySelectorAll('#auto-list .al-row')].map((x) => x.textContent.trim());
+      return out;
+    })()`);
+    await js(`(async () => { const m = window.__msp, c = m.S.show.cues.find((x) => x.id === 'tlA'); await m.fireCue(c); await new Promise((r) => setTimeout(r, 700)); })()`);
+    tl1.first = last && [last[0], last[1], last[3]];
+    tl1.paused = await js(`(async () => { const m = window.__msp, r = m.S.runs.get('tlA'), wait = (ms) => new Promise((k) => setTimeout(k, ms)); m.pauseCue(m.S.show.cues.find((x) => x.id === 'tlA')); const p = m.audio.position(r); await wait(300); const same = m.audio.position(r) === p; m.audio.seek(r, 2.5); m.resumeCue(m.S.show.cues.find((x) => x.id === 'tlA')); await wait(150); return same; })()`);
+    tl1.second = last && [last[0], last[1], last[3]];
+    await sleep(1800);
+    tl1.end = last && [last[0], last[1], last[3]];
+    tl1.runs = await js(`window.__msp.S.runs.size`);
+    check('a lighting cue without a length is still a plain fade; + Add a timeline gives it one', tl1.plain && tl1.len === 30 && tl1.canvas === 30 && tl1.typed === 4 && JSON.stringify(tl1.events) === '[[2,"blue"]]' && tl1.lanes.length === 1, JSON.stringify(tl1));
+    check('a lighting cue with a length plays its looks and automation, pauses and seeks', JSON.stringify(tl1.first) === '[255,255,0]' && tl1.paused && JSON.stringify(tl1.second) === '[255,0,255]', JSON.stringify(tl1));
+    check('at the end its lights hold the last level until the next change', tl1.runs === 0 && JSON.stringify(tl1.end) === '[64,0,255]', JSON.stringify(tl1.end));
+    const tl2 = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const c = (id) => S.show.cues.find((x) => x.id === id), out = {};
+      m.mutate(() => { c('tlA').follow = 'follow'; });
+      await m.fireCue(c('tlA')); await wait(200); await m.fireCue(c('tlB')); await wait(100);
+      out.taken = S.runs.size === 0 && S.look[3] === 255;
+      m.mutate(() => { c('tlB').sceneId = 'red'; });
+      await m.fireCue(c('tlA'), 3.8); await wait(500);
+      out.follow = S.runs.size === 0 && S.look[1] === 255 && S.look[3] === 0;
+      await m.fireCue(c('tlA')); await wait(100);
+      m.mutate(() => { c('tlA').length = 9; }); m.undo(); out.undoRuns = S.runs.get('tlA')?.end;
+      m.stopAll(2); out.stopped = S.runs.size === 0;
+      m.setTlView('wave');
+      m.mutate(() => { S.show.cues = S.show.cues.filter((x) => !['tlA', 'tlB'].includes(x.id)); S.selectedCueId = S.show.cues[0].id; });
+      return out;
+    })()`);
+    check('another cue taking the lights ends it; auto-follow fires at the end of its length; stop all stops it', tl2.taken && tl2.follow && tl2.undoRuns === 4 && tl2.stopped, JSON.stringify(tl2));
+    // Chase and effect blocks: fade in and fade out, linked until you split them.
+    const bf = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const c = S.show.cues.find((x) => x.type === 'audio'), keep = JSON.stringify(c.events || []);
+      if (!S.show.effects.length) m.mutate(() => { S.show.effects.push({ id: 'bfx', name: 'Bfx', type: 'pulse', fixtures: [] }); });
+      m.setTlView('wave');
+      m.mutate(() => { S.selectedCueId = c.id; c.events = [{ id: 'bf', time: 0, kind: 'effect', refId: S.show.effects[0].id, fade: 1, length: 4 }]; }); await wait(100);
+      const ev = () => S.show.cues.find((x) => x.id === c.id).events[0];
+      const set = (f, v) => { const i = document.querySelector('#tl-events [data-ef="' + f + '"]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); };
+      const link = () => document.querySelector('#tl-events .fade-link').click();
+      const shot = () => [ev().fade, ev().fadeOut ?? null];
+      const out = [];
+      set('fadeOut', '2'); out.push(shot());
+      link(); out.push(shot());
+      set('fadeOut', '0.5'); out.push(shot());
+      link(); out.push(shot());
+      m.mutate(() => { S.show.cues.find((x) => x.id === c.id).events = JSON.parse(keep); });
+      return JSON.stringify(out);
+    })()`);
+    check('chase and effect blocks: linked fades change together, unlinked ones on their own', bf === '[[2,null],[2,2],[2,0.5],[2,null]]', bf);
     // More than one universe, all through the pages: add one, patch lights onto it, connect, light it.
     const mu = await js(`(async () => {
       const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms)), $ = (q) => document.querySelector(q);
