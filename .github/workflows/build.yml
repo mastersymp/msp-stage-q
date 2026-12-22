@@ -5,10 +5,18 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # By hand on main, with the number of a finished build run of the very same code (such as
+  # the pull request's): publishes those installers instead of waiting for a Mac again.
   workflow_dispatch:
+    inputs:
+      build_run:
+        description: Run id of a finished build of this same code to publish (empty = just build)
+        required: false
+        default: ''
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   test:
@@ -34,9 +42,10 @@ jobs:
       - id: p
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
         run: |
           v=$(node -p "require('./package.json').version")
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ] && gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if { [ "${{ github.event_name }}" = "push" ] || [ -n "$BUILD_RUN" ]; } && [ "${{ github.ref }}" = "refs/heads/main" ] && gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Release v$v already exists: computer app unchanged, skipping its builds"
             echo "desktop=false" >> "$GITHUB_OUTPUT"
           else
@@ -45,7 +54,7 @@ jobs:
 
   build:
     needs: [test, plan]
-    if: needs.plan.outputs.desktop == 'true'
+    if: needs.plan.outputs.desktop == 'true' && !inputs.build_run
     strategy:
       fail-fast: false
       matrix:
@@ -88,8 +97,11 @@ jobs:
   # It runs even if one Mac build was cancelled, but only publishes when the
   # Windows installer and both Mac installers are all there.
   release:
-    if: always() && needs.plan.outputs.desktop == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [plan, build]
+    if: >-
+      always() && needs.test.result == 'success' && needs.plan.outputs.desktop == 'true' &&
+      ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_run != ''))
+    needs: [test, plan, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,12 +110,31 @@ jobs:
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           # Every new version is a beta until channels.json names it as the stable one.
           echo "beta=$(node -p "require('./package.json').version !== require('./channels.json').stable")" >> "$GITHUB_OUTPUT"
+      - name: Check the chosen build is of this same code
+        if: inputs.build_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN"
+          [ "$(gh api "$run" --jq .head_repository.full_name)" = "$GITHUB_REPOSITORY" ]
+          sha=$(gh api "$run" --jq .head_sha)
+          git fetch --depth 1 origin "$sha"
+          # The workflow files may differ; everything that goes into the app may not.
+          git diff --stat --exit-code "$sha" HEAD -- . ':!.github'
       # Each build's installers go in their own folder. The Mac builds make files with
       # the same names, and merging them into one folder while downloading can mix the
       # copies into one broken .dmg (that broke v0.10.1's Intel .dmg).
       - uses: actions/download-artifact@v4
+        if: inputs.build_run == ''
         with:
           path: artifacts
+      - uses: actions/download-artifact@v4
+        if: inputs.build_run != ''
+        with:
+          path: artifacts
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
       - name: Pick one copy of each installer (Intel Mac build first)
         run: |
           mkdir -p out
