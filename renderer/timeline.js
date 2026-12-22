@@ -1,5 +1,6 @@
 // Canvas waveform + lighting-event timeline for one audio cue.
 import { formatTime } from './engine.js';
+import { valueAt, volAutoGain, clampPointTime, laneValueText, SILENT } from './automation.js';
 
 const RULER = 22;
 
@@ -8,6 +9,7 @@ const LANE = 54;         // top row: chase/effect blocks, bottom row: look flags
 // The lighting lane only takes room once the cue has lighting on it; until then (and always
 // in StageQ GO, which has no lighting) the waveform gets the whole height. Double-click still adds a look.
 const isWeb = () => document.documentElement.classList.contains('web');
+const isMac = /Mac/.test(typeof navigator !== 'undefined' ? navigator.platform || '' : '');
 const SNAP_PX = 6;       // magnetic distance to other markers
 const DB_MAX = 12; // the volume handle's top (drag to the bottom for silence)
 export const isLayer = (ev) => ev.kind === 'chase' || ev.kind === 'effect';
@@ -28,6 +30,9 @@ export class Timeline {
     this.fadeIn = 0;
     this.fadeOut = 0;
     this.volumeDb = 0;
+    this.volAuto = [];     // volume automation points [{ t, db }], on top of volumeDb
+    this.lane = null;      // the lighting line being edited (Automation tab), or null: { id, param, points, label, color }
+    this.selPoint = -1;    // selected point on the line being edited
     this.viewStart = 0;
     this.viewDur = 0;
     this.follow = true;
@@ -40,7 +45,18 @@ export class Timeline {
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse') { try { canvas.setPointerCapture(e.pointerId); } catch { /* */ } }
       this.onDown(e);
+      // Touch has no right-click: hold a finger on the volume line, a point or a marker instead.
+      clearTimeout(this._hold);
+      if (e.pointerType !== 'mouse' && this.drag && this.drag.type !== 'scrub') {
+        this._hold = setTimeout(() => {
+          if (!this.drag || this.drag.moved) return;
+          this.drag = null; this._heldAt = performance.now(); this._held = true;
+          this.context(e);
+        }, 550);
+      }
     });
+    // Lifting the finger after a long press must not count as a click that closes the menu it opened.
+    canvas.addEventListener('touchend', (e) => { if (this._held) { this._held = false; e.preventDefault(); } }, { passive: false });
     window.addEventListener('pointermove', (e) => this.onMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
     window.addEventListener('pointercancel', (e) => this.onUp(e));
@@ -48,20 +64,25 @@ export class Timeline {
     canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      const hit = this.hitEvent(e);
-      if (hit) this.cb.onDeleteEvent && this.cb.onDeleteEvent(hit.ev.id);
+      if (performance.now() - (this._heldAt || -1e9) < 1200) return; // a long press already opened it
+      this.context(e);
     });
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
   // blank: a cue with no audio (stop / light cue) shows an empty timeline as long as its fade,
   // { label, ramp: 'down' | 'up' | 'none', color }. No waveform, handles or lighting lane.
-  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, keepView, blank }) {
-    if (this.drag && this.drag.type === 'trim') return; // don't fight the handle being dragged
+  setCue({ peaks, duration, events, info, startAt, endAt, fadeIn, fadeOut, volumeDb, volAuto, lane, keepView, blank }) {
+    if (this.drag && (this.drag.type === 'trim' || this.drag.type === 'point')) return; // don't fight the handle being dragged
     this.blank = blank || null;
     this.fadeIn = Number(fadeIn) || 0;
     this.fadeOut = Number(fadeOut) || 0;
     this.volumeDb = Number(volumeDb) || 0;
+    const laneId = lane ? lane.id : null;
+    if (!keepView || laneId !== (this.lane ? this.lane.id : null)) this.selPoint = -1;
+    this.volAuto = (volAuto || []).map((p) => ({ ...p }));
+    this.lane = lane ? { ...lane, points: (lane.points || []).map((p) => ({ ...p })) } : null;
+    if (this.selPoint >= this.points.length) this.selPoint = -1;
     const changed = duration !== this.duration;
     this.peaks = peaks;
     this.duration = duration || 0;
@@ -176,15 +197,89 @@ export class Timeline {
     if (k < 0.06) return -60; // all the way down = silent
     return Math.max(-59.5, Math.min(DB_MAX, 20 * Math.log10(Math.pow(k, 4) * Math.pow(10, DB_MAX / 20))));
   }
+  // ---- the automation line being edited: the volume line, or a lighting line in the Automation tab
+  get points() { return this.lane ? this.lane.points : this.volAuto; }
+  // The volume at time t (dB), automation included, before the fades.
+  volDbAt(t) {
+    if (!this.volAuto.length || this.volumeDb <= -60) return this.volumeDb;
+    const g = volAutoGain(this.volAuto, t);
+    return g <= 0 ? -60 : Math.max(-60, Math.min(DB_MAX, this.volumeDb + 20 * Math.log10(g)));
+  }
+  laneY(v) { return this.waveBot - 10 - v * (this.waveBot - this.waveTop - 30); }
+  yLane(y) { return Math.max(0, Math.min(1, (this.waveBot - 10 - y) / (this.waveBot - this.waveTop - 30))); }
+  // Screen height of the line at time t (null: a lighting line with no points yet).
+  lineY(t) {
+    if (!this.lane) return this.volY(this.volDbAt(t));
+    return this.lane.points.length ? this.laneY(valueAt(this.lane.points, t)) : null;
+  }
+  // What a point at screen height y is worth, as the fields it stores.
+  valueFromY(y) {
+    if (this.lane) {
+      const steps = this.lane.param === 'bright' ? 100 : 255;
+      return { v: Math.round(this.yLane(y) * steps) / steps };
+    }
+    let db = this.yDb(y);
+    if (db <= -60) return { db: SILENT };
+    db = Math.round(db * 2) / 2; if (Math.abs(db) <= 0.75) db = 0;
+    return { db: db - Math.max(-60, this.volumeDb) };
+  }
+  pointText(p) {
+    if (this.lane) return laneValueText(this.lane, p.v);
+    const db = this.volumeDb + p.db;
+    return p.db <= -100 || db <= -60 ? 'silent' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+  }
+  pointXY(p) { return [this.tx(p.t), this.lane ? this.laneY(p.v) : this.volY(this.volDbAt(p.t))]; }
+  // Where a stored point would be drawn, whatever the line is now (used while dragging).
+  pointXYOf(p) { return [this.tx(p.t), this.lane ? this.laneY(p.v) : this.volY(p.db <= -100 ? -60 : Math.max(-60, Math.min(DB_MAX, this.volumeDb + p.db)))]; }
+  hitPoint(e) {
+    if (!this.duration || this.blank || (!this.lane && this.handles === false)) return -1;
+    const { x, y } = this.evtX(e);
+    if (y < this.waveTop || y > this.waveBot) return -1;
+    const reach = e.pointerType && e.pointerType !== 'mouse' ? 18 : 9;
+    let best = -1, bd = reach;
+    this.points.forEach((p, i) => { const [px, py] = this.pointXY(p); const d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  // Time and value for a new point: on the line itself, or at the pointer (`free`).
+  newPointAt(e, free) {
+    const { x, y } = this.evtX(e);
+    let t = Math.max(0, Math.min(this.duration, this.xt(x)));
+    if (this.snapStep > 0) t = Math.min(this.duration, this.snap(t, null, false).t);
+    const ly = free ? null : this.lineY(t);
+    const val = ly == null ? this.valueFromY(y)
+      : this.lane ? { v: valueAt(this.lane.points, t) }
+        : { db: volAutoGain(this.volAuto, t) <= 0 || this.volumeDb <= -60 ? SILENT : 20 * Math.log10(volAutoGain(this.volAuto, t)) };
+    return { t: Math.round(t * 1000) / 1000, ...val };
+  }
+  // Right-click (or a long press).
+  context(e) {
+    if (!this.duration || this.blank) return;
+    const where = { x: e.clientX, y: e.clientY };
+    const i = this.hitPoint(e);
+    if (i >= 0) { this.selPoint = i; this.draw(); this.cb.onPointMenu && this.cb.onPointMenu(i, where); return; }
+    const { y } = this.evtX(e);
+    const overWave = y >= this.waveTop && y <= this.waveBot;
+    if (overWave && this.lane) { this.cb.onLineMenu && this.cb.onLineMenu(this.newPointAt(e, true), where); return; }
+    if (overWave && this.hitTrim(e) === 'vol') { this.cb.onLineMenu && this.cb.onLineMenu(this.newPointAt(e), where); return; }
+    const hit = this.hitEvent(e);
+    if (hit) {
+      this.selectedId = hit.ev.id; this.draw();
+      this.cb.onSelectEvent && this.cb.onSelectEvent(hit.ev.id);
+      this.cb.onEventMenu && this.cb.onEventMenu(hit.ev, where);
+      return;
+    }
+    if (overWave) this.cb.onLineMenu && this.cb.onLineMenu(this.newPointAt(e), where);
+  }
   trimPoints() {
     const vy = this.volY();
+    const at = (t) => (this.volAuto.length ? this.volY(this.volDbAt(t)) : vy);
     return {
       start: this.tx(this.startAt), end: this.tx(this.endEff),
-      fi: [this.tx(this.startAt + this.fadeIn), vy], fo: [this.tx(this.endEff - this.fadeOut), vy], vy,
+      fi: [this.tx(this.startAt + this.fadeIn), at(this.startAt + this.fadeIn)], fo: [this.tx(this.endEff - this.fadeOut), at(this.endEff - this.fadeOut)], vy,
     };
   }
   hitTrim(e) {
-    if (!this.duration || this.handles === false || this.blank) return null;
+    if (!this.duration || this.handles === false || this.blank || this.lane) return null;
     const { x, y } = this.evtX(e);
     if (y < this.waveTop || y > this.waveBot) return null;
     const p = this.trimPoints();
@@ -192,7 +287,7 @@ export class Timeline {
     if (Math.hypot(x - p.fi[0], y - p.fi[1]) <= 8) return 'fadeIn';
     if (Math.abs(x - p.start) <= 5) return 'start';
     if (Math.abs(x - p.end) <= 5) return 'end';
-    if (Math.abs(y - p.vy) <= 5 && x > p.fi[0] && x < p.fo[0]) return 'vol';
+    if (Math.abs(y - this.lineY(this.xt(x))) <= 5 && x > p.fi[0] && x < p.fo[0]) return 'vol';
     return null;
   }
   trimValues() { return { startAt: this.startAt, endAt: this.endAt, fadeIn: this.fadeIn, fadeOut: this.fadeOut, volumeDb: this.volumeDb }; }
@@ -223,6 +318,7 @@ export class Timeline {
       }
       return null;
     }
+    if (this.lane) return null; // the waveform area belongs to the line being edited
     // over the waveform: grab a look marker line within 4 px
     for (const ev of this.events) if (!isLayer(ev) && Math.abs(this.tx(ev.time) - x) <= 4) return { ev, part: 'move' };
     return null;
@@ -230,6 +326,23 @@ export class Timeline {
 
   onDown(e) {
     if (e.button !== 0 || !this.duration || this.blank) return;
+    if (e.ctrlKey && isMac) return; // a right-click on a Mac
+    let pi = this.hitPoint(e);
+    const corner = pi >= 0 ? this.hitTrim(e) : null;
+    if (corner === 'fadeIn' || corner === 'fadeOut') { const [px, py] = this.pointXY(this.points[pi]); const { x, y } = this.evtX(e); const q = this.trimPoints()[corner === 'fadeIn' ? 'fi' : 'fo']; if (Math.hypot(x - q[0], y - q[1]) <= Math.hypot(x - px, y - py)) pi = -1; }
+    // Alt-click on the line drops a point there, ready to drag.
+    if (pi < 0 && e.altKey && (this.lane ? this.evtX(e).y >= this.waveTop && this.evtX(e).y <= this.waveBot : this.hitTrim(e) === 'vol')) {
+      const i = this.cb.onAddPoint ? this.cb.onAddPoint(this.newPointAt(e, !!this.lane)) : -1;
+      if (i >= 0) pi = i;
+    }
+    if (pi >= 0) {
+      this.selPoint = pi; this.selectedId = null;
+      this.cb.onSelectPoint && this.cb.onSelectPoint(pi);
+      this.drag = { type: 'point', i: pi, before: this.points.map((p) => ({ ...p })), startX: this.evtX(e).x, startY: this.evtX(e).y, moved: false };
+      this.draw();
+      return;
+    }
+    if (this.selPoint >= 0) this.selPoint = -1;
     const trim = this.hitTrim(e);
     if (trim) {
       this.drag = { type: 'trim', what: trim, before: this.trimValues(), startX: this.evtX(e).x, startY: this.evtX(e).y, moved: false };
@@ -256,6 +369,9 @@ export class Timeline {
   onMove(e) {
     if (!this.drag) {
       if (e.target === this.canvas && this.duration) {
+        const hp = this.hitPoint(e);
+        if (hp !== (this.hoverPoint ?? -1)) { this.hoverPoint = hp; this.draw(); }
+        if (hp >= 0) { this.canvas.style.cursor = 'grab'; if (this.hover) { this.hover = null; this.draw(); } return; }
         const trim = this.hitTrim(e);
         if (trim) { this.canvas.style.cursor = trim === 'vol' ? 'ns-resize' : trim === 'fadeIn' || trim === 'fadeOut' ? 'grab' : 'ew-resize'; this.hover = trim; this.draw(); return; }
         if (this.hover) { this.hover = null; this.draw(); }
@@ -266,6 +382,26 @@ export class Timeline {
     }
     const { x } = this.evtX(e);
     const d = this.drag;
+    if (d.type === 'point') {
+      const { y } = this.evtX(e);
+      if (Math.abs(x - d.startX) > 2 || Math.abs(y - d.startY) > 2) d.moved = true;
+      if (!d.moved) return;
+      const p = this.points[d.i], b = d.before[d.i];
+      if (!p) { this.drag = null; return; }
+      let kind = null;
+      if (!e.shiftKey) { // Shift: only up and down
+        const s = this.snap(Math.max(0, Math.min(this.duration, b.t + ((x - d.startX) / this.w) * this.viewDur)), null, e.altKey);
+        p.t = Math.round(clampPointTime(this.points, d.i, s.t, this.duration) * 1000) / 1000;
+        if (Math.abs(p.t - s.t) < 0.002) kind = s.kind;
+      } else p.t = b.t;
+      // small sideways drags keep the value exactly
+      const y0 = this.pointXYOf(b)[1];
+      Object.assign(p, Math.abs(y - d.startY) > 2 ? this.valueFromY(y0 + y - d.startY) : { ...b, t: p.t });
+      this.guide = kind ? { t: p.t, kind } : null;
+      this.draw();
+      this.cb.onPointsLive && this.cb.onPointsLive(this.points.map((q) => ({ ...q })));
+      return;
+    }
     if (d.type === 'trim') {
       if (Math.abs(x - d.startX) > 1 || Math.abs(this.evtX(e).y - d.startY) > 1) d.moved = true;
       if (!d.moved) return;
@@ -288,6 +424,8 @@ export class Timeline {
       }
       if (d.what === 'vol' || ((d.what === 'fadeIn' || d.what === 'fadeOut') && e.shiftKey)) {
         let db = this.yDb(this.evtX(e).y);
+        // with automation the whole line moves, keeping its shape
+        if (this.volAuto.length) db = Math.max(-59.5, Math.min(DB_MAX, b.volumeDb + db - this.yDb(d.startY)));
         if (db > -60) { db = Math.round(db * 2) / 2; if (Math.abs(db) <= 0.75) db = 0; }
         this.volumeDb = db;
       }
@@ -335,10 +473,12 @@ export class Timeline {
   }
 
   onUp() {
+    clearTimeout(this._hold);
     if (!this.drag) return;
     const d = this.drag;
     this.drag = null;
     this.guide = null;
+    if (d.type === 'point') { if (d.moved) this.cb.onPointsCommit && this.cb.onPointsCommit(this.points.map((p) => ({ ...p })), d.before); this.draw(); return; }
     if (d.type === 'trim') { if (d.moved) this.cb.onTrimCommit && this.cb.onTrimCommit(this.trimValues(), d.before); this.draw(); return; }
     if ((d.type === 'move' || d.type === 'resize' || d.type === 'resizeL') && d.moved) this.cb.onCommit && this.cb.onCommit(d.ev, d.before);
     this.draw();
@@ -346,6 +486,10 @@ export class Timeline {
 
   onDbl(e) {
     if (!this.duration || this.blank) return;
+    const pi = this.hitPoint(e);
+    if (pi >= 0) { this.cb.onEditPoint && this.cb.onEditPoint(pi); return; }
+    const { y } = this.evtX(e);
+    if (this.lane && y >= this.waveTop && y <= this.waveBot) { this.cb.onAddPoint && this.cb.onAddPoint(this.newPointAt(e, true)); return; }
     const hit = this.hitEvent(e);
     if (hit) { this.cb.onEditEvent && this.cb.onEditEvent(hit.ev.id); return; }
     const raw = Math.max(0, this.xt(this.evtX(e).x));
@@ -447,7 +591,7 @@ export class Timeline {
     if (this.peaks) {
       const p = this.peaks;
       const bucketsPerSec = p.sampleRate / p.bucket;
-      g.fillStyle = '#b8a136';
+      g.fillStyle = this.lane ? '#4d4620' : '#b8a136'; // just for reference behind a lighting line
       for (let x = 0; x < W; x++) {
         const t0 = this.xt(x), t1 = this.xt(x + 1);
         let b0 = Math.floor(t0 * bucketsPerSec), b1 = Math.max(b0 + 1, Math.floor(t1 * bucketsPerSec));
@@ -461,7 +605,8 @@ export class Timeline {
     }
 
     // start / end trim, fades and volume (drag them)
-    if (this.handles !== false) this.drawTrim(g, W);
+    if (this.lane) this.drawLane(g, W);
+    else if (this.handles !== false) this.drawTrim(g, W);
 
     // ruler
     g.fillStyle = '#1c1c16'; g.fillRect(0, 0, W, RULER);
@@ -519,7 +664,7 @@ export class Timeline {
       if (x < -tw || x > W + 2) continue;
       g.strokeStyle = sel ? '#fff' : hexA(info.color, 0.9);
       g.lineWidth = sel ? 2 : 1;
-      g.beginPath(); g.moveTo(x, RULER); g.lineTo(x, laneTop); g.moveTo(x, laneTop + ROW); g.lineTo(x, H - 4); g.stroke();
+      g.beginPath(); if (!this.lane) { g.moveTo(x, RULER); g.lineTo(x, laneTop); } g.moveTo(x, laneTop + ROW); g.lineTo(x, H - 4); g.stroke();
       g.fillStyle = sel ? '#ffffff' : info.color;
       roundRect(g, x, laneTop + ROW + 5, tw, LANE - ROW - 10, 4); g.fill();
       g.fillStyle = sel ? '#000' : textOn(info.color);
@@ -577,11 +722,13 @@ Timeline.prototype.drawTrim = function drawTrim(g, W) {
   const act = (k) => (this.drag && this.drag.type === 'trim' && this.drag.what === k) || this.hover === k;
   // envelope: up from silence at the start, across at the volume, down to silence at the end
   g.strokeStyle = 'rgba(140, 210, 255, 0.9)'; g.lineWidth = act('vol') ? 2.5 : 1.5;
-  g.beginPath(); g.moveTo(p.start, bot - 2); g.lineTo(p.fi[0], p.vy); g.lineTo(p.fo[0], p.vy); g.lineTo(p.end, bot - 2); g.stroke();
+  const line = this.volumeShape(p);
+  const trace = (y0) => { g.beginPath(); g.moveTo(p.start, y0); for (const [x, y] of line) g.lineTo(x, y); g.lineTo(p.end, y0); };
+  trace(bot - 2); g.stroke();
   g.fillStyle = 'rgba(140, 210, 255, 0.10)';
-  g.beginPath(); g.moveTo(p.start, bot); g.lineTo(p.fi[0], p.vy); g.lineTo(p.fo[0], p.vy); g.lineTo(p.end, bot); g.closePath(); g.fill();
+  trace(bot); g.closePath(); g.fill();
   // 0 dB reference while dragging the volume
-  if (act('vol')) { g.setLineDash([3, 4]); g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 1; const y0 = this.volY(0); g.beginPath(); g.moveTo(0, y0); g.lineTo(W, y0); g.stroke(); g.setLineDash([]); }
+  if (act('vol') || (this.drag && this.drag.type === 'point')) { g.setLineDash([3, 4]); g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 1; const y0 = this.volY(0); g.beginPath(); g.moveTo(0, y0); g.lineTo(W, y0); g.stroke(); g.setLineDash([]); }
   // start and end lines with tabs
   const tab = (x, label, left, on) => {
     g.strokeStyle = on ? '#ffffff' : '#8cd2ff'; g.lineWidth = on ? 2 : 1.5;
@@ -610,7 +757,64 @@ Timeline.prototype.drawTrim = function drawTrim(g, W) {
   const vs = this.volumeDb <= -60 ? 'silent' : `${this.volumeDb > 0 ? '+' : ''}${this.volumeDb.toFixed(1)} dB`;
   g.font = '600 10px Figtree, system-ui, sans-serif';
   const vx = Math.max(p.fi[0] + 60, Math.min(p.fo[0] - 70, (p.fi[0] + p.fo[0]) / 2));
-  if (p.fo[0] - p.fi[0] > 170) pill(g, `vol ${vs}`, vx - 30, p.vy - 20, act('vol'));
+  if (p.fo[0] - p.fi[0] > 170) pill(g, `vol ${vs}${this.volAuto.length ? ' + automation' : ''}`, vx - 30, this.lineY(this.xt(vx)) - 20, act('vol'));
+  this.drawPoints(g, W, '#8cd2ff');
+  g.lineWidth = 1;
+};
+// The volume line between the start and end corners: flat, or through its automation points. In a
+// fade it's the automated level scaled by how far the fade has got.
+Timeline.prototype.volumeShape = function volumeShape(p) {
+  if (!this.volAuto.length) return [[p.fi[0], p.vy], [p.fo[0], p.vy]];
+  const s = this.startAt, e = this.endEff, a = s + this.fadeIn, b = e - this.fadeOut, bot = this.waveBot - 2;
+  const times = [s, a, b, e, ...this.volAuto.map((q) => q.t).filter((t) => t > s && t < e)];
+  for (let i = 1; i < 16; i++) { if (this.fadeIn > 0) times.push(s + (this.fadeIn * i) / 16); if (this.fadeOut > 0) times.push(b + (this.fadeOut * i) / 16); }
+  return times.sort((x, y) => x - y).map((t) => {
+    const k = Math.min(this.fadeIn > 0 ? (t - s) / this.fadeIn : 1, this.fadeOut > 0 ? (e - t) / this.fadeOut : 1);
+    return [this.tx(t), bot + (this.lineY(t) - bot) * Math.max(0, Math.min(1, k))];
+  });
+};
+// A lighting line in the Automation tab, over the dimmed waveform.
+Timeline.prototype.drawLane = function drawLane(g, W) {
+  const L = this.lane, color = L.color || '#d4a800', y0 = this.laneY(0);
+  g.font = '10px "IBM Plex Mono", monospace'; g.lineWidth = 1;
+  const labels = [];
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+    const y = Math.round(this.laneY(v)) + 0.5;
+    g.strokeStyle = v === 0 || v === 1 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.09)';
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    if (v === 0 || v === 0.5 || v === 1) { const s = laneValueText(L, v); labels.push([s, y]); }
+  }
+  if (!L.points.length) {
+    g.fillStyle = '#e8e6da'; g.font = '13px Figtree, system-ui, sans-serif';
+    g.fillText('Double-click (or right-click) to add the first point', 14, this.waveTop + 24);
+    return;
+  }
+  const pts = [[0, this.laneY(L.points[0].v)], ...L.points.map((p) => this.pointXY(p)), [W, this.laneY(L.points[L.points.length - 1].v)]];
+  if (pts[1][0] < 0) pts[0][0] = pts[1][0];
+  const last = pts.length - 1; if (pts[last - 1][0] > W) pts[last][0] = pts[last - 1][0];
+  g.fillStyle = hexA(color, 0.16);
+  g.beginPath(); g.moveTo(pts[0][0], y0); for (const [x, y] of pts) g.lineTo(x, y); g.lineTo(pts[last][0], y0); g.closePath(); g.fill();
+  g.strokeStyle = color; g.lineWidth = 2;
+  g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); g.lineWidth = 1;
+  g.font = '600 10px Figtree, system-ui, sans-serif';
+  for (const [s, y] of labels) pill(g, s, W - g.measureText(s).width - 14, y - 7);
+  this.drawPoints(g, W, color);
+};
+Timeline.prototype.drawPoints = function drawPoints(g, W, color) {
+  const drag = this.drag && this.drag.type === 'point' ? this.drag.i : -1;
+  this.points.forEach((p, i) => {
+    const [x, y] = this.pointXY(p);
+    if (x < -10 || x > W + 10) return;
+    const on = i === drag || i === this.hoverPoint || i === this.selPoint;
+    g.fillStyle = on ? '#ffffff' : color; g.strokeStyle = '#0d1b24'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(x, y, on ? 6 : 4.5, 0, Math.PI * 2); g.fill(); g.stroke();
+    if (i === drag || i === this.hoverPoint) {
+      const s = `${this.pointText(p)}  ${formatTime(p.t)}`;
+      g.font = '600 10px Figtree, system-ui, sans-serif';
+      const w = g.measureText(s).width + 10;
+      pill(g, s, Math.max(2, Math.min(W - w - 2, x - w / 2)), y - 26 < this.waveTop + 2 ? y + 11 : y - 26, true);
+    }
+  });
   g.lineWidth = 1;
 };
 function pill(g, text, x, y, on) {

@@ -6,6 +6,7 @@ import {
 import { AudioEngine } from './audio.js';
 import { loopCount, loopLabel } from './loop.js';
 import { Timeline, hexA, textOn, isLayer } from './timeline.js';
+import { SILENT, addPoint, addDip, applyLightAuto, autoParams, autoTargets, hasLightAuto, laneFixtures, laneName, valueAt, volAutoGain } from './automation.js';
 import { EFFECT_TYPES, newChase, newEffect, applyChase, applyEffect, applyTimelineLayers, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
 import { CHASE_PRESETS, EFFECT_PRESETS, buildChasePreset, buildEffectPreset } from './presets.js';
 import { layoutButtons, firstFree, fits, clusterOf, rowsUsed, touchGroupOf, assignTouchGroups } from './livegrid.js';
@@ -120,6 +121,7 @@ const S = {
   beatAnchor: performance.now() / 1000,
   tlSnap: false,
   tlGrid: '0.5',
+  autoLane: null, // Automation tab: the lighting line being edited, or 'volume'
 };
 
 let audio;
@@ -138,6 +140,8 @@ const cueById = (id) => cues().find((c) => c.id === id);
 const cueIndex = (id) => cues().findIndex((c) => c.id === id);
 const scenesById = () => new Map(S.show.scenes.map((s) => [s.id, s]));
 const selectedCue = () => cueById(S.selectedCueId);
+// A song that runs lights: looks, chases or effects on its timeline, or lighting automation.
+const hasLights = (c) => !!c && ((c.events || []).length > 0 || hasLightAuto(c));
 
 const chasesById = () => new Map((S.show.chases || []).map((c) => [c.id, c]));
 const effectsById = () => new Map((S.show.effects || []).map((c) => [c.id, c]));
@@ -321,6 +325,7 @@ function undo() {
   S.redo.push(snapshot());
   S.show = JSON.parse(S.undo.pop());
   S.sceneCache.clear();
+  for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   markDirty(); renderAll();
   toast('Undo');
 }
@@ -329,6 +334,7 @@ function redo() {
   S.undo.push(snapshot());
   S.show = JSON.parse(S.redo.pop());
   S.sceneCache.clear();
+  for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   markDirty(); renderAll();
   toast('Redo');
 }
@@ -575,7 +581,7 @@ async function startCue(c, fromPos) {
     const run = audio.start(c, entry, from, onRunEnded);
     S.runs.delete(c.id); // re-insert so the newest run is last ("stop the last cue")
     S.runs.set(c.id, run);
-    if ((c.events || []).length) {
+    if (hasLights(c)) {
       S.lightSource = { type: 'timeline', cueId: c.id, base: Float32Array.from(S.look) };
     }
     renderCueList();
@@ -669,12 +675,12 @@ function resumeAll() {
   for (const r of paused) resumeCue(cueById(r.cueId), { reclaim: false });
   // the newest song with a lighting timeline takes the lights back (unless one already has them)
   const owner = S.lightSource.type === 'timeline' && S.runs.get(S.lightSource.cueId);
-  const withLights = paused.map((r) => cueById(r.cueId)).filter((c) => c && (c.events || []).length);
+  const withLights = paused.map((r) => cueById(r.cueId)).filter((c) => hasLights(c));
   if (!owner && withLights.length) reclaimLights(withLights[withLights.length - 1]);
 }
 // A song's lighting timeline takes the lights (back), crossfading from what's on stage over the default fade.
 function reclaimLights(c) {
-  if (!c || !(c.events || []).length || !S.runs.get(c.id)) return;
+  if (!hasLights(c) || !S.runs.get(c.id)) return;
   if (S.lightSource.type === 'timeline' && S.lightSource.cueId === c.id) return;
   S.lightSource = {
     type: 'timeline', cueId: c.id, base: Float32Array.from(S.look),
@@ -789,6 +795,16 @@ function setBlackout(on) {
 
 function computeShowLook() {
   const src = S.lightSource;
+  // Lighting automation works on the finished timeline (looks, then chases and effects). S.look
+  // gets it too, because it's what the stage holds when the song ends; `raw` keeps the look as it
+  // was before, for the chases and effects to go on top of.
+  let raw = null, blendK = 1;
+  const automated = (c, t) => {
+    if (!hasLightAuto(c)) return null;
+    const before = S.look;
+    S.look = applyLightAuto(Float32Array.from(before), c.lightAuto, t, S.show.fixtures);
+    return before;
+  };
   if (src.type === 'fade') {
     const el = performance.now() / 1000 - src.start;
     S.look = fadeLook(src.from, src.target, el, src.dur);
@@ -798,19 +814,23 @@ function computeShowLook() {
     const c = cueById(src.cueId);
     if (run && c) {
       S.look = timelineLook(src.base, c.events || [], audio.position(run), scenesById(), S.show.fixtures, S.sceneCache);
+      raw = automated(c, audio.position(run));
       // taking the lights back (a resumed cue): crossfade from what was on stage
       if (src.blend) {
         const k = src.blend.dur > 0 ? (performance.now() / 1000 - src.blend.start) / src.blend.dur : 1;
         if (k >= 1) src.blend = null;
-        else for (let i = 0; i < 512; i++) S.look[i] = src.blend.from[i] + (S.look[i] - src.blend.from[i]) * k;
+        else blendK = k;
+        if (k < 1) for (let i = 0; i < 512; i++) S.look[i] = src.blend.from[i] + (S.look[i] - src.blend.from[i]) * k;
       }
     }
   } else if (src.type === 'chase') {
     const c = cueById(src.cueId);
     if (c) S.look = timelineLook(src.base, c.events || [], src.pos, scenesById(), S.show.fixtures, S.sceneCache);
+    if (c) raw = automated(c, src.pos);
   } else if (src.type === 'preview') {
     const c = cueById(src.cueId);
     if (c) S.look = timelineLook(src.base, c.events || [], S.cursor.get(c.id) || 0, scenesById(), S.show.fixtures, S.sceneCache);
+    if (c) raw = automated(c, S.cursor.get(c.id) || 0);
   }
   const ctx = fxContext();
   // Chase/effect blocks on the song timeline sit on top of its looks.
@@ -819,7 +839,11 @@ function computeShowLook() {
     const c = cueById(src.cueId);
     const run = S.runs.get(src.cueId);
     const t = src.type === 'timeline' ? (run ? audio.position(run) : null) : src.type === 'chase' ? src.pos : (c ? S.cursor.get(c.id) || 0 : null);
-    if (c && t != null) applyTimelineLayers(out, c.events || [], t, ctx);
+    if (c && t != null && raw) {
+      out = applyTimelineLayers(Float32Array.from(raw), c.events || [], t, ctx);
+      applyLightAuto(out, c.lightAuto, t, S.show.fixtures);
+      if (blendK < 1) for (let i = 0; i < 512; i++) out[i] = src.blend.from[i] + (out[i] - src.blend.from[i]) * blendK;
+    } else if (c && t != null) applyTimelineLayers(out, c.events || [], t, ctx);
   }
   // Live buttons on top, in the order they were fired (latest wins).
   applyLiveLayers(out, ctx);
@@ -1441,7 +1465,7 @@ function renderTimelinePanel() {
     $('#tl-events-scroll').classList.add('empty');
     return;
   }
-  $('#tl-title').textContent = `${IS_WEB ? 'Waveform' : 'Lighting timeline'}: ${c.number} ${c.name}`;
+  $('#tl-title').textContent = `${IS_WEB ? 'Waveform' : tlView === 'auto' ? 'Automation' : 'Lighting timeline'}: ${c.number} ${c.name}`;
   const peaks = audio.peaks.get(c.file);
   const sameCue = timeline._cueId === c.id;
   timeline._cueId = c.id;
@@ -1450,8 +1474,10 @@ function renderTimelinePanel() {
   timeline.setCue({
     peaks, duration: (peaks && peaks.duration) || c.duration || 0, events: c.events || [],
     info: eventInfo, startAt: c.startAt, endAt: c.endAt, fadeIn: c.fadeIn, fadeOut: c.fadeOut, volumeDb: c.volumeDb, keepView: sameCue,
+    volAuto: c.volAuto, lane: editedLane(c),
   });
   renderEventTable();
+  renderAutoList();
 }
 
 // Stop / pause / resume / light cues have no audio: an empty timeline as long as the cue's fade.
@@ -1464,6 +1490,156 @@ function blankTimelineFor(c) {
   const act = stopAction(c);
   if (act === 'stop') return { peaks: null, events: [], duration: Math.max(1, fade), blank: { ramp: fade > 0 ? 'down' : 'none', color: '#e74c3c', label: stopCueName(c) + (fade > 0 ? `: ${fade} s fade out` : ': stops at once') } };
   return { peaks: null, events: [], duration: 1, blank: { ramp: 'none', color: '#d4a800', label: stopCueName(c) } };
+}
+
+// ---------------------------------------------------------------- UI: automation
+// Volume points sit on the waveform's volume line. Lighting lines have their own tab beside
+// Waveform, one line on the canvas at a time, so the song's timeline doesn't fill up.
+
+const LANE_COLORS = { bright: '#f5d33c', red: '#ff5a4d', green: '#4fd16a', blue: '#5b9bff', white: '#f2f2ec', amber: '#ffb03a', uv: '#a06bff', pan: '#4fd6d0', tilt: '#ff8ad1' };
+const laneColor = (l) => LANE_COLORS[String(l.param).toLowerCase()] || '#d4a800';
+const laneById = (c, id) => ((c && c.lightAuto) || []).find((l) => l.id === id);
+// The lighting line on the canvas now, or null (Waveform tab, or Volume picked in the Automation tab).
+function editedLane(c) {
+  if (tlView !== 'auto' || IS_WEB || S.autoLane === 'volume') return null;
+  const l = laneById(c, S.autoLane) || (c.lightAuto || [])[0];
+  return l ? { ...l, label: laneName(l, S.show.fixtures), color: laneColor(l) } : null;
+}
+function renderAutoList() {
+  const c = selectedCue();
+  if (!c || c.type !== 'audio' || IS_WEB) return;
+  const cur = timeline.lane ? timeline.lane.id : 'volume';
+  const row = (id, name, color, n) => `<div class="al-row ${id === cur ? 'on' : ''}" data-lane="${esc(id)}"><button class="al-pick" title="${esc(name)}"><span class="swatch" style="background:${color};margin:0"></span><span class="nm">${esc(name)}</span><span class="n">${n || ''}</span></button>${id === 'volume' ? '' : '<button class="al-del" title="Delete this line">✕</button>'}</div>`;
+  $('#auto-list').innerHTML = row('volume', 'Volume', '#8cd2ff', (c.volAuto || []).length)
+    + (c.lightAuto || []).map((l) => row(l.id, laneName(l, S.show.fixtures), laneColor(l), l.points.length)).join('')
+    + '<button class="al-add">+ Lighting line…</button>';
+}
+// Pick what a new lighting line moves: which lights, then brightness or one of their channels.
+function addLaneMenu(x, y, at) {
+  if (!S.show.fixtures.length) { toast('Add your lights in Patch first', 'error'); return; }
+  openMenu(x, y, [{ header: 'Automate which lights?' }, ...autoTargets(S.show.fixtures).map((tg) => ({
+    label: tg.label,
+    run: () => openMenu(x, y, [{ header: tg.label }, ...autoParams(tg.target, S.show.fixtures).map((p) => ({
+      label: p === 'bright' ? 'Brightness' : p, swatch: laneColor({ param: p }), run: () => openLane(tg.target, p, at),
+    }))]),
+  }))]);
+}
+// Show the line for these lights and this parameter, making it if this song hasn't got one. `at`: a first point there.
+function openLane(target, param, at) {
+  const c = selectedCue(); if (!c || c.type !== 'audio') return;
+  let l = (c.lightAuto || []).find((o) => o.target === target && o.param === param);
+  if (!l || (at != null && !l.points.length)) {
+    mutate(() => {
+      if (!l) { l = { id: uid('la'), target, param, points: [] }; c.lightAuto = [...(c.lightAuto || []), l]; }
+      if (at != null) l.points = [{ t: Math.round(at * 1000) / 1000, v: param === 'bright' ? 1 : laneStartValue(l) }];
+    }, { render: false });
+  }
+  S.autoLane = l.id;
+  setTlView('auto');
+  renderCueList();
+}
+// A channel line starts from what that channel is at now, so adding it doesn't make the lights jump.
+function laneStartValue(l) {
+  const fx = laneFixtures(l, S.show.fixtures)[0];
+  const i = fx ? fixtureChannels(fx).indexOf(l.param) : -1;
+  return i < 0 ? 0 : Math.max(0, Math.min(255, S.look[fx.address - 1 + i] || 0)) / 255;
+}
+function deleteLane(id) {
+  const c = selectedCue(), l = laneById(c, id); if (!l) return;
+  mutate(() => { c.lightAuto = c.lightAuto.filter((x) => x.id !== id); });
+  toast(`Deleted "${laneName(l, S.show.fixtures)}" (Undo brings it back)`);
+}
+// Put new points on the line being edited (one undo step) and on the song if it's playing.
+function setPoints(points, { volumeDb } = {}) {
+  const c = selectedCue(); if (!c) return;
+  const lane = timeline.lane && laneById(c, timeline.lane.id);
+  mutate(() => {
+    if (lane) lane.points = points;
+    else { c.volAuto = points; if (volumeDb != null) c.volumeDb = volumeDb; }
+  }, { render: false });
+  if (!lane) syncRunVolume(c);
+  if (lane) claimLights(c);
+  renderTimelinePanel(); renderCueList();
+  if (volumeDb != null) syncInspectorTrim(c);
+}
+function syncRunVolume(c) {
+  const run = c && S.runs.get(c.id); if (!run || run.stopping) return;
+  audio.setVolume(run, Number(c.volumeDb) || 0);
+  audio.setAutomation(run, c.volAuto);
+}
+// A playing song that has just been given its first lighting starts running the lights.
+function claimLights(c) {
+  if (hasLights(c) && S.lightSource.type !== 'timeline' && S.runs.get(c.id)) S.lightSource = { type: 'timeline', cueId: c.id, base: Float32Array.from(S.look) };
+}
+function addAutoPoint(p) {
+  const pts = timeline.points.map((q) => ({ ...q }));
+  let volumeDb;
+  // From a cue that's silent: its volume goes to 0 dB with the new point holding it silent.
+  if (!timeline.lane && !(selectedCue().volumeDb > -60)) { volumeDb = 0; p = { ...p, db: SILENT }; }
+  const i = addPoint(pts, p);
+  setPoints(pts, { volumeDb });
+  timeline.selPoint = i; S.selectedEventId = null; S.focus = 'timeline';
+  timeline.draw();
+  return i;
+}
+function deletePoint(i) { setPoints(timeline.points.filter((_, k) => k !== i)); timeline.selPoint = -1; timeline.draw(); }
+function setPointValue(i, val) { setPoints(timeline.points.map((q, k) => (k === i ? { ...q, ...val } : { ...q }))); }
+
+// Type an exact value for a point, in a small box beside it.
+function typePointValue(i) {
+  const p = timeline.points[i]; if (!p) return;
+  const lane = timeline.lane, base = Number(selectedCue().volumeDb) || 0;
+  const max = !lane ? 12 : lane.param === 'bright' ? 100 : 255;
+  let host = $('#tl-value'); if (host) host.remove();
+  host = document.createElement('span'); host.id = 'tl-value';
+  const [x, y] = timeline.pointXY(p), cv = timeline.canvas;
+  host.style.left = `${cv.offsetLeft + Math.max(4, Math.min(timeline.w - 80, x - 30))}px`; host.style.top = `${Math.max(24, y - 32)}px`;
+  $('#tl-wrap').appendChild(host);
+  editNumber(host, {
+    value: lane ? Math.round(p.v * max) : p.db <= -100 ? -60 : Math.round((base + p.db) * 10) / 10, min: lane ? 0 : -60, max, step: lane ? 1 : 0.5, width: 72,
+    onSet: (n) => setPointValue(i, lane ? { v: n / max } : { db: n <= -60 ? SILENT : n - base }),
+  });
+  new MutationObserver((_, mo) => { if (!host.querySelector('input')) { mo.disconnect(); host.remove(); } }).observe(host, { childList: true });
+}
+
+function pointMenu(i, at) {
+  const lane = timeline.lane, base = Number(selectedCue().volumeDb) || 0;
+  const presets = !lane ? [['0 dB', { db: -base }], ['Silent', { db: SILENT }]]
+    : lane.param === 'bright' ? [['100%', { v: 1 }], ['50%', { v: 0.5 }], ['0%', { v: 0 }]] : [['255', { v: 1 }], ['0', { v: 0 }]];
+  openMenu(at.x, at.y, [
+    { label: 'Type a value…', run: () => typePointValue(i) },
+    ...presets.map(([label, v]) => ({ label: `Set to ${label}`, run: () => setPointValue(i, v) })),
+    '-',
+    { label: 'Delete point', danger: true, run: () => deletePoint(i) },
+    { label: lane ? 'Delete all points on this line' : 'Clear volume automation', danger: true, run: () => setPoints([]) },
+  ]);
+}
+// Right-click on the line (or, on a lighting line, anywhere over the waveform).
+function lineMenu(p, at) {
+  const c = selectedCue(), lane = timeline.lane, pts = timeline.points;
+  const dip = (ramp, hold) => {
+    const val = (t, low) => (lane ? { t, v: (pts.length ? valueAt(pts, t) : 1) * (low ? 0.25 : 1) }
+      : { t, db: Math.max(SILENT, 20 * Math.log10(Math.max(1e-6, volAutoGain(pts, t))) - (low ? 12 : 0)) });
+    setPoints(addDip(pts, { t: p.t, hold, ramp, duration: timeline.duration, make: val }));
+  };
+  openMenu(at.x, at.y, [
+    { header: lane ? lane.label : 'Volume' },
+    { label: lane ? 'Add point here' : 'Add volume point here', run: () => addAutoPoint(p) },
+    ...(!lane ? [{ label: 'Dip the volume here (−12 dB for 4 s)', disabled: !(c.volumeDb > -60), run: () => dip(1, 4) }]
+      : lane.param === 'bright' ? [{ label: 'Dip here (to a quarter for 4 s)', run: () => dip(1, 4) }] : []),
+    ...(pts.length ? [{ label: lane ? 'Delete all points on this line' : 'Clear volume automation', danger: true, run: () => setPoints([]) }] : []),
+    ...(!lane && !IS_WEB ? ['-', { label: 'Automate brightness from here', run: () => openLane('all', 'bright', p.t) }, { label: 'Automate other lighting…', run: () => addLaneMenu(at.x, at.y, p.t) }] : []),
+  ]);
+}
+// Right-click on a look, chase or effect on the timeline.
+function eventMenu(ev, at) {
+  openMenu(at.x, at.y, [
+    { header: eventInfo(ev).name },
+    { label: 'Automate brightness from here', run: () => openLane('all', 'bright', ev.time) },
+    { label: 'Automate other lighting…', run: () => addLaneMenu(at.x, at.y, ev.time) },
+    '-',
+    { label: 'Delete', danger: true, key: keymap.deleteItem && keymap.deleteItem[0] ? formatCombo(keymap.deleteItem[0], IS_MAC) : '', run: () => deleteEvent(ev.id) },
+  ]);
 }
 
 function applyTimelineSnap() {
@@ -3683,7 +3859,8 @@ function runAction(id, e) {
       return true;
     }
     case 'deleteItem':
-      if (S.focus === 'timeline' && S.selectedEventId) deleteEvent(S.selectedEventId);
+      if (S.focus === 'timeline' && timeline.selPoint >= 0) deletePoint(timeline.selPoint);
+      else if (S.focus === 'timeline' && S.selectedEventId) deleteEvent(S.selectedEventId);
       else deleteSelectedCue();
       return true;
     case 'addLook':
@@ -3948,7 +4125,7 @@ function wireEvents() {
       if (run) {
         audio.seek(run, t);
         // seeking a cue makes its timeline drive the lights again
-        if ((c.events || []).length && !(S.lightSource.type === 'timeline' && S.lightSource.cueId === c.id)) {
+        if (hasLights(c) && !(S.lightSource.type === 'timeline' && S.lightSource.cueId === c.id)) {
           S.lightSource = { type: 'timeline', cueId: c.id, base: Float32Array.from(S.look) };
         }
       } else {
@@ -3990,13 +4167,35 @@ function wireEvents() {
         }
       }
     },
-    onDeleteEvent: (id) => deleteEvent(id),
+    onEventMenu: eventMenu,
+    onLineMenu: lineMenu,
+    onPointMenu: pointMenu,
+    onAddPoint: (p) => addAutoPoint(p),
+    onEditPoint: (i) => typePointValue(i),
+    onSelectPoint: () => { S.selectedEventId = null; S.focus = 'timeline'; renderEventTable(); },
+    onPointsLive: (pts) => {
+      const c = selectedCue(); if (!c) return;
+      if (timeline.lane) { const l = laneById(c, timeline.lane.id); if (l) l.points = pts; return; }
+      c.volAuto = pts;
+      const run = S.runs.get(c.id); if (run) audio.setAutomation(run, pts);
+    },
+    onPointsCommit: (pts, before) => {
+      const c = selectedCue(); if (!c) return;
+      if (timeline.lane) { const l = laneById(c, timeline.lane.id); if (l) l.points = before; } else c.volAuto = before; // so undo records the line before the drag
+      setPoints(pts);
+    },
     onAddAt: (t) => addEventAt(t),
     onEditEvent: (id) => { S.selectedEventId = id; renderEventTable(); const inp = $(`#tl-events tr[data-ev="${id}"] select`); inp && inp.focus(); },
   });
   timeline.follow = timeline.followPref = prefs.followPlayhead;
   $('#tl-scene').addEventListener('change', (e) => { S.tlScene = e.target.value; S.tlSceneUser = true; });
   $('#insp-pos').addEventListener('change', (e) => setInspectorPos(e.target.value));
+  $('#auto-list').addEventListener('click', (e) => {
+    if (e.target.closest('.al-add')) { const r = e.target.getBoundingClientRect(); addLaneMenu(r.right + 4, r.top); return; }
+    const row = e.target.closest('.al-row'); if (!row) return;
+    if (e.target.closest('.al-del')) { deleteLane(row.dataset.lane); return; }
+    S.autoLane = row.dataset.lane; renderTimelinePanel();
+  });
   $('#tl-view').addEventListener('click', (e) => { if (e.target.dataset.view) setTlView(e.target.dataset.view); });
   applyInspectorPos();
   applyShowStage();
@@ -4107,6 +4306,11 @@ function wireEvents() {
     renderScenes();
   });
   // drag to reorder: looks, chases and effects (whichever the list shows), and a chase's steps
+  makeSortable($('#auto-list'), '.al-row:not([data-lane="volume"])', (from, to) => {
+    const c = selectedCue(); if (!c) return;
+    mutate(() => { moveItem(c.lightAuto, from, to); }, { render: false });
+    renderAutoList();
+  }, { ignore: '.al-del' });
   makeSortable($('#scene-list'), 'li[data-id]', (from, to) => {
     const arr = S.looksMode === 'chases' ? S.show.chases : S.looksMode === 'effects' ? S.show.effects : S.show.scenes;
     mutate(() => moveItem(arr, from, to), { render: false });
@@ -5073,6 +5277,7 @@ function cueMenu(e, c) {
       ...(IS_WEB ? [] : [{ label: IS_MAC ? 'Show in Finder' : 'Show in Explorer', run: () => window.msp.reveal(c.file) }]),
       { label: 'Loop', checked: !!c.loop, run: () => { mutate(() => { c.loop = !c.loop; }); const r = S.runs.get(c.id); if (r) audio.setLoop(r, c); } },
       { label: 'Send SMPTE timecode', checked: !!c.timecode?.enabled, run: () => mutate(() => { c.timecode = { ...(c.timecode || {}), enabled: !c.timecode?.enabled }; }) },
+      { label: 'Clear automation', disabled: !(c.volAuto || []).length && !(c.lightAuto || []).length, run: () => { if (confirm(`Remove the volume and lighting automation from "${c.name}"?`)) { mutate(() => { delete c.volAuto; delete c.lightAuto; }); syncRunVolume(c); } } },
       { label: 'Clear lighting timeline', disabled: !(c.events || []).length, run: () => { if (confirm(`Remove all ${c.events.length} lighting markers from "${c.name}"?`)) mutate(() => { c.events = []; S.selectedEventId = null; }); } },
     ] : []),
     '-',
@@ -5124,14 +5329,19 @@ function applyInspectorPos() {
   document.body.classList.add(`insp-${pos}`);
   $('#insp-pos').value = chosen;
   if ($('#pref-inspectorPos')) $('#pref-inspectorPos').value = chosen;
-  $('#tl-view').classList.toggle('hidden', pos !== 'swap');
-  setTlView(pos === 'swap' ? tlView : 'wave');  if (resizer) resizer.apply();
+  // the older layouts show the cue info elsewhere, so there's no Cue info button here
+  $('#tl-view').classList.toggle('hidden', pos !== 'swap' && IS_WEB);
+  $('#tl-view [data-view="info"]').classList.toggle('hidden', pos !== 'swap');
+  setTlView(pos === 'swap' || tlView !== 'info' ? tlView : 'wave');  if (resizer) resizer.apply();
 }
 function setTlView(v) {
   tlView = v;
   $('#timeline-panel').classList.toggle('view-info', v === 'info');
+  $('#timeline-panel').classList.toggle('view-auto', v === 'auto');
+  const hint = $('#tl-hint'); hint.dataset.wave = hint.dataset.wave || hint.textContent;
+  hint.textContent = v === 'auto' ? 'Double-click to add a point · drag points · double-click a point to type its value · right-click for more' : hint.dataset.wave;
   $$('#tl-view button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
-  if (v === 'wave') requestAnimationFrame(() => timeline && timeline.draw());
+  if (timeline && v !== 'info') { renderTimelinePanel(); requestAnimationFrame(() => timeline.draw()); }
 }
 // ---------------------------------------------------------------- show / hide panels (per page, remembered on this computer)
 const PANELS = {
@@ -5429,4 +5639,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
