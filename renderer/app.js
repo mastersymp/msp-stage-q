@@ -2319,7 +2319,7 @@ function renderPatch() {
       <label>Name <input id="fx-name" value="Par" /></label>
       <label>Type <select id="fx-profile">
         <option value="library" ${patchUi.profile === 'library' ? 'selected' : ''}>From the fixture library (real models)…</option>
-        <optgroup label="Generic">${Object.entries(PROFILES).filter(([k]) => k !== 'library').map(([k, p]) => `<option value="${k}" ${patchUi.profile === k ? 'selected' : ''}>${esc(p.name)}${k !== 'custom' ? ` (${p.channels.length}ch)` : ''}</option>`).join('')}</optgroup>
+        <optgroup label="Generic">${Object.entries(PROFILES).filter(([k, p]) => k !== 'library' && !p.legacy).map(([k, p]) => `<option value="${k}" ${patchUi.profile === k ? 'selected' : ''}>${esc(p.name)}${k !== 'custom' ? ` (${p.channels.length}ch)` : ''}</option>`).join('')}</optgroup>
       </select></label>
       <label id="fx-custom-wrap" style="display:${patchUi.profile === 'custom' ? '' : 'none'}">Channels (comma separated) <input id="fx-custom" placeholder="Dimmer, Red, Green, Blue, Strobe" size="36" /></label>
       <label>How many <input id="fx-count" type="number" min="1" max="64" value="4" class="num" /></label>
@@ -4273,7 +4273,7 @@ function wireEvents() {
       if (t.value === 'library') { renderLibResults(); return; }
       const fp = t.value === 'custom' ? ($('#fx-custom').value.split(',').filter((s) => s.trim()).length || 1) : PROFILES[t.value].channels.length;
       $('#fx-addr').value = nextFreeAddress(S.show.fixtures, fp);
-      $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover', custom: 'Fixture', czgor7: 'Czgor' }[t.value] || 'Par';
+      $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover', custom: 'Fixture' }[t.value] || 'Par';
       return;
     }
     const tr = t.closest('tr[data-fx]'); if (!tr) return;

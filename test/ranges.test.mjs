@@ -37,3 +37,20 @@ test('built-in Czgor 36W RGB Par profile matches its DMX chart', async () => {
   assert.equal(channelRanges(fx, 5)[5][0], 211);
   assert.ok(PROFILES.czgor7.name.includes('Czgor'));
 });
+
+test('the Czgor par is in the library, and matches the old built-in type that shows still use', async () => {
+  const { PROFILES, fixtureChannels, fixtureTypeName, masterChannels } = await import('../renderer/engine.js');
+  const { guessType } = await import('../renderer/looks.js');
+  const lib = JSON.parse(fs.readFileSync(new URL('../renderer/fixtures/library.json', import.meta.url))).fixtures;
+  const f = lib.find((x) => x.k === 'czgor/36w-rgb-par');
+  const [m] = f.modes;
+  const old = { name: 'Czgor 1', profile: 'czgor7', address: 1 };
+  const now = { name: 'Czgor 1', profile: 'library', address: 1, channels: m.c, model: { manufacturer: f.m, name: f.n, mode: m.s, cat: f.cat },
+    ranges: Object.fromEntries(Object.entries(m.r).map(([i, id]) => [i, f.rt[id]])) };
+  assert.ok(PROFILES.czgor7.legacy);
+  assert.equal(fixtureTypeName(now), fixtureTypeName(old));
+  assert.deepEqual(fixtureChannels(now), fixtureChannels(old));
+  assert.deepEqual(masterChannels(now), masterChannels(old));
+  assert.equal(guessType(now), guessType(old));
+  for (let i = 0; i < 7; i++) assert.deepEqual(channelRanges(now, i), channelRanges(old, i));
+});
