@@ -2670,7 +2670,7 @@ async function renderLibResults() {
   const hits = lib.filter((f) => (!patchUi.cat || f.cat.includes(patchUi.cat))
     && words.every((w) => `${f.m} ${f.n}`.toLowerCase().includes(w)));
   $('#lib-count').textContent = `${hits.length} of ${lib.length} fixtures`;
-  sel.innerHTML = hits.slice(0, 300).map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
+  sel.innerHTML = hits.map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
   if (!hits.some((f) => f.k === patchUi.key)) { patchUi.key = hits[0] ? hits[0].k : ''; patchUi.mode = 0; if (sel.options[0]) sel.options[0].selected = true; }
   renderLibDetail();
 }
