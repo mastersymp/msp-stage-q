@@ -95,6 +95,34 @@ export function fixtureLight(fx, frame) {
   };
 }
 
+// Each section of a light with separately coloured sections: its pure colour and brightness (0..1).
+export function sectionLights(L) {
+  return (L.cells || []).map((c) => {
+    const mx = Math.max(c[0], c[1], c[2], 1);
+    return { rgb: c.map((v) => (v * 255) / mx), I: (L.master ?? 1) * (Math.max(c[0], c[1], c[2]) / 255) };
+  });
+}
+
+// The same sections mixed down to at most `max` neighbouring groups, so lights with lots of
+// sections stay cheap to draw. o = where the group's middle is along the light, -0.5 to 0.5.
+export function sectionGroups(sections, max) {
+  const n = sections.length, k = Math.min(n, max);
+  return Array.from({ length: k }, (_, j) => {
+    const from = Math.round((j * n) / k), to = Math.round(((j + 1) * n) / k);
+    const part = sections.slice(from, to);
+    const sum = [0, 1, 2].map((c) => part.reduce((t, x) => t + x.rgb[c] * x.I, 0) / part.length);
+    const mx = Math.max(...sum);
+    return { o: (from + to) / 2 / n - 0.5, rgb: sum.map((v) => (mx > 0 ? (v * 255) / mx : 0)), I: mx / 255 };
+  });
+}
+
+// How many separately coloured sections a fixture shows (0 = it's one colour).
+export function sectionCount(fx) {
+  if (!fx.stage || fx.stage.shape !== 'pixel') return 0;
+  const n = fixtureChannels(fx).filter((c) => /^red( ?\d+)?$/i.test(c)).length;
+  return n > 1 ? n : 0;
+}
+
 // True when the picture moves by itself with these DMX levels (strobes flashing, gobos
 // spinning, laser and derby rays, hazer puffs), so the views keep drawing every frame.
 // Otherwise they only redraw when something changes.
@@ -681,14 +709,9 @@ const rayColour = (lt, i) => (lt.L.plain ? (lt.kind === 'laser' ? LASER_COLOURS 
 // Pixel bars: each cell's colour and brightness, spread across the bar.
 function pixelCells(lt) {
   const { L } = lt;
-  const list = L.cells || Array.from({ length: 8 }, () => null);
-  const n = list.length;
-  return list.map((c, i) => {
-    const o = n > 1 ? ((i / (n - 1)) * 2 - 1) * 21 : 0;
-    if (!c) return { o, rgb: L.rgb, I: L.intensity };
-    const mx = Math.max(c[0], c[1], c[2], 1);
-    return { o, rgb: [c[0] * 255 / mx, c[1] * 255 / mx, c[2] * 255 / mx], I: (L.master ?? 1) * (Math.max(c[0], c[1], c[2]) / 255) };
-  });
+  const n = L.cells ? L.cells.length : 8;
+  const list = L.cells ? sectionLights(L) : Array.from({ length: n }, () => ({ rgb: L.rgb, I: L.intensity }));
+  return list.map((c, i) => ({ ...c, o: n > 1 ? ((i / (n - 1)) * 2 - 1) * 21 : 0 }));
 }
 const goboCopies = (L) => (L.prism ? [[-0.55, 0.25], [0.55, 0.25], [0, -0.5]] : [[0, 0]]);
 
