@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { AudioEngine } from '../renderer/audio.js';
 import { cueLength, buildRemoteState } from '../renderer/remote-state.js';
 
-const engine = () => Object.create(AudioEngine.prototype); // no Web Audio needed (or wanted) for these
+const engine = () => Object.assign(Object.create(AudioEngine.prototype), { ctx: { currentTime: 0 } }); // no Web Audio needed (or wanted) for these
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const near = (a, b, tol = 0.04) => assert.ok(Math.abs(a - b) <= tol, `${a} is not near ${b}`);
 
