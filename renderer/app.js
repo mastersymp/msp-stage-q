@@ -2,15 +2,16 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges,
+  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
 import { loopCount, loopLabel } from './loop.js';
 import { Timeline, hexA, textOn, isLayer } from './timeline.js';
 import { SILENT, addPoint, addDip, applyLightAuto, autoParams, autoTargets, hasLightAuto, laneFixtures, laneName, valueAt, volAutoGain } from './automation.js';
-import { EFFECT_TYPES, newChase, newEffect, applyChase, applyEffect, applyTimelineLayers, blockFades, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
-import { CHASE_PRESETS, EFFECT_PRESETS, buildChasePreset, buildEffectPreset } from './presets.js';
+import { EFFECT_TYPES, chaseAt, newEffect, applyChase, applyEffect, applyTimelineLayers, blockFades, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
+import { CHASE_PRESETS, EFFECT_PRESETS, SCENE_PRESETS, buildChasePreset, buildEffectPreset, buildScenePreset } from './presets.js';
+import { CHANGES, canChase, chaseParams, isLightChase, lightsFor, newLightChase, patternsFor, refill, sectionCount, setChange, setLights, splitByDefault, swapColour, usesColour, wholeOrSections } from './chase-lights.js';
 import { layoutButtons, firstFree, fits, clusterOf, rowsUsed, touchGroupOf, assignTouchGroups } from './livegrid.js';
 import { LTC_RATES, parseTimecode, tcAtPosition, formatTc, LtcReader, tcToSeconds, rateInfo, renderLtc } from './ltc.js';
 import { parseMidi, midiKey, describeMidiKey, mscForUs } from './midi.js';
@@ -847,6 +848,19 @@ function setBlackout(on) {
 
 // ---------------------------------------------------------------- lighting tick (runs even when hidden)
 
+// Brightness-only chases and effects need light under them to be seen. While one is being edited,
+// lights with nothing on them are previewed in white.
+function previewInWhite(levels) {
+  for (const fx of S.show.fixtures) {
+    const chs = fixtureChannels(fx), v = {};
+    const at = masterChannels(fx).concat(colourFaders(chs)).map((i) => dmxIndex(fx, i));
+    if (at.some((a) => a >= 0 && levels[a] >= 1)) continue;
+    if (!setColour(chs, v, [255, 255, 255])) for (const i of masterChannels(fx)) v[i] = 255;
+    if (chs.length === 1) v[0] = 255;
+    for (const [i, x] of Object.entries(v)) { const a = dmxIndex(fx, Number(i)); if (a >= 0) levels[a] = x; }
+  }
+}
+
 function computeShowLook() {
   const src = S.lightSource;
   // Lighting automation works on the finished timeline (looks, then chases and effects). S.look
@@ -913,8 +927,8 @@ function computeShowLook() {
     const pv = Float32Array.from(out);
     const now = performance.now() / 1000;
     if (S.looksMode === 'scenes' && S.selectedSceneId) applyTarget(pv, targetFor(S.selectedSceneId, ctx.scenesById, S.show.fixtures), 1);
-    else if (S.looksMode === 'chases' && S.selectedChaseId) { const ch = ctx.chasesById.get(S.selectedChaseId); if (ch) applyChase(pv, ch, now - S.editorStart, 1, ctx.scenesById, S.show.fixtures, ctx.bpm, ctx.followAll); }
-    else if (S.looksMode === 'effects' && S.selectedEffectId) { const ef = ctx.effectsById.get(S.selectedEffectId); if (ef) applyEffect(pv, ef, now - S.editorStart, 1, S.show.fixtures, ctx.bpm, ctx.followAll); }
+    else if (S.looksMode === 'chases' && S.selectedChaseId) { const ch = ctx.chasesById.get(S.selectedChaseId); if (ch && (ch.change === 'brightness' || ch.change === 'channel')) previewInWhite(pv); if (ch) applyChase(pv, ch, now - S.editorStart, 1, ctx.scenesById, S.show.fixtures, ctx.bpm, ctx.followAll); }
+    else if (S.looksMode === 'effects' && S.selectedEffectId) { const ef = ctx.effectsById.get(S.selectedEffectId); if (ef && ef.type !== 'rainbow' && ef.type !== 'colorfade') previewInWhite(pv); if (ef) applyEffect(pv, ef, now - S.editorStart, 1, S.show.fixtures, ctx.bpm, ctx.followAll); }
     S.previewFrame = finalizeFrame(pv, S.show.fixtures, S.master, S.blackout);
     if (S.sceneLive) return S.previewFrame;
   }
@@ -1852,12 +1866,11 @@ function setPreview(on) {
 function renderScenes() {
   $$('#looks-mode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === S.looksMode));
   const pre = $('#looks-preset');
-  pre.classList.toggle('hidden', S.looksMode === 'scenes');
-  if (S.looksMode !== 'scenes' && pre.dataset.mode !== S.looksMode) {
+  if (pre.dataset.mode !== S.looksMode) {
     pre.dataset.mode = S.looksMode;
-    const list = S.looksMode === 'chases' ? CHASE_PRESETS : EFFECT_PRESETS;
+    const list = { scenes: SCENE_PRESETS, chases: CHASE_PRESETS, effects: EFFECT_PRESETS }[S.looksMode];
     const groups = [...new Set(list.map((p) => p.group || ''))];
-    pre.innerHTML = `<option value="">+ Preset…</option>${groups.map((g) => `<optgroup label="${esc(g ? `${g} only` : 'Presets')}">${list.filter((p) => (p.group || '') === g).map((p) => `<option value="${p.key}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}`;
+    pre.innerHTML = `<option value="">+ Preset…</option>${groups.map((g) => `<optgroup label="${esc(g || 'Presets')}">${list.filter((p) => (p.group || '') === g).map((p) => `<option value="${p.key}">${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}`;
   }
   if (S.looksMode === 'chases') { renderChaseList(); renderChaseEditor(); return; }
   if (S.looksMode === 'effects') { renderEffectList(); renderEffectEditor(); return; }
@@ -1873,16 +1886,21 @@ function renderScenes() {
 
 const liveToggle = () => `<label class="live ${S.sceneLive ? 'on' : ''}" title="Also send this to the real lights (the stage view on the right always shows it)"><input type="checkbox" id="scene-live" ${S.sceneLive ? 'checked' : ''}/> Send to rig</label>`;
 
+const stepCount = (ch) => (isLightChase(ch) ? (ch.grid || []).length : ch.steps.filter((id) => S.show.scenes.some((s) => s.id === id)).length);
+const selectedChase = () => (S.show.chases || []).find((c) => c.id === S.selectedChaseId);
+
 function renderChaseList() {
   $('#scene-list').innerHTML = (S.show.chases || []).map((c) => `<li data-id="${c.id}" class="${c.id === S.selectedChaseId ? 'sel' : ''}">
-      <span class="swatch" style="background:${c.color}"></span>↻ ${esc(c.name)} <span class="muted small">${c.steps.length} step${c.steps.length === 1 ? '' : 's'}</span></li>`).join('')
-    || '<li class="muted">No chases yet. A chase steps through scenes in time.</li>';
+      <span class="swatch" style="background:${c.color}"></span>↻ ${esc(c.name)} <span class="muted small">${stepCount(c)} step${stepCount(c) === 1 ? '' : 's'}</span></li>`).join('')
+    || '<li class="muted">No chases yet. Click + New, or pick a preset.</li>';
 }
 
 function renderChaseEditor() {
   const el = $('#scene-editor');
   const ch = (S.show.chases || []).find((c) => c.id === S.selectedChaseId);
-  if (!ch) { el.innerHTML = '<div class="empty">Click <b>+ New</b> to make a chase. A chase steps through your scenes in time, at its own speed or to the tap tempo.</div>'; return; }
+  if (!ch) { el.innerHTML = '<div class="empty">Click <b>+ New</b> to make a chase: pick the lights, what changes on them, and a pattern. Or start from <b>+ Preset…</b></div>'; return; }
+  const lights = isLightChase(ch);
+  const scroll = [el.scrollTop, $('.chg', el)?.scrollLeft || 0, $('.chg', el)?.scrollTop || 0];
   const scenes = scenesById();
   el.innerHTML = `
     <div class="scene-head">
@@ -1890,6 +1908,10 @@ function renderChaseEditor() {
       <input id="ch-color" type="color" value="${ch.color}" title="Colour on the timeline and Live page" />
       ${liveToggle()}
     </div>
+    <div class="seg" id="ch-change">${Object.entries(CHANGES).map(([k, c]) => `<button data-change="${k}" class="${(ch.change || 'looks') === k ? 'on' : ''}" title="${esc(c.desc)}">${c.name}</button>`).join('')}</div>
+    <p class="muted small ch-desc">${esc(CHANGES[ch.change || 'looks'].desc)}</p>
+    ${lights ? lightChaseEditor(ch) : ''}
+    <h3>Timing</h3>
     <div class="grid">
       ${followAll() ? `<span class="chip follow">Follow BPM is on (Live page): runs at ${liveBpm()} BPM</span>` : ''}
       <label>Speed <input id="ch-bpm" type="number" min="20" max="300" step="0.1" value="${ch.bpm}" class="num" ${ch.useTempo || followAll() ? 'disabled' : ''}/> BPM</label>
@@ -1898,9 +1920,9 @@ function renderChaseEditor() {
       <label>Beats per step <select id="ch-beats">${[0.25, 0.5, 1, 2, 4, 8].map((v) => `<option value="${v}" ${Number(ch.beatsPerStep) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label>Crossfade <input id="ch-fade" type="range" min="0" max="100" data-default="0" value="${Math.round((ch.fade || 0) * 100)}" /> <span>${Math.round((ch.fade || 0) * 100)}%</span></label>
       <label>Order <select id="ch-mode">${[['loop', 'Loop'], ['bounce', 'Bounce'], ['random', 'Random']].map(([v, n]) => `<option value="${v}" ${ch.mode === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      <label title="For a colour-only chase: fixtures whose dimmer is off (nothing under the chase sets it) come up so you can see the chase. A dimmer that's set keeps its level."><input id="ch-dimup" type="checkbox" ${ch.dimmerUp ? 'checked' : ''}/> Bring dimmers up if they're off</label>
+      ${lights && ch.change !== 'colour' ? '' : `<label title="For a colour-only chase: fixtures whose dimmer is off (nothing under the chase sets it) come up so you can see the chase. A dimmer that's set keeps its level."><input id="ch-dimup" type="checkbox" ${ch.dimmerUp ? 'checked' : ''}/> Bring dimmers up if they're off</label>`}
     </div>
-    <h3>Steps</h3>
+    ${lights ? '' : `<h3>Steps</h3>
     <ol class="chase-steps">
       ${ch.steps.map((id, i) => `<li class="chase-step" data-i="${i}">
         <span class="swatch" style="background:${(scenes.get(id) || {}).color || '#666'}"></span>
@@ -1910,8 +1932,117 @@ function renderChaseEditor() {
     </ol>
     <div class="grid">
       ${S.show.scenes.length ? `<label>Add step <select id="ch-add-scene">${sceneOptions(S.show.scenes[0].id, false)}</select></label><button id="ch-add">+ Add</button><button id="ch-add-all">Add every scene</button>` : '<span class="muted">Make some scenes first (Scenes tab).</span>'}
+    </div>`}
+    <p class="muted small">Each step lasts ${ch.beatsPerStep} beat${Number(ch.beatsPerStep) === 1 ? '' : 's'} at ${ch.useTempo ? liveBpm() : ch.bpm} BPM${speedOf(ch) !== 1 ? `, ${fmtSpeed(speedOf(ch))}` : ''} (${(beatSeconds(ch.useTempo ? liveBpm() : ch.bpm) * ch.beatsPerStep / speedOf(ch)).toFixed(2)} s). ${lights ? 'Everything the chase doesn\'t change is left to whatever is under it.' : 'Channels used by any step belong to the chase while it runs; channels no step uses (say the dimmer, in a colour chase) are left to whatever is under it.'}</p>`;
+  el.scrollTop = scroll[0];
+  const grid = $('.chg', el); if (grid) { grid.scrollLeft = scroll[1]; grid.scrollTop = scroll[2]; }
+}
+
+// ---- a chase made from lights: which lights, the pattern, and the grid of steps (chase-lights.js)
+
+const chBrush = (ch) => Math.min(S.chBrush || 0, ch.colors.length - 1); // the colour that clicking the grid paints
+const chStep = (ch) => Math.max(0, Math.min(S.chStep || 0, ch.grid.length - 1)); // the step the step buttons work on
+const chCellStyle = (v) => (typeof v === 'string' ? `background:${esc(v)}` : '');
+
+function lightChaseEditor(ch) {
+  const byId = new Map(S.show.fixtures.map((f) => [f.id, f]));
+  const uses = new Map();
+  for (const l of ch.lights) uses.set(l.fx, l.sec == null ? 'whole' : 'sections');
+  const colours = usesColour(ch.change), brush = chBrush(ch), step = chStep(ch);
+  const params = ch.change === 'channel' ? chaseParams(S.show.fixtures) : [];
+  const able = S.show.fixtures.filter((f) => canChase(f, ch.change, ch.param));
+  const skipped = S.show.fixtures.length - able.length;
+  const pct = (id, label, v, title) => `<label title="${title}">${label} <input id="${id}" type="range" min="0" max="100" data-default="${id === 'ch-hi' ? 100 : 0}" value="${Math.round(v * 100)}" /> <span>${Math.round(v * 100)}%</span></label>`;
+  return `
+    ${ch.change === 'channel' ? `<div class="grid"><label>Channel <select id="ch-param">${params.includes(ch.param) ? '' : `<option value="${esc(ch.param)}" selected>${esc(ch.param) || 'Choose…'}</option>`}${params.map((n) => `<option value="${esc(n)}" ${n === ch.param ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>` : ''}
+    <h3>Lights</h3>
+    <div class="fx-fixtures" id="ch-lights">
+      ${able.length ? `<button data-act="lights-all">All</button><button data-act="lights-none">None</button>` : ''}
+      ${able.map((f) => {
+        const n = ch.change === 'channel' ? 1 : sectionCount(f), use = uses.get(f.id);
+        return `<span class="ch-light"><label><input type="checkbox" data-chfx="${f.id}" ${use ? 'checked' : ''}/> ${esc(f.name)}</label>${n > 1 && use ? `<select data-chsplit="${f.id}" title="Chase the bar as one light, or each of its sections separately"><option value="whole">as one light</option><option value="sections" ${use === 'sections' ? 'selected' : ''}>${n} sections</option></select>` : ''}</span>`;
+      }).join('') || `<span class="muted">${S.show.fixtures.length ? (ch.change === 'channel' && !ch.param ? 'Choose a channel first.' : 'None of the patched lights can do this.') : 'Patch some lights first (Patch tab).'}</span>`}
     </div>
-    <p class="muted small">Each step lasts ${ch.beatsPerStep} beat${Number(ch.beatsPerStep) === 1 ? '' : 's'} at ${ch.useTempo ? liveBpm() : ch.bpm} BPM${speedOf(ch) !== 1 ? `, ${fmtSpeed(speedOf(ch))}` : ''} (${(beatSeconds(ch.useTempo ? liveBpm() : ch.bpm) * ch.beatsPerStep / speedOf(ch)).toFixed(2)} s). Channels used by any step belong to the chase while it runs; channels no step uses (say the dimmer, in a colour chase) are left to whatever is under it.</p>`;
+    ${skipped && able.length ? `<p class="muted small">${skipped} light${skipped === 1 ? " isn't" : "s aren't"} listed because ${skipped === 1 ? "it doesn't" : "they don't"} have ${ch.change === 'channel' ? 'that channel' : ch.change === 'colour' ? 'colours to mix' : 'a dimmer or colours'}.</p>` : ''}
+    <h3>Steps</h3>
+    <div class="grid">
+      <label>Pattern <select id="ch-pattern">${ch.pattern === 'custom' ? '<option value="custom" selected>Your own</option>' : ''}${patternsFor(ch.change).map(([k, p]) => `<option value="${k}" ${ch.pattern === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      ${colours ? `<span class="ch-colours" title="The chase's colours. Click one, then click steps in the grid to paint them with it">Colours
+        ${ch.colors.map((c, i) => `<button class="ch-brush ${i === brush ? 'on' : ''}" data-brush="${i}" style="background:${esc(c)}" aria-label="Colour ${i + 1}"></button>`).join('')}
+        <button data-act="colour-add" title="Add a colour">+</button></span>
+        <label title="Change the picked colour wherever the chase uses it">Change it <input type="color" id="ch-brush-colour" value="${esc(ch.colors[brush])}" /></label>
+        ${ch.colors.length > 1 ? '<button data-act="colour-rm" title="Take the picked colour out of the chase">Remove it</button>' : ''}` : ''}
+      ${ch.change === 'colour' ? '' : pct('ch-hi', ch.change === 'channel' ? 'On value' : 'Level', ch.hi ?? 1, 'The level of a light when its step is on')}
+      ${colours ? '' : pct('ch-lo', ch.change === 'channel' ? 'Off value' : 'Off level', ch.lo ?? 0, "The level of a light when its step is off. Raise it to keep lights from going dark")}
+    </div>
+    ${ch.lights.length ? `<div class="chg">
+      <div class="chg-head"><span class="chg-name muted small">Click or drag to set steps</span>${ch.grid.map((_, s) => `<button class="chg-n ${s === step ? 'sel' : ''}" data-chstep="${s}" title="Step ${s + 1}: click to pick it">${s + 1}</button>`).join('')}</div>
+      ${ch.lights.map((l, r) => { const fx = byId.get(l.fx); const name = `${fx ? fx.name : '(missing light)'}${l.sec == null ? '' : ` · ${l.sec + 1}`}`; return `<div class="chg-row"><span class="chg-name" title="${esc(name)} (drag to reorder)"><button class="link" data-chrm="${r}" title="Take ${esc(name)} out of the chase">✕</button> ${esc(name)}</span>${ch.grid.map((row, s) => `<button class="chg-c ${row[r] ? 'on' : ''}" data-r="${r}" data-s="${s}" style="${chCellStyle(row[r])}" aria-label="${esc(name)}, step ${s + 1}" aria-pressed="${!!row[r]}"></button>`).join('')}</div>`; }).join('')}
+    </div>
+    <div class="grid">
+      <button data-act="step-add">+ Step</button>${ch.grid.length ? `<span class="muted">Step ${step + 1}</span><button data-act="step-copy">Duplicate</button><button data-act="step-left" ${step ? '' : 'disabled'} title="Move this step earlier">←</button><button data-act="step-right" ${step < ch.grid.length - 1 ? '' : 'disabled'} title="Move this step later">→</button><button data-act="step-rm">Delete</button>` : ''}
+    </div>` : `<p class="muted small">${able.length ? 'Tick the lights this chase runs on.' : ''}</p>`}`;
+}
+
+// Run the chase on these lights: a Map of fixture id to 'whole' or 'sections'.
+function setChaseLights(ch, uses) {
+  const byStage = lightsFor(S.show.fixtures, ch.change, { param: ch.param }).map((l) => l.fx);
+  // an order set by dragging is kept, and lights added later go at the end
+  const mine = [...new Set(ch.lights.map((l) => l.fx))].filter((id) => byStage.includes(id));
+  const sorted = mine.every((id, i) => !i || byStage.indexOf(mine[i - 1]) < byStage.indexOf(id));
+  const order = (sorted ? byStage : [...mine, ...byStage.filter((id) => !mine.includes(id))]).map((id) => S.show.fixtures.find((f) => f.id === id));
+  setLights(ch, order.filter((f) => uses.get(f.id)).flatMap((f) => wholeOrSections(f, uses.get(f.id) === 'sections' && ch.change !== 'channel')));
+}
+const chaseUses = (ch) => new Map(ch.lights.map((l) => [l.fx, l.sec == null ? 'whole' : 'sections']));
+function changeChase(ch, change) {
+  const before = chaseUses(ch.lights ? ch : { lights: [] });
+  setChange(ch, change);
+  if (change === 'looks') return;
+  if (change === 'channel' && !ch.param) ch.param = chaseParams(S.show.fixtures)[0] || '';
+  // keep the lights that can do it; with none left, take every light that can
+  const can = S.show.fixtures.filter((f) => canChase(f, change, ch.param));
+  if (can.some((f) => before.has(f.id))) {
+    const lost = [...before.keys()].some((id) => !can.some((f) => f.id === id)) || (change === 'channel' && ch.lights.some((l) => l.sec != null));
+    if (lost) setChaseLights(ch, before);
+  } else setLights(ch, lightsFor(S.show.fixtures, change, { split: splitByDefault(S.show.fixtures, change), param: ch.param }));
+}
+
+// Painting the grid: press on a cell to turn it on or off, drag to do the same to more cells.
+let chPaint = null;
+function chasePaintStart(e) {
+  const cell = S.looksMode === 'chases' && e.button === 0 && e.target.closest('.chg-c'); if (!cell) return;
+  const ch = selectedChase(); if (!isLightChase(ch)) return;
+  const on = usesColour(ch.change) ? ch.colors[chBrush(ch)] : 1;
+  const value = ch.grid[Number(cell.dataset.s)][Number(cell.dataset.r)] === on ? (usesColour(ch.change) ? null : 0) : on;
+  e.preventDefault();
+  mutate(() => { ch.pattern = 'custom'; }, { render: false });
+  if (ch.pattern !== 'custom') return; // locked (Perform mode)
+  chPaint = { ch, value };
+  chasePaintCell(cell);
+}
+function chasePaintCell(cell) {
+  const { ch, value } = chPaint;
+  const row = ch.grid[Number(cell.dataset.s)]; if (!row) return;
+  row[Number(cell.dataset.r)] = value;
+  cell.classList.toggle('on', !!value);
+  cell.style.cssText = chCellStyle(value);
+}
+window.addEventListener('pointermove', (e) => {
+  if (!chPaint) return;
+  const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('.chg-c');
+  if (cell) chasePaintCell(cell);
+});
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (!chPaint) return; chPaint = null; markDirty(); renderChaseEditor(); });
+
+// The step that's playing in the preview, marked above the grid.
+function markChaseStep() {
+  const el = $('.chg-head'); if (!el || S.looksMode !== 'chases') return;
+  const ch = selectedChase(); if (!isLightChase(ch) || !ch.grid.length) return;
+  const { cur } = chaseAt(ch, ch.grid.length, performance.now() / 1000 - S.editorStart, liveBpm(), followAll());
+  const was = $('.chg-n.cur', el), now = el.children[cur + 1];
+  if (was === now) return;
+  if (was) was.classList.remove('cur');
+  if (now) now.classList.add('cur');
 }
 
 function renderEffectList() {
@@ -1944,7 +2075,7 @@ function renderEffectEditor() {
     </div>
     <div class="grid">
       ${colourType ? '' : `<label>Depth <input id="ef-depth" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.depth ?? 1) * 100)}" /> <span>${Math.round((ef.depth ?? 1) * 100)}%</span></label>`}
-      ${ef.type === 'strobe' ? `<label>On time <input id="ef-duty" type="range" min="5" max="95" data-default="50" value="${Math.round((ef.duty ?? 0.5) * 100)}" /> <span>${Math.round((ef.duty ?? 0.5) * 100)}%</span></label>` : ''}
+      ${ef.type === 'strobe' || ef.type === 'twinkle' ? `<label>${ef.type === 'twinkle' ? 'How many' : 'On time'} <input id="ef-duty" type="range" min="5" max="95" data-default="50" value="${Math.round((ef.duty ?? 0.5) * 100)}" /> <span>${Math.round((ef.duty ?? 0.5) * 100)}%</span></label>` : ''}
       ${ef.type !== 'strobe' && ef.type !== 'sweep' ? `<label title="0% = all fixtures together, 100% = spread evenly across fixtures">Spread <input id="ef-spread" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.spread ?? 1) * 100)}" /> <span>${Math.round((ef.spread ?? 1) * 100)}%</span></label>` : ''}
       ${colourType ? `<label><input id="ef-dimfull" type="checkbox" ${ef.dimmerFull !== false ? 'checked' : ''}/> Bring dimmers up if they're off</label> <span class="muted small">Colour only: a dimmer that's already set keeps its level</span>` : ''}
     </div>
@@ -1952,7 +2083,7 @@ function renderEffectEditor() {
       ${(ef.colors || []).map((c, i) => `<span class="cc"><input type="color" data-ci="${i}" value="${c}" />${(ef.colors || []).length > 2 ? `<button data-act="rm-color" data-ci="${i}" class="link" title="Remove">✕</button>` : ''}</span>`).join('')}
       <button id="ef-add-color">+ Colour</button></div>` : ''}
     <h3>Fixtures</h3>
-    <p class="muted small">${ef.fixtures.length ? `${ef.fixtures.length} ticked.` : 'None ticked, so it runs on every fixture.'} ${ef.type === 'strobe' || ef.type === 'pulse' || ef.type === 'sweep' ? 'Intensity effects work on top of whatever look is on stage.' : 'Colour effects replace the colour of the ticked fixtures.'}</p>
+    <p class="muted small">${ef.fixtures.length ? `${ef.fixtures.length} ticked.` : 'None ticked, so it runs on every fixture.'} ${!colourType ? 'Brightness effects work on top of whatever look is on stage.' : 'Colour effects replace the colour of the ticked fixtures.'}</p>
     <div class="fx-fixtures">
       ${S.show.fixtures.map((f) => `<label><input type="checkbox" data-efx="${f.id}" ${ef.fixtures.includes(f.id) ? 'checked' : ''}/> ${esc(f.name)}</label>`).join('') || '<span class="muted">Patch fixtures first.</span>'}
     </div>`;
@@ -1964,6 +2095,13 @@ function onChaseEffectInput(e) {
     const ch = (S.show.chases || []).find((c) => c.id === S.selectedChaseId); if (!ch) return;
     if (t.id === 'ch-fade') { ch.fade = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markDirty(); }
     if (t.id === 'ch-color') { ch.color = t.value; markDirty(); }
+    if (t.id === 'ch-hi' || t.id === 'ch-lo') { ch[t.id.slice(3)] = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markDirty(); }
+    if (t.id === 'ch-brush-colour') {
+      const from = ch.colors[chBrush(ch)];
+      swapColour(ch, chBrush(ch), t.value); markDirty();
+      $('.ch-brush.on').style.background = t.value;
+      if (from !== t.value) for (const c of $$('.chg-c.on')) c.style.cssText = chCellStyle(ch.grid[Number(c.dataset.s)][Number(c.dataset.r)]);
+    }
   } else if (S.looksMode === 'effects') {
     const ef = (S.show.effects || []).find((c) => c.id === S.selectedEffectId); if (!ef) return;
     const pct = { 'ef-depth': 'depth', 'ef-duty': 'duty', 'ef-spread': 'spread' }[t.id];
@@ -1985,7 +2123,11 @@ function onChaseEffectChange(e) {
     else if (t.id === 'ch-beats') set(() => { ch.beatsPerStep = Number(t.value); });
     else if (t.id === 'ch-mode') set(() => { ch.mode = t.value; });
     else if (t.id === 'ch-dimup') set(() => { ch.dimmerUp = t.checked; });
-    else if (t.id === 'ch-fade' || t.id === 'ch-color') set(() => {});
+    else if (['ch-fade', 'ch-color', 'ch-hi', 'ch-lo', 'ch-brush-colour'].includes(t.id)) set(() => {});
+    else if (t.id === 'ch-pattern') set(() => { ch.pattern = t.value; refill(ch); });
+    else if (t.id === 'ch-param') set(() => { ch.param = t.value; setLights(ch, lightsFor(S.show.fixtures, 'channel', { param: ch.param })); });
+    else if (t.dataset.chfx) set(() => { const u = chaseUses(ch); if (t.checked) u.set(t.dataset.chfx, 'whole'); else u.delete(t.dataset.chfx); setChaseLights(ch, u); });
+    else if (t.dataset.chsplit) set(() => setChaseLights(ch, chaseUses(ch).set(t.dataset.chsplit, t.value)));
     else if (t.dataset.step !== undefined) set(() => { ch.steps[Number(t.dataset.step)] = t.value; });
   } else if (S.looksMode === 'effects') {
     const ef = (S.show.effects || []).find((c) => c.id === S.selectedEffectId); if (!ef) return;
@@ -2012,7 +2154,10 @@ function onChaseEffectClick(e) {
       if (t.dataset.act === 'rm') set(() => ch.steps.splice(i, 1));
       if (t.dataset.act === 'up' && i > 0) set(() => ch.steps.splice(i - 1, 0, ch.steps.splice(i, 1)[0]));
       if (t.dataset.act === 'down' && i < ch.steps.length - 1) set(() => ch.steps.splice(i + 1, 0, ch.steps.splice(i, 1)[0]));
-    } else if (t.id === 'ch-add') set(() => ch.steps.push($('#ch-add-scene').value));
+    } else if (t.dataset.change) {
+      if (t.dataset.change !== (ch.change || 'looks')) set(() => changeChase(ch, t.dataset.change));
+    } else if (isLightChase(ch)) onLightChaseClick(e, ch, set);
+    else if (t.id === 'ch-add') set(() => ch.steps.push($('#ch-add-scene').value));
     else if (t.id === 'ch-add-all') set(() => { ch.steps.push(...S.show.scenes.map((s) => s.id)); });
   } else if (S.looksMode === 'effects') {
     const ef = (S.show.effects || []).find((c) => c.id === S.selectedEffectId); if (!ef) return;
@@ -2022,12 +2167,36 @@ function onChaseEffectClick(e) {
   }
 }
 
+function onLightChaseClick(e, ch, set) {
+  const t = e.target, act = t.dataset.act;
+  const steps = (fn) => set(() => { ch.pattern = 'custom'; fn(chStep(ch)); });
+  const blank = () => ch.lights.map(() => (usesColour(ch.change) ? null : 0));
+  if (t.classList.contains('chg-c')) {
+    // the mouse has painted it already (chasePaintStart); this is Space or Enter
+    if (e.detail === 0) {
+      const { r, s } = t.dataset, on = usesColour(ch.change) ? ch.colors[chBrush(ch)] : 1;
+      steps(() => { ch.grid[s][r] = ch.grid[s][r] === on ? (usesColour(ch.change) ? null : 0) : on; });
+      $(`.chg-c[data-r="${r}"][data-s="${s}"]`)?.focus();
+    }
+  } else if (t.dataset.brush) { S.chBrush = Number(t.dataset.brush); renderChaseEditor(); }
+  else if (t.dataset.chstep) { S.chStep = Number(t.dataset.chstep); renderChaseEditor(); }
+  else if (t.dataset.chrm) set(() => setLights(ch, ch.lights.filter((_, i) => i !== Number(t.dataset.chrm))));
+  else if (act === 'lights-all') set(() => { const u = chaseUses(ch); for (const f of S.show.fixtures) if (!u.has(f.id)) u.set(f.id, 'whole'); setChaseLights(ch, u); });
+  else if (act === 'lights-none') set(() => setLights(ch, []));
+  else if (act === 'colour-add') set(() => { ch.colors.push(SCENE_COLORS.find((c) => !ch.colors.includes(c)) || '#ffffff'); S.chBrush = ch.colors.length - 1; refill(ch); });
+  else if (act === 'colour-rm') set(() => { const i = chBrush(ch); swapColour(ch, i, ch.colors[i ? 0 : 1]); ch.colors.splice(i, 1); S.chBrush = 0; refill(ch); });
+  else if (act === 'step-add') steps(() => { ch.grid.push(blank()); S.chStep = ch.grid.length - 1; });
+  else if (act === 'step-copy') steps((i) => { ch.grid.splice(i + 1, 0, [...ch.grid[i]]); S.chStep = i + 1; });
+  else if (act === 'step-rm') steps((i) => ch.grid.splice(i, 1));
+  else if (act === 'step-left') steps((i) => { if (i > 0) { moveItem(ch.grid, i, i - 1); S.chStep = i - 1; } });
+  else if (act === 'step-right') steps((i) => { if (i < ch.grid.length - 1) { moveItem(ch.grid, i, i + 1); S.chStep = i + 1; } });
+}
+
 function looksNew() {
   if (S.looksMode === 'chases') {
     mutate(() => {
-      const ch = newChase(uid('ch'), `Chase ${(S.show.chases || []).length + 1}`);
-      ch.steps = S.show.scenes.slice(0, 4).map((s) => s.id);
-      ch.bpm = liveBpm();
+      const lights = lightsFor(S.show.fixtures, 'both', { split: splitByDefault(S.show.fixtures, 'both') });
+      const ch = newLightChase(uid('ch'), `Chase ${(S.show.chases || []).length + 1}`, { lights, bpm: liveBpm() });
       S.show.chases.push(ch); S.selectedChaseId = ch.id;
     }, { render: false });
   } else if (S.looksMode === 'effects') {
@@ -3872,6 +4041,7 @@ function uiLoop() {
   $('#tl-preview-wrap').classList.toggle('dim', songLoaded);
   $('#tl-following').classList.toggle('hidden', !songLoaded);
   if (songLoaded) setText($('#tl-following'), runs.every((r) => r.silent) ? (runs.every((r) => r.paused) ? 'Paused: lights follow the position' : 'Playing: lights follow the timeline') : runs.every((r) => r.paused) ? 'Paused: lights follow the song position' : 'Playing: lights follow the song');
+  if (S.looksMode === 'chases' && $('#tab-scenes').classList.contains('active')) markChaseStep();
   renderCueListStatus();
   updateMonitor();
   updateLiveUi();
@@ -4615,16 +4785,16 @@ function wireEvents() {
     const key = e.target.value; e.target.value = '';
     if (!key) return;
     if (S.looksMode === 'chases') {
-      // try it on a copy first (making a preset updates its "Preset · …" scenes, which must be undoable)
-      const test = buildChasePreset(key, { fixtures: S.show.fixtures, scenes: JSON.parse(JSON.stringify(S.show.scenes)), uid, bpm: liveBpm(), colors: SCENE_COLORS });
-      if (!test || !test.chase.steps.length) { toast('Patch some fixtures first: chase presets are made from your rig (colour chases need colour fixtures)', 'error'); return; }
-      let r;
-      mutate(() => {
-        r = buildChasePreset(key, { fixtures: S.show.fixtures, scenes: S.show.scenes, uid, bpm: liveBpm(), colors: SCENE_COLORS });
-        S.show.scenes.push(...r.scenes); S.show.chases.push(r.chase); S.selectedChaseId = r.chase.id;
-      }, { render: false });
-      S.sceneCache.clear();
-      toast(r.scenes.length ? `Added "${r.chase.name}" and ${r.scenes.length} scene${r.scenes.length === 1 ? '' : 's'} for its steps` : `Added "${r.chase.name}"`);
+      const ch = buildChasePreset(key, { fixtures: S.show.fixtures, uid, bpm: liveBpm() });
+      if (!ch) { toast(S.show.fixtures.length ? 'None of the patched lights can do that chase' : 'Patch some lights first: chase presets are made for your rig', 'error'); return; }
+      mutate(() => { S.show.chases.push(ch); S.selectedChaseId = ch.id; }, { render: false });
+      S.editorStart = performance.now() / 1000;
+      toast(`Added "${ch.name}"`);
+    } else if (S.looksMode === 'scenes') {
+      const sc = buildScenePreset(key, { fixtures: S.show.fixtures, uid });
+      if (!sc) { toast('Patch some lights first: ready-made looks are made for your rig', 'error'); return; }
+      mutate(() => { S.show.scenes.push(sc); S.selectedSceneId = sc.id; });
+      toast(`Added "${sc.name}"`);
     } else if (S.looksMode === 'effects') {
       const ef = buildEffectPreset(key, { uid, bpm: liveBpm() });
       if (!ef) return;
@@ -4678,6 +4848,12 @@ function wireEvents() {
     mutate(() => moveItem(ch.steps, from, to), { render: false });
     renderChaseList(); renderChaseEditor();
   }, { enabled: () => S.looksMode === 'chases' });
+  makeSortable($('#scene-editor'), '.chg-row', (from, to) => {
+    const ch = selectedChase(); if (!isLightChase(ch)) return;
+    mutate(() => { const l = [...ch.lights]; moveItem(l, from, to); setLights(ch, l); }, { render: false });
+    renderChaseEditor();
+  }, { enabled: () => S.looksMode === 'chases' });
+  $('#scene-editor').addEventListener('pointerdown', chasePaintStart);
   $('#scene-list').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-id]'); if (!li) return;
     if (S.looksMode === 'chases') S.selectedChaseId = li.dataset.id;

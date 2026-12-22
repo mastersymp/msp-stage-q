@@ -175,6 +175,7 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 
 /* scenes */
 #scene-list-panel { width: 240px; flex: none; }
+#looks-preset { width: 100%; min-width: 0; }
 #scene-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
 #scene-list li { padding: 8px 10px; border-bottom: 1px solid var(--row); cursor: pointer; }
 #scene-list li.sel { background: var(--sel); }
@@ -346,6 +347,24 @@ button.tap.hit { background: var(--gold); color: #151510; }
 .chase-step { display: flex; align-items: center; gap: 8px; padding: 4px 6px; background: var(--panel2); border-radius: 6px; }
 .chase-step .n { width: 22px; color: var(--muted); font: 600 11px 'IBM Plex Mono', monospace; }
 .chase-step.cur { box-shadow: inset 3px 0 0 var(--gold); }
+/* a chase made from lights: one row per light, one column per step */
+#ch-change { flex-wrap: wrap; align-self: flex-start; border-radius: 18px; margin-left: 0; }
+.ch-desc { margin: 4px 0 0; }
+.ch-light { display: inline-flex; align-items: center; gap: 4px; }
+.ch-colours { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.ch-brush { width: 26px; height: 26px; min-width: 0; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+.ch-brush.on { outline: 2px solid var(--gold); outline-offset: 2px; }
+.chg { flex: none; overflow: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); padding-bottom: 6px; }
+.chg-head, .chg-row { display: flex; gap: 3px; width: max-content; min-width: 100%; padding: 2px 6px 1px 0; }
+.chg-head { position: sticky; top: 0; z-index: 2; background: var(--panel2); padding-top: 5px; }
+.chg-name { position: sticky; left: 0; z-index: 1; width: 150px; flex: none; padding: 3px 6px; background: var(--panel2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.chg-row .chg-name { cursor: grab; }
+.chg-n, .chg-c { width: 30px; height: 24px; min-width: 0; flex: none; padding: 0; border-radius: 5px; }
+.chg-n { border: 0; background: none; color: var(--muted); font: 600 11px 'IBM Plex Mono', monospace; }
+.chg-n.sel { color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.chg-n.cur { background: var(--gold); color: #151510; }
+.chg-c { border: 1px solid var(--line); background: var(--input); touch-action: none; }
+.chg-c.on { background: var(--gold); border-color: #0006; }
 .colors-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .colors-row input[type=color] { width: 34px; height: 26px; padding: 0; border: none; background: none; }
 .fx-fixtures { display: flex; flex-wrap: wrap; gap: 4px 12px; }
