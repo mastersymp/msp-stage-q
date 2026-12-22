@@ -38,8 +38,8 @@ const wav = path.join(tmp, 'Opener.wav');
 writeWav(wav, 8);
 
 const rx = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-let last = null; let packets = 0;
-rx.on('message', (m) => { if (m.toString('ascii', 0, 7) === 'Art-Net') { last = m.slice(18); packets++; } });
+let last = null; let packets = 0; const other = {}; // `last` is universe 1; other[n] = Art-Net universe n
+rx.on('message', (m) => { if (m.toString('ascii', 0, 7) === 'Art-Net') { const u = m.readUInt16LE(14); if (u) { other[u] = m.slice(18); return; } last = m.slice(18); packets++; } });
 rx.bind(6454, '127.0.0.1');
 
 app.commandLine.appendSwitch('use-angle', 'swiftshader');
@@ -1041,6 +1041,63 @@ app.whenReady().then(async () => {
     await sleep(300);
     check('lights hold the automated level when the song ends', last && Math.abs(last[0] - au.dmx[0]) <= 1, last && `[${last[0]}]`);
     await js(`(() => { const m = window.__msp, i = m.S.show.cues.findIndex((x) => x.type === 'audio'); m.setTlView('wave'); m.mutate(() => { m.S.show.cues[i] = ${au.keep}; }); })()`);
+    // More than one universe, all through the pages: add one, patch lights onto it, connect, light it.
+    const mu = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms)), $ = (q) => document.querySelector(q);
+      const set = (q, v) => { const el = $(q); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      const r = { keep: JSON.stringify(S.show), size1: S.look.length };
+      $('#tabs button[data-tab="patch"]').click(); await wait(200);
+      r.selBefore = !!$('#fx-univ');
+      $('#patch-add-univ').click(); await wait(100);
+      set('#fx-profile', 'drgb'); set('#fx-univ', '2');
+      r.addr = $('#fx-addr').value;
+      $('#fx-name').value = 'Upstage'; $('#fx-count').value = '3'; $('#fx-add').click(); await wait(200);
+      const ups = S.show.fixtures.filter((f) => f.name.startsWith('Upstage'));
+      r.ups = ups.map((f) => [f.universe, f.address]);
+      r.used = $('#patch-universes').textContent.replace(/\\s+/g, ' ').trim();
+      r.clash = !!$('#patch-panel .banner.error');
+      r.more = S.show.settings.moreOutputs.map((o) => [o.type, o.host, o.universe]);
+      return r;
+    })()`);
+    await win.webContents.capturePage(); await sleep(200);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/universes-patch.png', img.toPNG()));
+    Object.assign(mu, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms)), $ = (q) => document.querySelector(q);
+      const ups = S.show.fixtures.filter((f) => f.name.startsWith('Upstage')), r = {};
+      $('#tabs button[data-tab="settings"]').click(); await wait(600);
+      r.before = $('#out-state-2').textContent;
+      $('#out-connect').click(); await wait(400);
+      r.after = [$('#out-state').textContent, $('#out-state-2').textContent, $('#outstatus-text').textContent];
+      m.mutate(() => { S.show.scenes.push({ id: 'mu', name: 'Both', color: '#fff', values: { fx1: { 0: 200, 1: 100 }, [ups[0].id]: { 0: 255, 3: 99 } } }); S.show.cues.push({ id: 'muc', type: 'light', name: 'Both', sceneId: 'mu', fade: 0 }); });
+      m.fireCue(S.show.cues.find((c) => c.id === 'muc')); await wait(400);
+      r.size2 = S.lastFrame.length;
+      const sel = $('#mon-univ'); sel.value = '2'; sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(200);
+      r.monitor = [...document.querySelectorAll('#dmx-monitor .cell')].slice(0, 4).map((c) => c.lastChild.textContent);
+      return r;
+    })()`));
+    await win.webContents.capturePage(); await sleep(200);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/universes-settings.png', img.toPNG()));
+    mu.u1 = last && [last[0], last[1]]; mu.u2 = other[1] && [...other[1].subarray(0, 4)];
+    await js(`document.querySelector('#outstatus').click()`); await sleep(400);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/universes-menu.png', img.toPNG()));
+    mu.menu = await js(`document.querySelectorAll('#dmx-menu .dm-univ').length`);
+    await js(`(() => { document.body.click(); window.__msp.S.blackout = true; })()`); await sleep(300);
+    mu.black = other[1] && [...other[1].subarray(0, 4)];
+    Object.assign(mu, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = {};
+      S.blackout = false;
+      const file = JSON.parse(JSON.stringify(S.show)); // what a save writes; open it again, then an old one-universe show
+      m.loadShowData(file, null); await wait(400);
+      r.reopened = [S.show.settings.moreOutputs.length, S.look.length, S.show.fixtures.filter((f) => f.universe === 2).length];
+      m.loadShowData(JSON.parse(${JSON.stringify(mu.keep)}), null); await wait(400);
+      r.old = [S.show.settings.moreOutputs.length, S.look.length];
+      document.querySelector('#tabs button[data-tab="show"]').click();
+      return r;
+    })()`));
+    delete mu.keep; const muText = JSON.stringify(mu);
+    check('a second universe: add it on Patch, patch lights at the same addresses, no clash', !mu.selBefore && mu.size1 === 512 && mu.addr === '1' && JSON.stringify(mu.ups) === '[[2,1],[2,5],[2,9]]' && /Universe 2: 12 of 512/.test(mu.used) && !mu.clash && JSON.stringify(mu.more) === '[["artnet","127.0.0.1",1]]', muText);
+    check('each universe goes out on its own, the monitor shows either, blackout covers both', mu.after[0] === 'Connected' && mu.after[1] === 'Connected' && mu.after[2] === 'DMX: 2 universes' && mu.size2 === 1024 && mu.u1[0] === 200 && mu.u1[1] === 100 && JSON.stringify(mu.u2) === '[255,0,0,99]' && JSON.stringify(mu.monitor) === '["255","","","99"]' && mu.black[0] === 0 && mu.menu === 2, muText);
+    check('a two-universe show reopens as saved, and an older show goes back to one', JSON.stringify(mu.reopened) === '[1,1024,3]' && JSON.stringify(mu.old) === '[0,512]', muText);
     // In-app update: wired up end to end (a dev run can't install, so it must say so and offer the download page).
     const up = await js(`(async () => {
       const m = window.__msp; const was = m.S.dirty; m.S.dirty = false;

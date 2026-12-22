@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, session, shell, net, powerSav
 const path = require('path');
 const fs = require('fs/promises');
 const { DmxOutputManager } = require('./src/dmx-output');
+const { DmxRig } = require('./src/dmx-rig');
 const updater = require('./src/updater');
 const peakCache = require('./src/peak-cache');
 const showFolder = require('./src/show-folder');
@@ -26,11 +27,12 @@ function osName() {
 }
 function dmxLogLine(st) {
   if (!st || !st.type || st.type === 'none') return 'off';
+  if (st.outputs && st.outputs.length > 1) return st.outputs.map((o, i) => `universe ${i + 1}: ${dmxLogLine(o)}`).join(', ');
   const name = st.deviceName || (st.config && (st.config.serialPath || st.config.host)) || st.type;
   return st.connected ? `${name} connected` : `${name} not connected${st.error ? ` (${st.error})` : ''}`;
 }
 
-const dmx = new DmxOutputManager();
+const dmx = new DmxRig();
 let win = null;
 
 function createWindow() {
@@ -368,7 +370,7 @@ function keepRunning(on) {
 ipcMain.handle('dmx:configure', async (_e, config) => {
   const res = await dmx.configure(config);
   log(res.connected || res.type === 'none' ? 'info' : 'warn', 'dmx', dmxLogLine(res));
-  keepRunning(!!config && config.type && config.type !== 'none');
+  keepRunning(res.type !== 'none');
   return res;
 });
 ipcMain.handle('dmx:status', () => dmx.status());

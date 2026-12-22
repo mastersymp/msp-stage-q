@@ -9,7 +9,7 @@
 //             or a channel name such as 'Red' or 'Pan' (sets that channel, 1 = 255)
 //
 // Before the first point a line holds the first point's value, and after the last one the last's.
-import { fixtureChannels, fixtureTypeName, masterChannels } from './engine.js';
+import { dmxIndex, fixtureChannels, fixtureTypeName, masterChannels } from './engine.js';
 
 export const SILENT = -120;      // an automation point all the way down
 export const POINT_GAP = 0.01;   // points on one line stay at least this far apart (seconds)
@@ -84,7 +84,7 @@ export function autoParams(target, fixtures) {
 
 export const laneValueText = (lane, v) => (lane.param === 'bright' ? `${Math.round(v * 100)}%` : String(Math.round(v * 255)));
 
-// Change `look` (512 levels) by the cue's light automation at time t. Channel lines go first and
+// Change `look` (the DMX levels) by the cue's light automation at time t. Channel lines go first and
 // brightness last, so a brightness line also dims a light whose colour channel is automated.
 export function applyLightAuto(look, lanes, t, fixtures) {
   for (const bright of [false, true]) {
@@ -94,8 +94,8 @@ export function applyLightAuto(look, lanes, t, fixtures) {
       for (const fx of laneFixtures(lane, fixtures)) {
         const idx = bright ? masterChannels(fx) : fixtureChannels(fx).map((n, i) => (n === lane.param ? i : -1)).filter((i) => i >= 0);
         for (const ci of idx) {
-          const a = fx.address - 1 + ci;
-          if (a >= 0 && a < 512) look[a] = bright ? look[a] * v : v * 255;
+          const a = dmxIndex(fx, ci);
+          if (a >= 0) look[a] = bright ? look[a] * v : v * 255;
         }
       }
     }
