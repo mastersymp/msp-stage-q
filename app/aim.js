@@ -3,7 +3,7 @@
 //
 // World axes: x to the right (as the audience sees it), y up from the stage floor,
 // z from the back wall (0) towards the audience (stage depth = front edge).
-import { fixtureChannels } from './engine.js';
+import { fixtureChannels, dmxIndex } from './engine.js';
 import { trussDepthAt } from './truss.js';
 import { typeOf } from './looks.js';
 
@@ -27,7 +27,7 @@ export const isMover = (fx) => { const c = panTiltChannels(fx); return c.pan >= 
 // Pan / tilt (0..1) a fixture is getting in a DMX frame, or null without those channels.
 export function readPanTilt(fx, frame) {
   const c = panTiltChannels(fx);
-  const at = (i) => (i < 0 ? null : frame[fx.address - 1 + i] ?? 0);
+  const at = (i) => (i < 0 ? null : frame[dmxIndex(fx, i)] ?? 0);
   const v = (coarse, fine) => {
     const a = at(coarse);
     if (a === null) return null;

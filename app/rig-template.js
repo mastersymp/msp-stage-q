@@ -28,7 +28,7 @@ export function makeTemplate(show, { name = '', appVersion = '' } = {}) {
     effects: copy(s.effects || []),
     live: copy(s.live || {}),
     settings: {
-      ...(settings.output ? { output: copy(settings.output) } : {}),
+      ...(settings.output ? { output: copy(settings.output), moreOutputs: copy(settings.moreOutputs || []) } : {}),
       ...(settings.house ? { house: copy(settings.house) } : {}),
       ...(settings.defaultFade !== undefined ? { defaultFade: settings.defaultFade } : {}),
     },
@@ -71,7 +71,10 @@ export function applyTemplate(show, tpl) {
   if ((t.live?.buttons || []).length) out.live = { ...(out.live || {}), ...t.live };
   out.settings = { ...(out.settings || {}) };
   const ts = t.settings || {};
-  if (ts.output) out.settings.output = { ...(out.settings.output || {}), ...ts.output };
+  if (ts.output) {
+    out.settings.output = { ...(out.settings.output || {}), ...ts.output };
+    out.settings.moreOutputs = ts.moreOutputs || []; // universe 2 and up belong to the rig too
+  }
   if (ts.house) out.settings.house = { ...(out.settings.house || {}), ...ts.house };
   if (ts.defaultFade !== undefined) out.settings.defaultFade = ts.defaultFade;
   return {

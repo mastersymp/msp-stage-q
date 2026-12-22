@@ -1,4 +1,4 @@
-// Pure lighting logic: fixtures, scenes, timelines -> 512-channel DMX frames.
+// Pure lighting logic: fixtures, scenes, timelines -> DMX frames, 512 channels per universe.
 // No DOM or Electron here so it can be unit-tested in Node.
 
 export const PROFILES = {
@@ -44,6 +44,26 @@ export function fixtureFootprint(fx) {
   return fixtureChannels(fx).length;
 }
 
+// ---------------------------------------------------------------- universes
+// Looks and frames are one flat array: universe 1 is channels 0-511, universe 2 is 512-1023, and
+// so on. A show with one universe has exactly 512.
+export const MAX_UNIVERSES = 16;
+export const universeOf = (fx) => Math.max(1, Math.min(MAX_UNIVERSES, Math.floor(Number(fx.universe)) || 1));
+
+// Where a fixture's channel `i` (0-based) is in a frame, or -1 when it runs off the end of its
+// universe (so it never spills into the next one).
+export function dmxIndex(fx, i) {
+  const a = fx.address - 1 + i;
+  return a >= 0 && a < 512 ? (universeOf(fx) - 1) * 512 + a : -1;
+}
+
+// A copy of a look or frame with another number of channels; new channels are at 0.
+export function resizeLevels(levels, size) {
+  const out = new levels.constructor(size);
+  out.set(levels.length > size ? levels.subarray(0, size) : levels);
+  return out;
+}
+
 // Which channel indices (within the fixture) the grand master should scale.
 export function masterChannels(fx) {
   const chs = fixtureChannels(fx);
@@ -64,8 +84,8 @@ export function sceneLevels(scene, fixtures) {
     for (const [ci, v] of Object.entries(chans)) {
       const idx = Number(ci);
       if (idx >= fp) continue;
-      const addr = fx.address - 1 + idx;
-      if (addr >= 0 && addr < 512) out.push([addr, v]);
+      const addr = dmxIndex(fx, idx);
+      if (addr >= 0) out.push([addr, v]);
     }
   }
   return out;
@@ -76,7 +96,7 @@ export function sceneLevels(scene, fixtures) {
 export function applyTarget(look, target, amount) {
   const a = Math.max(0, Math.min(1, amount));
   if (target.blackout) {
-    for (let i = 0; i < 512; i++) look[i] += (0 - look[i]) * a;
+    for (let i = 0; i < look.length; i++) look[i] += (0 - look[i]) * a;
   } else {
     for (const [addr, v] of target.levels) look[addr] += (v - look[addr]) * a;
   }
@@ -115,26 +135,26 @@ export function timelineLook(base, events, t, scenesById, fixtures, cache) {
 
 // Apply grand master and blackout, and round to bytes.
 export function finalizeFrame(look, fixtures, master, blackout) {
-  const out = new Uint8Array(512);
-  for (let i = 0; i < 512; i++) out[i] = Math.max(0, Math.min(255, Math.round(look[i])));
+  const out = new Uint8Array(look.length);
+  for (let i = 0; i < look.length; i++) out[i] = Math.max(0, Math.min(255, Math.round(look[i])));
   // Channels with a resting value (e.g. a shutter that's closed at 0) get it unless a look sets them.
   for (const fx of fixtures) {
     if (!fx.defaults) continue;
     for (const [ci, v] of Object.entries(fx.defaults)) {
-      const a = fx.address - 1 + Number(ci);
-      if (a >= 0 && a < 512 && out[a] === 0) out[a] = v;
+      const a = dmxIndex(fx, Number(ci));
+      if (a >= 0 && out[a] === 0) out[a] = v;
     }
   }
   if (blackout) {
     // Blackout zeroes intensity/colour channels only, so movers don't swing home.
     for (const fx of fixtures) for (const ci of masterChannels(fx)) {
-      const a = fx.address - 1 + ci; if (a >= 0 && a < 512) out[a] = 0;
+      const a = dmxIndex(fx, ci); if (a >= 0) out[a] = 0;
     }
     return out;
   }
   if (master < 1) {
     for (const fx of fixtures) for (const ci of masterChannels(fx)) {
-      const a = fx.address - 1 + ci; if (a >= 0 && a < 512) out[a] = Math.round(out[a] * master);
+      const a = dmxIndex(fx, ci); if (a >= 0) out[a] = Math.round(out[a] * master);
     }
   }
   return out;
@@ -149,29 +169,67 @@ export function fadeLook(from, target, elapsed, duration) {
 
 // Patch overlap check: returns list of [fixtureA, fixtureB] names that overlap.
 export function patchConflicts(fixtures) {
-  const owner = new Array(512).fill(null);
+  const owner = new Map();
   const conflicts = [];
   for (const fx of fixtures) {
     const fp = fixtureFootprint(fx);
     for (let i = 0; i < fp; i++) {
-      const a = fx.address - 1 + i;
-      if (a < 0 || a >= 512) { conflicts.push([fx.name, 'outside universe']); break; }
-      if (owner[a] && owner[a] !== fx) { conflicts.push([owner[a].name, fx.name]); break; }
-      owner[a] = fx;
+      const a = dmxIndex(fx, i);
+      if (a < 0) { conflicts.push([fx.name, 'outside universe']); break; }
+      const o = owner.get(a);
+      if (o && o !== fx) { conflicts.push([o.name, fx.name]); break; }
+      owner.set(a, fx);
     }
   }
   return conflicts;
 }
 
-export function nextFreeAddress(fixtures, footprint) {
+function usedChannels(fixtures, universe) {
   const used = new Array(512).fill(false);
-  for (const fx of fixtures) for (let i = 0; i < fixtureFootprint(fx); i++) used[fx.address - 1 + i] = true;
+  for (const fx of fixtures) {
+    if (universeOf(fx) !== universe) continue;
+    for (let i = 0; i < fixtureFootprint(fx); i++) if (dmxIndex(fx, i) >= 0) used[fx.address - 1 + i] = true;
+  }
+  return used;
+}
+export const channelsUsed = (fixtures, universe) => usedChannels(fixtures, universe).filter(Boolean).length;
+
+// First address with room for `footprint` channels in one universe, or 0 when it's full.
+export function freeAddressIn(fixtures, footprint, universe) {
+  const used = usedChannels(fixtures, universe);
   for (let s = 0; s + footprint <= 512; s++) {
     let ok = true;
     for (let i = 0; i < footprint; i++) if (used[s + i]) { ok = false; break; }
     if (ok) return s + 1;
   }
-  return 1;
+  return 0;
+}
+export const nextFreeAddress = (fixtures, footprint, universe = 1) => freeAddressIn(fixtures, footprint, universe) || 1;
+
+// First universe (of `count`) with room, and the address there.
+export function nextFreeSlot(fixtures, footprint, count = 1) {
+  for (let u = 1; u <= count; u++) { const address = freeAddressIn(fixtures, footprint, u); if (address) return { universe: u, address }; }
+  return { universe: count, address: 1 };
+}
+
+// Addresses for `n` new fixtures in a row from universe/address on. When a universe is full they
+// carry on in the free space of the next one. Fewer than `n` come back when there's no room left.
+export function planAddresses(fixtures, footprint, n, start, count = 1) {
+  const out = [];
+  let { universe, address } = start;
+  let taken = null; // once past the first universe: everything already there plus what's been placed
+  while (out.length < n) {
+    if (taken) address = freeAddressIn(taken, footprint, universe) || 513;
+    if (address + footprint - 1 > 512) {
+      if (++universe > count) break;
+      taken = taken || [...fixtures];
+      continue;
+    }
+    out.push({ universe, address });
+    if (taken) taken.push({ profile: 'custom', channels: new Array(footprint).fill(''), universe, address });
+    address += footprint;
+  }
+  return out;
 }
 
 export function formatTime(sec, withMs = true) {

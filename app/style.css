@@ -499,6 +499,9 @@ html.web #topbar > #go-btn { width: 144px; height: 76px; }
 #dmx-menu.hidden { display: none; }
 #dmx-menu .pm-title { font: 600 11px Figtree; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
 #dmx-menu .dm-now { display: flex; align-items: center; gap: 8px; }
+#dmx-menu button.dm-univ { width: 100%; text-align: left; margin: 2px 0; padding: 5px 8px; }
+#dmx-menu button.dm-univ.cur { border-color: var(--acc, #3f7300); }
+.out-block + .out-block { border-top: 1px solid var(--line); margin-top: 10px; }
 #dmx-menu .dm-ports { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
 #dmx-menu .dm-port { display: grid; grid-template-columns: 1fr auto; text-align: left; gap: 0 8px; padding: 6px 8px; }
 #dmx-menu .dm-port .muted { grid-column: 1; }
