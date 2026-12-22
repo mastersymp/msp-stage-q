@@ -653,6 +653,27 @@ app.whenReady().then(async () => {
     })()`);
     check('3D view draws the rig and dragging a mover target aims it', !aim3d.failed && aim3d.items === aim3d.fixtures && aim3d.err < 0.3, JSON.stringify(aim3d));
     check('3D backdrop takes the colour of the light on it', !!aim3d.spill && aim3d.spill[0] > 0.005 && aim3d.spill[0] > aim3d.spill[2] * 1.5, JSON.stringify(aim3d.spill));
+    // A bar with its own colour per section: 3D shows each one, first section on the left, hung or on the floor.
+    const bar3d = await js(`(async () => {
+      const { Stage3D } = await import('./stage3d.js');
+      const c = document.createElement('canvas'); c.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:120px';
+      document.body.appendChild(c);
+      const v = new Stage3D(c, {});
+      const channels = [1, 2, 3, 4].flatMap(() => ['Red', 'Green', 'Blue']);
+      const bar = (id, y) => ({ id, name: id, profile: 'library', address: 1, universe: 1, channels, stage: { x: 0.5, y, shape: 'pixel' } });
+      const frame = new Uint8Array(512); frame[0] = 255; frame[11] = 255; // section 1 red, section 4 blue
+      v.draw([bar('hung', 0.2), bar('floor', 0.95)], frame);
+      const out = {};
+      for (const [id, it] of v.failed ? [] : v.items) {
+        const g = it.lens.geometry, p = g.attributes.position, col = g.attributes.color, last = p.count - 1;
+        const x = (i) => it.root.position.clone().fromBufferAttribute(p, i).applyQuaternion(it.head.quaternion).x;
+        out[id] = { left: x(0) < x(last), first: [col.getX(0), col.getZ(0)], last: [col.getX(last), col.getZ(last)], beams: it.sec.beam.visible && !it.beam.visible };
+      }
+      v.renderer?.dispose(); c.remove();
+      return out;
+    })()`);
+    const barOk = (b) => !!b && b.left && b.beams && b.first[0] > 0.9 && b.first[1] < 0.2 && b.last[0] < 0.2 && b.last[1] > 0.9;
+    check('3D view shows each section of a light bar in its own colour', barOk(bar3d.hung) && barOk(bar3d.floor), JSON.stringify(bar3d));
     // Live page: drag a mover to aim it by hand; it goes out on DMX and Release all hands it back.
     const live = await js(`(async () => {
       const m = window.__msp, S = m.S;
