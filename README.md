@@ -10,7 +10,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 - **Automation.** Draw volume, brightness, colour or pan/tilt through a song with points on a line. Right-click the volume line, or use the Automation tab for lights.
 - **Lighting cues with a length.** Give a lighting cue a length and it plays looks, chases, effects and automation along its own timeline, no song needed.
 - **Lighting timeline per song.** Drop looks on the waveform, each with a fade time. Lights are worked out from the playhead, so seeking or starting mid-song always shows the right look. You can drag markers, nudge them with the arrow keys, or record live: arm ● Rec and press 1-9 while the song plays.
-- **Looks (scenes).** Faders per fixture, colour pickers, quick colours and intensity for the selected fixtures, plus "Live on stage" while editing. A look only sets the channels you touched, and everything else holds.
+- **Looks (scenes).** A colour wheel and dimmer for the selected fixtures (it mixes RGB, RGBW, CMY and light bars with sections), faders per fixture, plus "Live on stage" while editing. A look only sets the channels you touched, and everything else holds.
 - **Patch.** Comes with built-in profiles (Dimmer, RGB, RGBW, D+RGB, RGBWA+UV, a basic 8-channel mover) and custom channel lists. It warns you about address clashes.
 - **DMX output:**
   - USB: **DMXking ultraDMX Micro / ultraDMX Pro**, Enttec DMX USB Pro, or any interface that speaks the Enttec Pro protocol
@@ -56,6 +56,7 @@ Every push to `main` builds both installers in GitHub Actions and publishes them
 - `renderer/ltc.js`: SMPTE LTC encoder
 - `renderer/audio.js`: Web Audio playback and output channel routing
 - `renderer/automation.js`: volume and lighting automation lines (values, scheduling points, editing maths)
+- `renderer/colorwheel.js`: which channels make a fixture's colour, and what the colour wheel sends them
 - `renderer/perform.js`: Edit / Perform (what works while the show is locked, and the Perform panel)
 - `renderer/timeline.js`: waveform and lighting timeline canvas
 - `renderer/app.js`: UI
