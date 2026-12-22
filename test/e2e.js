@@ -914,6 +914,26 @@ app.whenReady().then(async () => {
     const rz1 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height, saved: window.__msp.prefs.panelSizes || {} })`);
     check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 40 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/resized.png', img.toPNG()));
+    // Hiding the panel beside a resized one: the one that's left takes the whole width, and goes back to its size after.
+    const fill = await js(`(() => {
+      const m = window.__msp, w = (s) => Math.round(document.querySelector(s).getBoundingClientRect().width);
+      const keep = { ...m.prefs.panelSizes }, was = [w('#right-col'), w('#fx-right')];
+      const hide = (id, on) => { document.querySelector('#panels-btn').click(); const b = document.querySelector('#panels-menu input[data-panel="' + id + '"]'); if (b.checked === on) b.click(); document.body.click(); };
+      hide('cuelist-panel', true);
+      const show = { col: w('#right-col'), stage: w('#mini-stage-panel'), page: w('#show-top') };
+      hide('cuelist-panel', false);
+      show.back = w('#right-col');
+      document.querySelector('#tabs button[data-tab="scenes"]').click();
+      m.prefs.panelSizes = { ...keep, 'scenes-right': 300 };
+      hide('scene-editor', true);
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const scenes = { right: Math.round(r('#fx-right').right), page: innerWidth, gap: Math.round(r('#fx-right').left - r('#scene-list-panel').right) };
+      hide('scene-editor', false);
+      m.prefs.panelSizes = keep;
+      document.querySelector('#tabs button[data-tab="show"]').click();
+      return { was, show, scenes };
+    })()`);
+    check('with the cue list hidden, a resized stage view fills the width, then goes back', fill.show.col === fill.show.page && fill.show.stage === fill.show.page && fill.show.back === fill.was[0] && fill.scenes.gap <= 12 && fill.scenes.page - fill.scenes.right <= 20, JSON.stringify(fill));
     // Cue notes: typed in the cue info, shown under STANDBY in the header.
     const nt = await js(`(() => { const t = document.querySelector('#inspector textarea[data-f=notes]'); if (!t) return null; t.value = 'Mic 2 on\\nWait for the pastor'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); const n = document.querySelector('#standby-note'); return { text: n.textContent, shown: !n.classList.contains('hidden'), saved: (window.__msp.S.show.cues.find((c) => c.id === window.__msp.S.selectedCueId) || {}).notes }; })()`);
     check('cue notes save and show under Standby', !!nt && nt.shown && nt.text === 'Mic 2 on · Wait for the pastor' && nt.saved === 'Mic 2 on\nWait for the pastor', JSON.stringify(nt));
