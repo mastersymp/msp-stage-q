@@ -29,6 +29,7 @@ import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
 import { StartScreen } from './start.js';
+import { PERFORM_ACTIONS, PERFORM_BLOCKED_MENU, PERFORM_TABS, PerformPanel, wireHold } from './perform.js';
 let resizer = null;
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
@@ -125,6 +126,7 @@ const S = {
   beatAnchor: performance.now() / 1000,
   tlSnap: false,
   tlGrid: '0.5',
+  performing: false, // Perform mode: the show can be run but not edited (see perform.js)
   autoLane: null, // Automation tab: the lighting line being edited, or 'volume'
 };
 
@@ -288,7 +290,9 @@ function toast(msg, kind = 'info') {
 
 function snapshot() { return JSON.stringify(S.show); }
 
+// opts.perform: something you ride during a show (tempo, speed knobs), so it works in Perform too.
 function mutate(fn, opts = {}) {
+  if (S.performing && !opts.perform) { lockedToast(); return; }
   if (!opts.noUndo) {
     S.undo.push(snapshot());
     if (S.undo.length > 100) S.undo.shift();
@@ -488,7 +492,7 @@ async function ensureLoaded(cue) {
   } finally {
     S.loadingCues.delete(cue.id);
     renderCueList();
-    if (S.selectedCueId === cue.id) renderTimelinePanel();
+    if (S.selectedCueId === cue.id && !S.performing) renderTimelinePanel();
   }
 }
 
@@ -583,8 +587,9 @@ async function fireCue(c, fromPos) {
 
 async function startCue(c, fromPos) {
   if (c.type === 'audio') {
+    const stops = stopCount;
     const entry = await ensureLoaded(c);
-    if (!entry) return;
+    if (!entry || stops !== stopCount) return; // Panic or Stop all came while it was still loading
     const existing = S.runs.get(c.id);
     if (existing) audio.stop(existing, 0);
     const from = fromPos != null ? fromPos : (c.startAt || 0);
@@ -732,7 +737,9 @@ function endLoopShortcut() {
   return false;
 }
 
+let stopCount = 0; // goes up with every Stop all / Panic, so a song still loading knows not to start
 function stopAll(fade) {
+  stopCount++;
   cancelAllWaits();
   if (chase.reader) chase.hold = true; // don't let incoming timecode restart it until the timecode stops
   for (const run of [...S.runs.values()]) audio.stop(run, fade);
@@ -1251,6 +1258,7 @@ function renderCueList() {
   if (numEdit && cueById(numEdit.id)) editCueNumber(cueById(numEdit.id), numEdit); else numEdit = null;
   const sc = selectedCue();
   $('#standby-name').textContent = sc && !S.standbyEnd ? `${sc.number}  ${sc.name}` : '— end of list —';
+  if (performPanel) performPanel.standby(S.standbyEnd ? null : sc);
   renderStandbyNote();
   renderCueListStatus();
   const selRow = $(`#cuelist tr.sel`);
@@ -2215,7 +2223,7 @@ function wireKnobs() {
     if (!d.moved) return;
     knobMovedAt = Date.now();
     const v = d.t.speed; d.t.speed = d.v0;
-    mutate(() => { d.t.speed = v; }, { render: false });
+    mutate(() => { d.t.speed = v; }, { render: false, perform: true });
   });
   // click the knob's number to type a speed
   document.addEventListener('click', (e) => {
@@ -2223,14 +2231,14 @@ function wireKnobs() {
     const el = b.closest('.knob'); const t = knobTarget(el); if (!t) return;
     e.stopPropagation(); e.preventDefault();
     editNumber(b, { value: speedOf(t), min: SPEED_MIN, max: SPEED_MAX, step: 0.01, width: 58,
-      onSet: (v) => { mutate(() => { t.speed = Math.round(v * 100) / 100; }, { render: false }); setKnob(el, t.speed); } });
+      onSet: (v) => { mutate(() => { t.speed = Math.round(v * 100) / 100; }, { render: false, perform: true }); setKnob(el, t.speed); } });
   }, true);
   document.addEventListener('dblclick', (e) => {
     if (e.target.closest('input.rv-edit')) return;
     const el = e.target.closest('.knob[data-knob]'); if (!el) return;
     const t = knobTarget(el); if (!t) return;
     e.stopPropagation();
-    mutate(() => { t.speed = 1; }, { render: false });
+    mutate(() => { t.speed = 1; }, { render: false, perform: true });
     setKnob(el, 1);
   }, true);
 }
@@ -2265,7 +2273,7 @@ function renderLive() {
   const touchOn = L.touchExclusive !== false;
   let html = '';
   // In edit mode the empty cells show, so you can see which buttons touch; click one to add a button there.
-  if (S.liveEdit || !L.buttons.length) {
+  if (S.liveEdit || (!L.buttons.length && !S.performing)) {
     const occ = new Set(L.buttons.flatMap((b) => { const o = []; for (let r = b.row; r < b.row + b.h; r++) for (let c = b.col; c < b.col + b.w; c++) o.push(`${c},${r}`); return o; }));
     const rows = Math.max(rowsUsed(L.buttons) + 1, 2);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (!occ.has(`${c},${r}`)) html += `<button class="lcell" data-c="${c}" data-r="${r}" style="${place(c, r)}" title="Add a button here">+</button>`;
@@ -2447,17 +2455,17 @@ function wireLive() {
   $('#tap-btn').addEventListener('mousedown', (e) => { e.preventDefault(); tap(); });
   $('#release-all').addEventListener('click', releaseAllLive);
   $('#back-to-show').addEventListener('click', backToShow);
-  $('#back-fade').addEventListener('change', (e) => { mutate(() => { S.show.live.backFade = Math.max(0, Math.min(30, Number(e.target.value) || 0)); }, { render: false }); });
+  $('#back-fade').addEventListener('change', (e) => { mutate(() => { S.show.live.backFade = Math.max(0, Math.min(30, Number(e.target.value) || 0)); }, { render: false, perform: true }); });
   $('#live-master').addEventListener('input', (e) => { S.liveMaster = e.target.value / 100; });
-  $('#live-follow-all').addEventListener('change', (e) => { mutate(() => { S.show.live.followAll = e.target.checked; }, { render: false }); renderLive(); });
-  $('#live-song-bpm').addEventListener('change', (e) => { mutate(() => { S.show.live.songBpm = e.target.checked; }, { render: false }); updateTempoUi(); });
+  $('#live-follow-all').addEventListener('change', (e) => { mutate(() => { S.show.live.followAll = e.target.checked; }, { render: false, perform: true }); renderLive(); });
+  $('#live-song-bpm').addEventListener('change', (e) => { mutate(() => { S.show.live.songBpm = e.target.checked; }, { render: false, perform: true }); updateTempoUi(); });
   $('#live-input-bpm').addEventListener('change', (e) => {
-    mutate(() => { S.show.live.inputBpm = e.target.checked; }, { render: false });
+    mutate(() => { S.show.live.inputBpm = e.target.checked; }, { render: false, perform: true });
     if (e.target.checked) startBpmInput(); else stopBpmInput();
     updateTempoUi();
   });
   $('#bpm-in-device').addEventListener('change', (e) => { prefs.bpmInDevice = e.target.value; savePrefs(); if (S.show.live.inputBpm) startBpmInput(); });
-  $('#live-bpm').addEventListener('change', (e) => { mutate(() => { S.show.live.bpm = Math.max(20, Math.min(300, Number(e.target.value) || 120)); }, { render: false }); S.beatAnchor = performance.now() / 1000; });
+  $('#live-bpm').addEventListener('change', (e) => { mutate(() => { S.show.live.bpm = Math.max(20, Math.min(300, Number(e.target.value) || 120)); }, { render: false, perform: true }); S.beatAnchor = performance.now() / 1000; });
   $('#live-size').addEventListener('change', (e) => { mutate(() => { S.show.live.size = e.target.value; }, { render: false }); renderLive(); });
   $('#live-cols').addEventListener('change', (e) => { mutate(() => { S.show.live.columns = Number(e.target.value); layoutButtons(liveButtons(), S.show.live.columns); }, { render: false }); renderLive(); });
   $('#live-edit').addEventListener('change', (e) => { S.liveEdit = e.target.checked; if (S.liveEdit && !S.selectedButtonId && liveButtons()[0]) S.selectedButtonId = liveButtons()[0].id; liveCapture = null; renderLive(); });
@@ -2498,6 +2506,7 @@ function wireLive() {
 }
 
 function addLiveButton(at) {
+  if (S.performing) { lockedToast(); return; }
   // Suggest the next scene/chase/effect that doesn't have a button yet.
   const used = new Set(liveButtons().map((b) => b.ref));
   const all = [...S.show.scenes.map((s) => s.id), ...S.show.chases.map((c) => `chase:${c.id}`), ...S.show.effects.map((f) => `fx:${f.id}`), '__blackout'];
@@ -2989,7 +2998,7 @@ async function chooseDmxPort(path) {
     const o = outputs()[Math.min(universeCount() - 1, S.dmxMenuOut || 0)];
     o.type = 'enttec'; o.serialPath = path;
     o.deviceName = (p && p.name) || ''; o.serialNumber = (p && p.serialNumber) || '';
-  }, { render: false });
+  }, { render: false, perform: true }); // getting the lights back mid-show has to work in Perform
   await connectOutput();
   if ($('#tab-settings').classList.contains('active')) renderSettings();
 }
@@ -3033,8 +3042,8 @@ function wireDmxMenu() {
 function renderAll() {
   stageNudge();
   renderCueList();
-  renderInspector();
-  renderTimelinePanel();
+  // In Perform the cue info and timeline aren't on screen (they're redrawn when you go back to Edit).
+  if (!S.performing) { renderInspector(); renderTimelinePanel(); }
   if ($('#tab-scenes').classList.contains('active')) renderScenes();
   if ($('#tab-patch').classList.contains('active')) renderPatch();
   if ($('#tab-live').classList.contains('active')) renderLive();
@@ -3658,7 +3667,8 @@ function uiLoop() {
     if (!shown && S.lightSource.type === 'chase') { setText($('#clock-pos'), formatTime(S.lightSource.pos)); }
   }
   // the waveform and Cue info follow the selected cue (StageQ GO too)
-  if (sel && sel.type === 'audio') {
+  if (S.performing) tickPerform();
+  else if (sel && sel.type === 'audio') {
     const run = S.runs.get(sel.id);
     timeline.setPlayhead(run ? audio.position(run) : S.lightSource.type === 'chase' && S.lightSource.cueId === sel.id ? S.lightSource.pos : null);
   }
@@ -3736,6 +3746,7 @@ function openedShow(r) {
   if (r.relinked) { S.dirty = true; updateTitle(); toast(`Found ${r.relinked} moved audio file${r.relinked > 1 ? 's' : ''} in the show's Audio folder. Save to keep the new locations.`); }
 }
 async function openRecentFromMenu(p) {
+  if (S.performing) { lockedToast(); return; }
   if (startScreen && startScreen.isOpen()) { startScreen.open(p); return; }
   const r = await openShowPath(p);
   if (r.ok || r.cancelled) return;
@@ -3893,6 +3904,7 @@ async function confirmDiscard() {
 }
 
 async function onMenu(cmd) {
+  if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
   if (cmd === 'new') { if (await confirmDiscard()) { loadShowData(newShow(), null); } }
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
@@ -3935,6 +3947,7 @@ let capturing = null; // { action } while recording a new shortcut
 function runAction(id, e) {
   const c = selectedCue();
   const showTabActive = $('#tab-show').classList.contains('active');
+  if (S.performing && !PERFORM_ACTIONS.has(id)) { lockedToast(); return true; }
   switch (id) {
     case 'go': if (document.activeElement) document.activeElement.blur(); go(); return true;
     case 'panic': if (document.activeElement) document.activeElement.blur(); panic(); return true;
@@ -4145,6 +4158,7 @@ function wireEvents() {
   });
 
   $$('#tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    if (S.performing && !PERFORM_TABS.has(b.dataset.tab)) { lockedToast(); return; }
     $$('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`));
     if (b.dataset.tab === 'scenes') { if (!S.selectedSceneId && S.show.scenes[0]) S.selectedSceneId = S.show.scenes[0].id; renderScenes(); }
@@ -4187,11 +4201,11 @@ function wireEvents() {
   // drag a cue up or down the list
   makeSortable($('#cuelist tbody'), 'tr[data-id]', (from, to) => {
     mutate(() => moveItem(cues(), from, to));
-  }, { ignore: 'input, select, textarea, button, .cstop, .cpause, .numedit' });
+  }, { enabled: () => !S.performing, ignore: 'input, select, textarea, button, .cstop, .cpause, .numedit' });
   $('#cuelist-scroll').addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const tr = e.target.closest('tr[data-id]');
-    if (!tr) { emptyListMenu(e); return; }
+    if (!tr) { if (!S.performing) emptyListMenu(e); return; }
     const c = cueById(tr.dataset.id); if (!c) return;
     if (S.selectedCueId !== c.id) { S.selectedCueId = c.id; S.selectedEventId = null; S.standbyEnd = false; renderAll(); }
     cueMenu(e, c);
@@ -4204,14 +4218,15 @@ function wireEvents() {
     const tr = e.target.closest('tr[data-id]');
     const c = tr && cueById(tr.dataset.id);
     if (!c) return;
-    if (e.target.closest('.c-num')) { editCueNumber(c); return; }
+    if (e.target.closest('.c-num')) { if (S.performing) lockedToast(); else editCueNumber(c); return; }
     fireCue(c);
   });
   const dropZone = $('#cuelist-panel');
-  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag'); });
+  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); if (!S.performing) dropZone.classList.add('drag'); });
   dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
   dropZone.addEventListener('drop', (e) => {
     e.preventDefault(); dropZone.classList.remove('drag');
+    if (S.performing) { lockedToast(); return; }
     const paths = [...e.dataTransfer.files].map((f) => window.msp.pathForFile(f)).filter((p) => /\.(wav|aiff?|mp3|m4a|aac|flac|ogg|caf)$/i.test(p));
     addAudioFiles(paths);
   });
@@ -5393,16 +5408,24 @@ function duplicateCue(c) {
 
 function cueMenu(e, c) {
   const k = (id) => (keymap[id] && keymap[id][0] ? formatCombo(keymap[id][0], IS_MAC) : '');
-  const i = cueIndex(c.id);
   const audioCue = c.type === 'audio';
   const playing = S.runs.has(c.id);
   const items = [
     { label: playing ? 'Restart now' : 'Fire now', run: () => fireCue(c) },
-    ...(audioCue ? [{ label: 'Play from cursor', run: () => fireCue(c, S.cursor.get(c.id) || 0), disabled: !(S.cursor.get(c.id) > 0) }] : []),
+    ...(audioCue && !S.performing ? [{ label: 'Play from cursor', run: () => fireCue(c, S.cursor.get(c.id) || 0), disabled: !(S.cursor.get(c.id) > 0) }] : []),
     ...(playing ? [{ label: S.runs.get(c.id).paused ? 'Resume this cue' : 'Pause this cue', key: k('pauseCue'), run: () => togglePauseCue(c) }] : []),
     ...(playing ? [{ label: 'Stop this cue', key: k('stopCue'), run: () => stopCue(c) }] : []),
     ...(playing && S.runs.get(c.id).count - audio.state(S.runs.get(c.id)).pass > 1 ? [{ label: `End loop (finish this time through)${k('endLoop') ? `\t${k('endLoop')}` : ''}`, run: () => endLoop(c) }] : []),
     { label: 'Set as standby', run: () => { S.selectedCueId = c.id; S.standbyEnd = false; renderAll(); } },
+    // Perform: just the items above, which run the show.
+    ...(S.performing ? [] : cueEditItems(c, k)),
+  ];
+  openMenu(e.clientX, e.clientY, items);
+}
+// The rest of the cue's right-click menu: everything that changes the show.
+function cueEditItems(c, k) {
+  const i = cueIndex(c.id), audioCue = c.type === 'audio';
+  return [
     '-',
     { label: 'Change number', run: () => editCueNumber(c) },
     { label: 'Number all cues 1, 2, 3…', run: () => { if (confirm('Number every cue 1, 2, 3… in list order? (Undo puts the old numbers back.)')) renumberCues(); } },
@@ -5440,7 +5463,6 @@ function cueMenu(e, c) {
     { label: 'Move down', key: k('moveCueDown'), disabled: i >= cues().length - 1, run: () => { S.selectedCueId = c.id; moveSelectedCue(1); } },
     { label: 'Delete', danger: true, key: k('deleteItem'), run: () => { S.selectedCueId = c.id; deleteSelectedCue(); } },
   ];
-  openMenu(e.clientX, e.clientY, items);
 }
 
 function emptyListMenu(e) {
@@ -5560,6 +5582,45 @@ function applyShowStage() {
 }
 function setInspectorPos(pos) { prefs.inspectorPos = pos; savePrefs(); applyInspectorPos(); }
 
+// ---------------------------------------------------------------- Edit / Perform (renderer/perform.js)
+
+let performPanel = null;
+function lockedToast() { toast('Editing is locked in Perform. Hold Edit for a second to unlock.'); }
+
+function setPerform(on) {
+  if (on === S.performing) return;
+  if (on) {
+    if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then switch to Perform.', 'error'); return; }
+    if (document.activeElement) document.activeElement.blur(); // finishes anything being typed
+    closeMenu();
+    $('#panels-menu').classList.add('hidden');
+    // Put down everything that was part-way through being edited, including edit previews that drive the rig.
+    capturing = null; liveCapture = null; midi.learn = null;
+    S.record = false; S.liveEdit = false; S.sceneLive = false;
+    if (S.preview) setPreview(false);
+  }
+  S.performing = on;
+  document.body.classList.toggle('performing', on);
+  $('#mode-edit').classList.toggle('on', !on); $('#mode-edit').setAttribute('aria-pressed', String(!on));
+  $('#mode-perform').classList.toggle('on', on); $('#mode-perform').setAttribute('aria-pressed', String(on));
+  $('#mode-edit').title = on ? 'Hold for a second to unlock editing' : 'Editing is on';
+  if (on && !PERFORM_TABS.has(currentTab())) showTab('show'); // draws everything
+  else renderAll();
+  applyPanels();
+}
+
+function wirePerform() {
+  performPanel = new PerformPanel($('#perform-panel'), { formatTime, onRide: (run, db) => audio.setRide(run, db) });
+  $('#mode-perform').addEventListener('click', (e) => { e.currentTarget.blur(); setPerform(true); });
+  // One click locks; unlocking takes a one-second hold, so a stray click can't do it mid-show.
+  wireHold($('#mode-edit'), { enabled: () => S.performing, onDone: () => setPerform(false), onShort: lockedToast });
+}
+
+function tickPerform() {
+  if (!$('#tab-show').classList.contains('active')) return;
+  performPanel.tick([...S.runs.values()].map((run) => ({ run, cue: cueById(run.cueId), ...audio.state(run) })).filter((x) => x.cue));
+}
+
 // ---------------------------------------------------------------- appearance (per computer, not per show)
 
 function uiTheme() { return localStorage.getItem('msp-theme') || 'system'; }
@@ -5644,6 +5705,7 @@ async function boot() {
   if (window.msp.onUpdateProgress) window.msp.onUpdateProgress(onUpdateProgress);
   wireKnobs();
   wirePanels();
+  wirePerform();
   wireValueEditing();
   wireDmxMenu();
   wireBugReport();
@@ -5744,6 +5806,7 @@ function wireWeb() {
       showTab,
       openFileMenu: (anchor) => { const r = anchor.getBoundingClientRect(); openWebFileMenu(r.left, r.bottom + 4); },
       openHelp: () => openHelp(),
+      onEnter: () => setPerform(false), // a phone has its own Perform screen
       onLeave: () => showTab('show'),
     });
   }).catch((e) => window.msp.log && window.msp.log('warn', 'phone', String(e)));
@@ -5781,4 +5844,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

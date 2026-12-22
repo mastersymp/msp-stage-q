@@ -2,6 +2,7 @@
 //   node_modules/.bin/electron tools/perf-profile.js            (all scenarios, ~4 min)
 //   PERF_AUTO=1 ...   (every song also has heavy automation: 60 volume points and 10 lighting lines)
 //   PERF_LONG=600 node_modules/.bin/electron tools/perf-profile.js   (longer leak run, seconds)
+//   PERF_PERFORM=1 ...   (the long run is in Perform)
 //   PERF_UNIVERSES=4 ...   (the same 24 fixtures again on each of 4 universes)
 // Prints one line per scenario: CPU % (100 = one full core) per process kind, and memory.
 // On a headless Linux box the GPU work runs on the CPU (SwiftShader), so the absolute
@@ -128,6 +129,9 @@ app.whenReady().then(async () => {
   await tab('show');
   await js(`window.__msp.go()`); await sleep(1500);
   await measure('Playing, Show page');
+  await js(`window.__msp.setPerform && window.__msp.setPerform(true)`); await sleep(1500); // versions before 1.9.0 have no Perform
+  if (await js(`!!window.__msp.S.performing`)) await measure('Playing, Show page in Perform');
+  await js(`window.__msp.setPerform && window.__msp.setPerform(false)`);
   await tab('stage'); await sleep(1500);
   await measure('Playing, Stage page 2D');
   await mode('stageDual', '3d'); await sleep(2500);
@@ -173,7 +177,8 @@ app.whenReady().then(async () => {
 
   // Long run: play through songs one after another, sampling memory.
   const LONG = Number(process.env.PERF_LONG || 120);
-  say(`Long run (${LONG}s): GO through the songs, Show page`);
+  if (process.env.PERF_PERFORM) await js(`window.__msp.setPerform(true)`);
+  say(`Long run (${LONG}s): GO through the songs, Show page${process.env.PERF_PERFORM ? ' in Perform' : ''}`);
   await js(`if (window.gc) gc()`);
   const t0 = Date.now();
   let nextGo = 0;

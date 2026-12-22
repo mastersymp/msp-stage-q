@@ -1326,6 +1326,62 @@ app.whenReady().then(async () => {
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/demo-show.png', img.toPNG()));
       await js(`window.__msp.stopAll(0)`);
       await sleep(300);
+      {
+        // Perform: the show runs but can't be edited; unlocking takes a one-second hold.
+        const key = (keyCode, modifiers = []) => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); };
+        const press = (ms) => js(`(async () => { const b = document.querySelector('#mode-edit'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await new Promise((r) => setTimeout(r, ${ms})); b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 })); return window.__msp.S.performing; })()`);
+        const vis = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getClientRects().length > 0; })()`);
+        await js(`(() => { const S = window.__msp.S; S.selectedCueId = S.show.cues[0].id; S.standbyEnd = false; S.record = true; S.liveEdit = true; window.__msp.renderAll(); document.querySelector('#tabs button[data-tab="scenes"]').click(); document.querySelector('#mode-perform').click(); })()`);
+        await sleep(300);
+        const tabs = await js(`[...document.querySelectorAll('#tabs button[data-tab]')].filter((b) => b.getClientRects().length).map((b) => b.dataset.tab).join()`);
+        const on = await js(`(() => { const S = window.__msp.S; return S.performing && !S.record && !S.liveEdit && document.querySelector('#tab-show').classList.contains('active'); })()`);
+        check('Perform goes to Show, keeps only Show and Live, and hides the editing panels', on && tabs === 'show,live' && await vis('#perform-panel') && !(await vis('#timeline-panel')) && !(await vis('#inspector')) && !(await vis('#cue-del')), tabs);
+        const before = await js(`JSON.stringify(window.__msp.S.show)`);
+        for (const k of ['Delete', 'Backspace', 'M', 'R', 'S']) key(k);
+        for (const k of ['Z', 'D', 'Down', 'Up', '3', ',']) key(k, ['control']);
+        await js(`(() => { const m = window.__msp; m.onMenu('new'); m.onMenu('add-audio'); m.duplicateCue(m.S.show.cues[0]); m.addStopCue(); m.handleMidi([0x90, 1, 1]); document.querySelector('#mini-stage').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); document.querySelector('#cuelist .c-num').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); })()`);
+        // a real drag of the first cue down the list
+        const box = await js(`(() => { const r = document.querySelector('#cuelist tbody tr .c-name').getBoundingClientRect(); return { x: Math.round(r.left + 30), y: Math.round(r.top + r.height / 2), h: Math.round(r.height) }; })()`);
+        win.webContents.sendInputEvent({ type: 'mouseDown', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+        for (let i = 1; i <= 5; i++) { win.webContents.sendInputEvent({ type: 'mouseMove', x: box.x, y: box.y + i * box.h / 2, button: 'left', modifiers: ['leftButtonDown'] }); await sleep(30); }
+        win.webContents.sendInputEvent({ type: 'mouseUp', x: box.x, y: Math.round(box.y + box.h * 2.5), button: 'left', clickCount: 1 });
+        await sleep(300);
+        const after = await js(`(() => { const S = window.__msp.S; return { json: JSON.stringify(S.show), tab: document.querySelector('#tabs button.active').dataset.tab, sandbox: !!S.sandbox, record: S.record }; })()`);
+        check('nothing in the show can be changed in Perform (keys, menus, MIDI, dragging)', after.json === before && after.tab === 'show' && !after.sandbox && !after.record, JSON.stringify({ ...after, json: after.json === before }));
+        const items = await js(`(() => { const r = document.querySelector('#cuelist tbody tr'); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 200 })); return [...document.querySelectorAll('#ctxmenu button')].map((b) => b.textContent.trim()).join('|'); })()`);
+        check('right-click in Perform only offers what runs the cue', items === 'Fire now|Set as standby', items);
+        await js(`document.querySelector('#ctxmenu').classList.add('hidden')`);
+        // GO still works, and the volume slider rides the song without touching the show.
+        await js(`(() => { const m = window.__msp, c = m.S.show.cues.find((x) => x.name === 'Neon Daze'); m.fireCue(c, 64); })()`);
+        await sleep(1200);
+        const ride = await js(`(async () => { const m = window.__msp, c = m.S.show.cues.find((x) => x.name === 'Neon Daze'), run = m.S.runs.get(c.id), v = document.querySelector('.pf-vol'); const vol = c.volumeDb;
+          v.value = '-40'; v.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 300)); const low = run.ride.gain.value;
+          v.value = '0'; v.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 300));
+          return { low, back: run.ride.gain.value, same: c.volumeDb === vol, left: document.querySelector('.pf-left').textContent }; })()`);
+        check('the Perform volume slider changes the song now, not the cue', ride.low < 0.001 && Math.abs(ride.back - 1) < 0.001 && ride.same && /^-\d+:\d\d/.test(ride.left), JSON.stringify(ride));
+        const late = await js(`(async () => { const m = window.__msp, c = m.S.show.cues.find((x) => x.name === 'Neon Daze'); m.stopAll(0); m.audio.buffers.delete(c.file); const p = m.fireCue(c); m.stopAll(0); await p; await new Promise((r) => setTimeout(r, 200)); const stopped = m.S.runs.size === 0; await m.fireCue(c, 64); return stopped && m.S.runs.size === 1; })()`);
+        check('Stop all / Panic also stops a song that is still loading', late);
+        const cut = await js(`(async () => { const m = window.__msp, c = m.S.show.cues.find((x) => x.name === 'Neon Daze'), sl = (ms) => new Promise((r) => setTimeout(r, ms)); m.stopAll(3); await sl(200); const fading = m.S.runs.size; m.stopAll(3); m.panic(); await sl(300); const left = m.S.runs.size; m.S.blackout = false; document.querySelector('#blackout-btn').classList.remove('active'); await m.fireCue(c, 64); return { fading, left }; })()`);
+        check('Panic cuts a song that is already fading out', cut.fading === 1 && cut.left === 0, JSON.stringify(cut));
+        const sb = await js(`window.__msp.S.selectedCueId`);
+        key('Space'); await sleep(300);
+        check('GO works in Perform', (await js(`window.__msp.S.selectedCueId`)) !== sb);
+        await win.webContents.capturePage(); await sleep(200);
+        await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/perform-show.png', img.toPNG()));
+        await js(`window.__msp.panic(); document.querySelector('#tabs button[data-tab="live"]').click()`);
+        await sleep(300);
+        const live = await js(`(() => { const m = window.__msp, b = m.S.show.live.buttons.find((x) => x.mode !== 'flash'); m.pressLive(b.id); const on = m.S.layers.size > 0; m.releaseAllLive(); m.setTempo(133); return { on, bpm: m.S.show.live.bpm }; })()`);
+        check('Live buttons and tempo work in Perform, without the edit controls', live.on && live.bpm === 133 && !(await vis('#live-edit')) && !(await vis('#live-add')) && await vis('#live-grid .lbtn'), JSON.stringify(live));
+        await win.webContents.capturePage(); await sleep(200);
+        await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/perform-live.png', img.toPNG()));
+        const short = await press(200);
+        const held = await press(1200);
+        check('a quick click on Edit stays locked; holding it for a second unlocks', short === true && held === false);
+        await js(`document.querySelector('#tabs button[data-tab="show"]').click()`);
+        await sleep(300);
+        check('back in Edit, the timeline returns and editing works', await vis('#timeline-panel') && !(await vis('#perform-panel')) && await js(`(() => { const m = window.__msp, n = m.S.show.cues.length; m.duplicateCue(m.S.show.cues[0]); const ok = m.S.show.cues.length === n + 1; m.undo(); return ok && m.S.show.cues.length === n; })()`));
+        await js(`window.__msp.setTempo(${dl.bpm || 120}); window.__msp.S.dirty = false`);
+      }
       let suggested = '';
       const demoDir = path.join(tmp, 'My Demo');
       dialog.showSaveDialog = async (_w, o) => { suggested = path.basename(o.defaultPath); return { canceled: false, filePath: path.join(tmp, 'My Demo.stageq') }; };

@@ -5,6 +5,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 ## What it does
 
 - **Cue list.** Has Audio, Light and Stop cues. GO is Space, Panic is Esc, and cues can auto-continue or auto-follow.
+- **Edit and Perform.** Perform locks the show while you run it, with a bigger GO, cue list, cue notes and time left. Hold Edit for a second to unlock.
 - **Audio cues.** Each one has volume, fade-in, start/end trim, pause/resume, and seeking by clicking the waveform.
 - **Automation.** Draw volume, brightness, colour or pan/tilt through a song with points on a line. Right-click the volume line, or use the Automation tab for lights.
 - **Lighting timeline per song.** Drop looks on the waveform, each with a fade time. Lights are worked out from the playhead, so seeking or starting mid-song always shows the right look. You can drag markers, nudge them with the arrow keys, or record live: arm ● Rec and press 1-9 while the song plays.
@@ -54,5 +55,6 @@ Every push to `main` builds both installers in GitHub Actions and publishes them
 - `renderer/ltc.js`: SMPTE LTC encoder
 - `renderer/audio.js`: Web Audio playback and output channel routing
 - `renderer/automation.js`: volume and lighting automation lines (values, scheduling points, editing maths)
+- `renderer/perform.js`: Edit / Perform (what works while the show is locked, and the Perform panel)
 - `renderer/timeline.js`: waveform and lighting timeline canvas
 - `renderer/app.js`: UI
