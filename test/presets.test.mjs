@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildChasePreset, buildEffectPreset, fixtureValues, CHASE_PRESETS, EFFECT_PRESETS } from '../renderer/presets.js';
+import { buildChasePreset, buildEffectPreset, buildScenePreset, fixtureValues, CHASE_PRESETS, EFFECT_PRESETS, SCENE_PRESETS } from '../renderer/presets.js';
 
 let n = 0; const uid = (p) => `${p}${n++}`;
 const fixtures = [
@@ -14,20 +14,40 @@ test('colour values: rgb set and dimmer up', () => {
   assert.deepEqual(fixtureValues(fixtures[2], '#0000ff'), { 0: 255 });
 });
 
-test('every chase preset builds with steps', () => {
+const movers = [{ id: 'm1', name: 'M1', profile: 'mover', address: 20 }, { id: 'm2', name: 'M2', profile: 'mover', address: 30 }];
+const unique = (list) => assert.equal(new Set(list.map((p) => p.key)).size, list.length);
+
+test('every chase preset builds straight from the lights', () => {
+  unique(CHASE_PRESETS);
   for (const p of CHASE_PRESETS) {
-    const r = buildChasePreset(p.key, { fixtures, scenes: [], uid });
-    assert.ok(r.chase.steps.length >= 2, p.key);
-    for (const id of r.chase.steps) assert.ok(r.scenes.some((s) => s.id === id), p.key);
+    const ch = buildChasePreset(p.key, { fixtures: [...fixtures, ...movers], uid });
+    assert.ok(ch.grid.length >= 2, p.key);
+    assert.deepEqual(ch.steps, []);
+    for (const row of ch.grid) assert.equal(row.length, ch.lights.length, p.key);
+    assert.ok(ch.grid.some((row) => row.some(Boolean)), p.key);
   }
+  assert.equal(buildChasePreset('pansway', { fixtures, uid }), null); // no moving heads
+  assert.equal(buildChasePreset('rgb', { fixtures: [], uid }), null);
 });
 
-test('one-at-a-time goes left to right and reuses scenes the second time', () => {
-  const r = buildChasePreset('step', { fixtures, scenes: [], uid });
-  assert.deepEqual(r.chase.steps.map((id) => Object.keys(r.scenes.find((s) => s.id === id).values)[0]), ['b', 'c', 'a']);
-  const again = buildChasePreset('step', { fixtures, scenes: r.scenes, uid });
-  assert.equal(again.scenes.length, 0);
-  assert.deepEqual(again.chase.steps, r.chase.steps);
+test('one-at-a-time goes left to right', () => {
+  const ch = buildChasePreset('step', { fixtures, uid });
+  assert.deepEqual(ch.lights.map((l) => l.fx), ['b', 'c', 'a']);
+  assert.deepEqual(ch.grid, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+});
+
+test('every scene preset sets colour and dimmer, with each bar section its own colour', () => {
+  unique(SCENE_PRESETS);
+  const bar = { id: 'bar', name: 'Bar', profile: 'custom', address: 40, channels: ['Dimmer', 'Red', 'Green', 'Blue', 'Red', 'Green', 'Blue'] };
+  for (const p of SCENE_PRESETS) {
+    const sc = buildScenePreset(p.key, { fixtures: [...fixtures, bar], uid });
+    assert.equal(Object.keys(sc.values).length, 4, p.key);
+    for (const v of Object.values(sc.values)) for (const x of Object.values(v)) assert.ok(Number.isInteger(x) && x >= 0 && x <= 255, `${p.key} ${x}`);
+    assert.ok(sc.values.a[0] > 0, p.key);
+  }
+  const v = buildScenePreset('red-blue', { fixtures: [bar], uid }).values.bar;
+  assert.deepEqual(v, { 0: 255, 1: 255, 2: 0, 3: 0, 4: 0, 5: 0, 6: 255 });
+  assert.equal(buildScenePreset('sunset', { fixtures: [], uid }), null);
 });
 
 test('every effect preset builds', () => {
@@ -37,24 +57,4 @@ test('every effect preset builds', () => {
   }
 });
 
-import { fixtureChannels } from '../renderer/engine.js';
-const chName = (f, i) => fixtureChannels(f)[i];
-
-test('colour chase presets only set colour; intensity presets only set dimmers', () => {
-  const rig = [
-    { id: 'a', name: 'Par A', profile: 'drgb', address: 1, stage: { x: 0.1 } },
-    { id: 'b', name: 'Par B', profile: 'drgb', address: 5, stage: { x: 0.9 } },
-  ];
-  for (const p of CHASE_PRESETS) {
-    const r = buildChasePreset(p.key, { fixtures: rig, scenes: [], uid });
-    for (const sc of r.scenes) for (const [fid, vals] of Object.entries(sc.values)) {
-      const f = rig.find((x) => x.id === fid);
-      for (const i of Object.keys(vals)) {
-        const n = chName(f, Number(i));
-        if (p.kind === 'colour') assert.notEqual(n, 'Dimmer', `${p.key}: ${sc.name}`);
-        else assert.equal(n, 'Dimmer', `${p.key}: ${sc.name}`);
-      }
-    }
-    assert.equal(!!r.chase.dimmerUp, p.kind === 'colour', p.key);
-  }
-});
+test('effect preset keys are unique', () => unique(EFFECT_PRESETS));

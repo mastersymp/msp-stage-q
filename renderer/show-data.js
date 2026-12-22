@@ -4,8 +4,8 @@
 // Text people type (a live button's `ref` can hold the name of a fixture's value range).
 const TEXT = new Set(['name', 'notes', 'label', 'text', 'title', 'number', 'file', 'ref', 'channels', 'deviceName', 'serialPath', 'serialNumber']);
 // The same for values that only count as text in one place: a fixture model's maker and mode, and
-// which lights and channel an automation line moves (they're matched against names, so they must stay as they are).
-const TEXT_IN = { model: new Set(['manufacturer', 'mode']), lightAuto: new Set(['target', 'param']) };
+// which lights and channel an automation line (or a chase) moves (they're matched against names, so they must stay as they are).
+const TEXT_IN = { model: new Set(['manufacturer', 'mode']), lightAuto: new Set(['target', 'param']), chases: new Set(['param']) };
 const plain = (s) => s.replace(/[<>"'&]/g, '');
 
 // A fixture's value ranges: { channel: [[from, to, text], ...] }.

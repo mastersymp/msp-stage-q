@@ -1063,9 +1063,9 @@ app.whenReady().then(async () => {
       return { text: l.text, hadDelete, left: S.show.stage.labels.length };
     })()`);
     check('stage text label can be added, renamed and deleted', lab.text === 'DJ' && lab.hadDelete && lab.left === 0, JSON.stringify(lab));
-    // Presets: add a chase preset (it makes its scenes) and an effect preset.
+    // Presets: add a chase preset (it makes no scenes) and an effect preset.
     const pr = await js(`(async () => {
-      const S = window.__msp.S; const n0 = S.show.chases.length, e0 = S.show.effects.length;
+      const S = window.__msp.S; const n0 = S.show.chases.length, e0 = S.show.effects.length, s0 = S.show.scenes.length;
       document.querySelector('#tabs button[data-tab="scenes"]').click();
       document.querySelector('#looks-mode button[data-mode="chases"]').click();
       const p = document.querySelector('#looks-preset'); p.value = 'rgb'; p.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1073,9 +1073,66 @@ app.whenReady().then(async () => {
       const q = document.querySelector('#looks-preset'); q.value = 'ocean'; q.dispatchEvent(new Event('change', { bubbles: true }));
       const ch = S.show.chases[S.show.chases.length - 1];
       document.querySelector('#looks-mode button[data-mode="scenes"]').click();
-      return { chases: S.show.chases.length - n0, effects: S.show.effects.length - e0, steps: ch.steps.length, knob: !!document.querySelector('.knob') || true };
+      return { chases: S.show.chases.length - n0, effects: S.show.effects.length - e0, scenes: S.show.scenes.length - s0, steps: ch.grid.length };
     })()`);
-    check('add a preset chase and a preset effect', pr.chases === 1 && pr.effects === 1 && pr.steps === 3, JSON.stringify(pr));
+    check('add a preset chase and a preset effect', pr.chases === 1 && pr.effects === 1 && pr.scenes === 0 && pr.steps === 3, JSON.stringify(pr));
+    // A chase made straight from lights: + New, a light bar's sections, painting the grid, undo, looks kind.
+    const lc = await js(`(async () => {
+      const m = window.__msp, S = m.S, q = (s) => document.querySelector(s), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const keep = JSON.stringify({ f: S.show.fixtures, c: S.show.chases, s: S.show.scenes });
+      const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      m.mutate(() => { S.show.fixtures.push({ id: 'e2ebar', name: 'Bar <1>', profile: 'custom', address: 300, channels: ['Dimmer', 'Red', 'Green', 'Blue', 'White', 'Red', 'Green', 'Blue', 'White'], stage: { x: 0.99, y: 0.5 } }); });
+      q('#tabs button[data-tab="scenes"]').click();
+      q('#looks-mode button[data-mode="chases"]').click();
+      const out = { scenes0: S.show.scenes.length };
+      q('#scene-new').click();
+      const ch = () => S.show.chases.find((c) => c.id === S.selectedChaseId);
+      out.made = ch().lights.length > 0 && ch().grid.length === ch().lights.length && ch().change === 'both';
+      q('#ch-lights [data-act="lights-none"]').click();
+      out.none = ch().lights.length;
+      const tick = () => q('[data-chfx="e2ebar"]');
+      if (!tick().checked) tick().click();
+      set(q('[data-chsplit="e2ebar"]'), 'sections');
+      out.lights = JSON.stringify(ch().lights);
+      out.rows = document.querySelectorAll('.chg-row').length;
+      q('[data-change="colour"]').click();
+      set(q('#ch-pattern'), 'each');
+      q('#ch-lights [data-act="lights-none"]').click(); tick().click(); set(q('[data-chsplit="e2ebar"]'), 'sections');
+      // paint: press on one empty step and drag to the next row
+      const cell = (r, s) => q('.chg-c[data-r="' + r + '"][data-s="' + s + '"]');
+      const pe = (type, el, t) => { const b = el.getBoundingClientRect(); (t || el).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 })); };
+      cell(0, 1).scrollIntoView({ block: 'center' });
+      pe('pointerdown', cell(0, 1)); pe('pointerup', cell(0, 1), window);
+      out.grid = JSON.stringify(ch().grid); out.pattern = ch().pattern;
+      m.undo(); await wait(50);
+      out.undone = JSON.stringify(ch().grid);
+      // the lights: the preview shows section 1 then section 2
+      ch().useTempo = false; ch().bpm = 240; m.S.editorStart = performance.now() / 1000;
+      const seen = new Set();
+      for (let i = 0; i < 24; i++) { m.computeLook(); seen.add([300, 304].map((a) => S.previewFrame[a + 3]).join('/')); await wait(30); }
+      out.seen = [...seen].join(' ');
+      out.cur = !!q('.chg-n.cur');
+      q('[data-change="brightness"]').click(); S.editorStart = performance.now() / 1000; m.computeLook();
+      out.white = [...S.previewFrame.slice(299, 308)].join();
+      q('[data-change="looks"]').click();
+      out.looks = !!q('#ch-add') && !q('.chg');
+      out.scenes1 = S.show.scenes.length;
+      // ready-made looks
+      q('#looks-mode button[data-mode="scenes"]').click();
+      set(q('#looks-preset'), 'red-blue');
+      const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId);
+      out.look = sc.name + ' ' + JSON.stringify(sc.values.e2ebar);
+      const k = JSON.parse(keep);
+      m.mutate(() => { S.show.fixtures = k.f; S.show.chases = k.c; S.show.scenes = k.s; });
+      q('#tabs button[data-tab="show"]').click();
+      return out;
+    })()`);
+    check('+ New makes a chase from the lights, with no looks', lc.made && lc.none === 0 && lc.scenes1 === lc.scenes0, JSON.stringify(lc));
+    check('a light bar chases section by section', lc.lights === '[{"fx":"e2ebar","sec":0},{"fx":"e2ebar","sec":1}]' && lc.rows === 2 && lc.seen.includes('255/0') && lc.seen.includes('0/255') && lc.cur, JSON.stringify(lc));
+    check('painting the grid sets a step, and Undo takes it back', lc.grid === '[["#ffffff",null],["#ffffff","#ffffff"]]' && lc.pattern === 'custom' && lc.undone === '[["#ffffff",null],[null,"#ffffff"]]', JSON.stringify(lc));
+    check('a brightness chase over nothing is previewed in white', lc.white === '255,0,0,0,255,0,0,0,0', lc.white);
+    check('chases can still step through whole looks', lc.looks, JSON.stringify(lc));
+    check('ready-made looks colour every light', lc.look.startsWith('Red / blue ') && /255/.test(lc.look), lc.look);
     // Stop one cue: the row's stop button / the shortcut stop just that cue (pre-wait counts as playing).
     const so = await js(`(async () => {
       const m = window.__msp;

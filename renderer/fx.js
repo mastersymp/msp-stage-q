@@ -1,6 +1,7 @@
 // Chases and effects. Everything is computed from elapsed time, so the result is
 // the same whether you play through, seek, or start mid-way (timeline-safe).
 import { dmxIndex, fixtureChannels, sceneLevels, masterChannels } from './engine.js';
+import { isLightChase, applyLightSteps } from './chase-lights.js';
 
 export const EFFECT_TYPES = {
   strobe: { name: 'Strobe', desc: 'Flashes intensity on and off' },
@@ -8,6 +9,8 @@ export const EFFECT_TYPES = {
   colorfade: { name: 'Colour fade', desc: 'Crossfades through a list of colours' },
   rainbow: { name: 'Rainbow', desc: 'Cycles hue, offset across fixtures' },
   sweep: { name: 'Sweep', desc: 'A bright spot runs across the fixtures' },
+  twinkle: { name: 'Twinkle', desc: 'Fixtures flash at random, one or a few at a time' },
+  ramp: { name: 'Ramp', desc: 'Rises to full over each cycle, then drops' },
 };
 
 export function newChase(id, name) {
@@ -34,14 +37,13 @@ export const speedOf = (x) => Math.max(SPEED_MIN, Math.min(SPEED_MAX, Number(x &
 // Deterministic pseudo-random for "random" chases.
 function hash(n) { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
 
-function stepIndex(chase, raw) {
-  const n = chase.steps.length;
-  if (chase.mode === 'bounce' && n > 1) {
+function stepIndex(mode, n, raw) {
+  if (mode === 'bounce' && n > 1) {
     const period = 2 * n - 2;
     const p = ((raw % period) + period) % period;
     return p < n ? p : period - p;
   }
-  if (chase.mode === 'random' && n > 1) {
+  if (mode === 'random' && n > 1) {
     // never repeat the same step twice in a row
     const a = Math.floor(hash(raw) * n);
     const prev = Math.floor(hash(raw - 1) * n);
@@ -50,20 +52,23 @@ function stepIndex(chase, raw) {
   return ((raw % n) + n) % n;
 }
 
-// Levels a chase outputs `t` seconds after it starts: [[addr, value], ...].
+// Where a chase is `t` seconds after it starts: going from step `prev` to step `cur`, `k` (0-1) of the way.
+export function chaseAt(chase, n, t, bpm, force) {
+  const stepDur = beatSeconds(tempoOf(chase, bpm, force)) * Math.max(0.0625, Number(chase.beatsPerStep) || 1);
+  const pos = (Math.max(0, t) * speedOf(chase)) / stepDur;
+  const raw = Math.floor(pos);
+  const cur = stepIndex(chase.mode, n, raw);
+  const prev = raw > 0 ? stepIndex(chase.mode, n, raw - 1) : cur;
+  const fade = Math.max(0, Math.min(1, Number(chase.fade) || 0));
+  return { cur, prev, k: fade <= 0 ? 1 : Math.min(1, (pos - raw) / fade) };
+}
+
+// Levels a look-by-look chase outputs `t` seconds after it starts: [[addr, value], ...].
 // Channels used by any step are owned by the chase (missing ones count as 0).
 export function chaseLevels(chase, t, scenesById, fixtures, bpm, force) {
   const steps = (chase.steps || []).filter((id) => scenesById.has(id));
   if (!steps.length) return [];
-  const c = { ...chase, steps };
-  const stepDur = beatSeconds(tempoOf(chase, bpm, force)) * Math.max(0.0625, Number(chase.beatsPerStep) || 1);
-  const pos = (Math.max(0, t) * speedOf(chase)) / stepDur;
-  const raw = Math.floor(pos);
-  const frac = pos - raw;
-  const cur = stepIndex(c, raw);
-  const prev = raw > 0 ? stepIndex(c, raw - 1) : cur;
-  const fade = Math.max(0, Math.min(1, Number(chase.fade) || 0));
-  const amount = fade <= 0 ? 1 : Math.min(1, frac / fade);
+  const { cur, prev, k: amount } = chaseAt(chase, steps.length, t, bpm, force);
   const owned = new Map();
   for (const id of steps) for (const [a] of sceneLevels(scenesById.get(id), fixtures)) owned.set(a, 0);
   const curMap = new Map(sceneLevels(scenesById.get(steps[cur]), fixtures));
@@ -78,6 +83,10 @@ export function chaseLevels(chase, t, scenesById, fixtures, bpm, force) {
 
 export function applyChase(look, chase, t, amount, scenesById, fixtures, bpm, force) {
   const a = Math.max(0, Math.min(1, amount));
+  if (isLightChase(chase)) {
+    const n = (chase.grid || []).length;
+    return n && a > 0 ? applyLightSteps(look, chase, chaseAt(chase, n, t, bpm, force), a, fixtures) : look;
+  }
   const levels = chaseLevels(chase, t, scenesById, fixtures, bpm, force);
   for (const [addr, v] of levels) look[addr] += (v - look[addr]) * a;
   // A colour-only chase (dimmerUp): fixtures it colours whose dimmer is off (nothing under the
@@ -117,7 +126,8 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
   const n = list.length;
   if (!n) return look;
   const cycle = beatSeconds(tempoOf(effect, bpm, force)) * Math.max(0.0625, Number(effect.beats) || 1);
-  const phase = ((Math.max(0, t) * speedOf(effect)) / cycle) % 1;
+  const turns = (Math.max(0, t) * speedOf(effect)) / cycle;
+  const phase = turns % 1;
   const depth = Math.max(0, Math.min(1, effect.depth ?? 1));
   const spread = Number(effect.spread ?? 1);
   const set1 = (fx, ci, v) => { if (ci < 0) return; const addr = dmxIndex(fx, ci); if (addr >= 0) look[addr] += (v - look[addr]) * a; };
@@ -157,6 +167,16 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
         scale(fx, 1 - depth * (1 - k));
         break;
       }
+      case 'twinkle': {
+        // every fixture draws its own number each cycle: some flash and die away, the rest stay low
+        const slot = turns + hash(i + 1) * spread;
+        const lit = hash(Math.floor(slot) * 131 + i * 7919) < (effect.duty ?? 0.5);
+        scale(fx, 1 - depth * (1 - (lit ? 1 - (slot % 1) : 0)));
+        break;
+      }
+      case 'ramp':
+        scale(fx, 1 - depth * (1 - ph));
+        break;
       case 'rainbow':
         setColour(fx, hsv(ph));
         break;

@@ -141,16 +141,20 @@ app.whenReady().then(async () => {
   await mode('stageDual', '2d');
   await tab('live'); await sleep(1500);
   await measure('Idle, Live page');
-  // Live buttons running: a base look, a chase and an effect on top (and Follow BPM where it exists).
+  // Live buttons running: a base look, both kinds of chase and an effect on top (and Follow BPM where it exists).
   await js(`(() => { const m = window.__msp, S = m.S;
     m.mutate(() => {
       S.show.chases.push({ id: 'pch', name: 'Red/Blue', color: '#f39c12', steps: ['red', 'blue'], bpm: 120, beatsPerStep: 1, fade: 0.2, mode: 'loop', useTempo: true });
+      // a chase made from the lights (1.11.0 on; older versions have no steps in it and do nothing)
+      const lit = S.show.fixtures.map((f) => ({ fx: f.id }));
+      S.show.chases.push({ id: 'plc', name: 'Runner', color: '#f39c12', steps: [], bpm: 120, beatsPerStep: 0.5, fade: 0.5, mode: 'loop', useTempo: true,
+        change: 'both', lights: lit, pattern: 'each', colors: ['#ffffff'], hi: 1, lo: 0, param: '', grid: lit.map((_, s) => lit.map((_, i) => (i === s ? '#ffffff' : null))) });
       S.show.effects.push({ id: 'pef', name: 'Rainbow', type: 'rainbow', color: '#9b59b6', fixtures: [], bpm: 120, beats: 4, useTempo: true, colors: ['#ff0000', '#0000ff'], spread: 1, depth: 1, duty: 0.5, dimmerFull: true });
       const b = (id, ref, col) => ({ id, label: '', ref, color: '', mode: 'toggle', fade: 0, key: '', col, row: 0, w: 1, h: 1 });
-      S.show.live.buttons.push(b('pl1', 'amber', 0), b('pl2', 'pch', 1), b('pl3', 'pef', 2));
+      S.show.live.buttons.push(b('pl1', 'amber', 0), b('pl2', 'chase:pch', 1), b('pl3', 'fx:pef', 2), b('pl4', 'chase:plc', 3));
       S.show.live.followAll = true;
     });
-    m.renderLive(); m.pressLive('pl1'); m.pressLive('pl2'); m.pressLive('pl3'); })()`);
+    m.renderLive(); m.pressLive('pl1'); m.pressLive('pl2'); m.pressLive('pl3'); m.pressLive('pl4'); })()`);
   await sleep(1500);
   await measure('Live: look + chase + effect');
   await tab('show');
