@@ -828,7 +828,7 @@ tr.paused .prog .bar { opacity: .5; }
 .fader .frm { padding: 0 4px; height: 18px; min-width: 0; font-size: 10px; line-height: 16px; border-radius: 999px; opacity: .7; }
 .fader .frm:disabled { visibility: hidden; }
 .fader .frm:hover:not(:disabled) { opacity: 1; color: var(--danger); border-color: var(--danger); }
-.rm-group { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.rm-group { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--muted); }
 .param-edit { min-height: 1.2em; }
 
 /* drag to reorder lists */
