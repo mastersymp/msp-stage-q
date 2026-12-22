@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { patchConflicts } from '../renderer/engine.js';
+import { laneFixtures } from '../renderer/automation.js';
+import { canChase, isLightChase, sectionCount } from '../renderer/chase-lights.js';
+import { fixtureChannels, patchConflicts } from '../renderer/engine.js';
+import { tidyShow } from '../renderer/show-data.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEMO = path.join(ROOT, 'demo');
@@ -37,7 +40,7 @@ test('everything the cues and buttons point at exists', () => {
       if (ev.kind === 'chase') assert.ok(chases.has(ev.refId), ev.refId);
       else if (ev.kind === 'effect') assert.ok(effects.has(ev.refId), ev.refId);
       else assert.ok(ref(ev.sceneId), ev.sceneId);
-      assert.ok(ev.time >= 0 && ev.time < c.duration, `${c.name} event at ${ev.time}`);
+      assert.ok(ev.time >= 0 && ev.time < (c.duration ?? c.length), `${c.name} event at ${ev.time}`);
     }
   }
   for (const b of show.live.buttons) assert.ok(ref(b.ref), b.ref);
@@ -59,4 +62,46 @@ test('the patch has no overlapping addresses and every light is on the stage', (
 test('the demo names no other software and no wrong company name', () => {
   const text = JSON.stringify(show);
   assert.doesNotMatch(text, /qlab|lightkey|show ?buddy|MSP Productions/i);
+});
+
+test('the demo fits on one DMX universe', () => {
+  assert.ok(!(show.settings.moreOutputs || []).length);
+  for (const f of show.fixtures) {
+    assert.equal(f.universe, 1, f.name);
+    assert.ok(f.address + fixtureChannels(f).length - 1 <= 512, f.name);
+  }
+});
+
+test('chases run straight on lights the demo has, and automation lines reach some', () => {
+  const byId = new Map(show.fixtures.map((f) => [f.id, f]));
+  for (const ch of show.chases) {
+    assert.ok(isLightChase(ch), `${ch.name} still steps through looks`);
+    assert.ok(ch.lights.length && ch.grid.length, ch.name);
+    for (const l of ch.lights) {
+      assert.ok(byId.has(l.fx) && canChase(byId.get(l.fx), ch.change, ch.param), `${ch.name}: ${l.fx}`);
+      assert.ok(l.sec == null || l.sec < sectionCount(byId.get(l.fx)), `${ch.name}: section ${l.sec}`);
+    }
+    for (const row of ch.grid) assert.equal(row.length, ch.lights.length, ch.name);
+  }
+  for (const c of show.cues) for (const lane of c.lightAuto || []) {
+    const on = laneFixtures(lane, show.fixtures);
+    assert.ok(on.length, `${c.name}: ${lane.target}`);
+    assert.ok(lane.param === 'bright' || on.every((f) => fixtureChannels(f).includes(lane.param)), `${c.name}: ${lane.param}`);
+  }
+});
+
+test('the demo shows the newer features', () => {
+  const events = show.cues.flatMap((c) => c.events || []);
+  assert.ok(show.cues.some((c) => c.volAuto?.length), 'volume automation');
+  assert.ok(show.cues.some((c) => c.lightAuto?.length), 'lighting automation');
+  assert.ok(show.cues.some((c) => c.type === 'light' && c.length > 0 && c.loop), 'a looping lighting cue');
+  assert.ok(show.cues.some((c) => c.type === 'light' && c.length > 0 && c.follow === 'follow'), 'a lighting cue with a timeline');
+  assert.ok(events.some((e) => e.fadeOut != null && e.fadeOut !== e.fade), 'separate fades');
+  for (const type of ['pause', 'resume', 'stop']) assert.ok(show.cues.some((c) => c.type === type), type);
+  for (const change of ['both', 'brightness', 'colour']) assert.ok(show.chases.some((c) => c.change === change), change);
+  for (const type of ['twinkle', 'ramp']) assert.ok(show.effects.some((e) => e.type === type), type);
+});
+
+test('loading the demo changes none of its text', () => {
+  assert.deepEqual(tidyShow(show), show);
 });

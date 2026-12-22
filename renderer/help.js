@@ -12,7 +12,7 @@ export const HELP_SECTIONS = [
         <li><b>Connect your DMX.</b> In <b>Settings → DMX output</b>, choose your interface and click <b>Connect</b>, or just click the DMX status at the top and pick it. The dot turns green when it's connected and red when it isn't.</li>
       </ol>
       <p>Then press <b>Space</b> to GO. Press <b>Esc</b> at any time to stop everything.</p>
-      <p><b>Want to see one first?</b> In StageQ on your Mac or PC, click <b>Open Demo Show</b> on the start screen (or choose <b>File → Open Demo Show</b>). It has a few songs with their lighting already cued, a small rig with moving heads, and a live page. Press <b>Space</b> to run it, and look under each song's waveform to see how its lighting is laid out. It opens as an untitled show, so you can change anything and Save your own copy.</p>`,
+      <p><b>Want to see one first?</b> In StageQ on your Mac or PC, click <b>Open Demo Show</b> on the start screen (or choose <b>File → Open Demo Show</b>). It has a few songs with their lighting already cued, volume and lighting automation, an opening sequence with no sound, a small rig with moving heads and light bars on one DMX universe, and a live page. Press <b>Space</b> to run it, and look under each song's waveform to see how its lighting is laid out. It opens as an untitled show, so you can change anything and Save your own copy.</p>`,
   },
   {
     id: 'cues', title: 'Running the show',
