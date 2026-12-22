@@ -25,6 +25,15 @@ Only stable versions go in the Store.
 
 Each upload needs a higher version number than the last one.
 
+## Trying it on a real computer first
+
+The `stageq-store-test-for-your-computer` artifact has a test-signed copy and its certificate, good for 30 days. Unzip it, then:
+
+1. Open the certificate, choose Install Certificate, then Local Machine, then "Place all certificates in the following store", and pick Trusted People.
+2. Open the `.appx` and choose Install.
+
+Afterwards uninstall that copy, and remove the certificate in "Manage computer certificates" (Trusted People, Certificates). Uninstall it before installing StageQ from the Store.
+
 ## How it differs from the website version
 
 - The in-app updater, the beta option and the Beta label are off (`src/store.js`, `IS_STORE`).

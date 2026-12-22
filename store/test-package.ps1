@@ -9,7 +9,7 @@ $package = Get-ChildItem dist/*.appx | Select-Object -First 1
 $copy = Join-Path $env:RUNNER_TEMP 'stageq-test.appx'
 Copy-Item $package $copy
 
-$cert = New-SelfSignedCertificate -Type Custom -Subject $id.publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
+$cert = New-SelfSignedCertificate -Type Custom -Subject $id.publisher -KeyUsage DigitalSignature -NotAfter (Get-Date).AddDays(30) -CertStoreLocation Cert:\CurrentUser\My `
   -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
 $cer = Join-Path $env:RUNNER_TEMP 'stageq-test.cer'
 Export-Certificate -Cert $cert -FilePath $cer | Out-Null
@@ -60,3 +60,10 @@ Start-Sleep 2
 Get-AppxPackage $id.identityName | Remove-AppxPackage
 Check 'uninstalls cleanly' (-not (Get-AppxPackage $id.identityName))
 if ($failed) { exit 1 }
+
+# The checked copy and its certificate, to try on a real computer before the Store has it (see
+# store/README.md). The certificate's private key stays on this machine and is gone with it.
+$try = Join-Path $PWD 'store-try'
+New-Item -ItemType Directory -Force $try | Out-Null
+Copy-Item $copy (Join-Path $try '2 MSP StageQ Store test.appx')
+Copy-Item $cer (Join-Path $try '1 StageQ test certificate.cer')

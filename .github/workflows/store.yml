@@ -41,6 +41,11 @@ jobs:
       - name: Install a test-signed copy and check it
         shell: pwsh
         run: ./store/test-package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stageq-store-test-for-your-computer
+          path: store-try/
+          if-no-files-found: error
       - name: Microsoft's own certification kit
         if: always()
         shell: pwsh
