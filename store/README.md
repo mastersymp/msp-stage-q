@@ -11,10 +11,9 @@ The Store version is the same app in a different package. Microsoft signs it, so
 | `certification-kit.ps1` | Runs Microsoft's own certification checks |
 | `privacy.html` | The privacy policy the Store needs, to go on the download site |
 
-## Once the app name is reserved
+## Package identity
 
-1. In Partner Center, open the app, then Product management → Product identity.
-2. Copy the three values into `identity.json`: Package/Identity/Name to `identityName`, Package/Identity/Publisher to `publisher`, and Package/Properties/PublisherDisplayName to `publisherDisplayName`. Set `reserved` to `true`. They aren't secret: every installed copy contains them.
+`identity.json` holds the values from Partner Center (Product management → Product identity) for the reserved name "MSP StageQ". They must match exactly or the upload is refused. They aren't secret: every installed copy contains them.
 
 ## For each version
 

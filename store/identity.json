@@ -1,6 +1,7 @@
 {
-  "reserved": false,
+  "reserved": true,
   "identityName": "MasterSymProductions.MSPStageQ",
-  "publisher": "CN=MSP StageQ Store Test",
-  "publisherDisplayName": "MasterSym Productions"
+  "publisher": "CN=93FC4F60-ABCD-47AD-886B-64A1A208C3FF",
+  "publisherDisplayName": "MasterSym Productions",
+  "storeId": "9P2ZDJWXTWHW"
 }
