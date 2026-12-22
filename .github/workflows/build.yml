@@ -2,14 +2,23 @@ name: Build installers
 
 on:
   # This is the 1.5.x line: its releases are built from this branch, not from main.
+  # A push only tests and builds. Publishing is a separate step: run this workflow by hand
+  # on this branch with the number of the build run whose installers should go out.
   push:
-    branches: [claude/project-thread-sfz9t8]
+    branches: [claude/project-thread-jcpffw]
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Run id of the finished build to publish
+        required: true
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   test:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +33,7 @@ jobs:
   # v<version> release yet). StageQ GO has its own "goVersion": a GO-only change on main
   # publishes just the web app (see the go job), with no new Mac/Windows release.
   plan:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.p.outputs.desktop }}
@@ -34,7 +44,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(node -p "require('./package.json').version")
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/claude/project-thread-sfz9t8" ] && gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/claude/project-thread-jcpffw" ] && gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Release v$v already exists: computer app unchanged, skipping its builds"
             echo "desktop=false" >> "$GITHUB_OUTPUT"
           else
@@ -82,8 +92,7 @@ jobs:
   # It runs even if one Mac build was cancelled, but only publishes when the
   # Windows installer and both Mac installers are all there.
   release:
-    if: always() && needs.plan.outputs.desktop == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/claude/project-thread-sfz9t8')
-    needs: [plan, build]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/claude/project-thread-jcpffw'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +104,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
       - name: Pick one copy of each installer (Intel Mac build first)
         run: |
           mkdir -p out

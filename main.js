@@ -559,11 +559,20 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('window-all-closed', () => {
+app.on('window-all-closed', () => app.quit());
+
+// Every way of quitting (closing the window, Quit, an update) comes through here. Hold it until the
+// DMX interface is let go: quitting while the USB code is still busy crashes on the way out.
+let lettingGo = false, letGo = false;
+app.on('will-quit', (e) => {
+  if (letGo) return;
+  e.preventDefault();
+  if (lettingGo) return;
+  lettingGo = true;
   remote.stop();
-  dmx.stopWatch();
-  dmx.stopDriver();
-  app.quit();
+  // Not straight away: with nothing to let go of, this quit is still being called off, and asking
+  // again before that's done is ignored (the app would stay open with no window).
+  dmx.shutdown().catch(() => {}).then(() => setTimeout(() => { letGo = true; app.quit(); }, 20));
 });
 
 app.on('before-quit', () => {

@@ -74,6 +74,22 @@ function sacnMulticastAddress(universe) {
 
 // ---------- Drivers ----------
 
+// Wait for `job`, but no longer than `ms`.
+function settled(job, ms) {
+  let timer;
+  return Promise.race([Promise.resolve(job).catch(() => {}), new Promise((r) => { timer = setTimeout(r, ms); })]).then(() => clearTimeout(timer));
+}
+
+// USB work that hasn't finished yet (looking at the ports, connecting, letting go). Quitting in
+// the middle of it crashes, so shutdown() waits for it.
+const pending = new Set();
+function track(job) {
+  const done = () => pending.delete(job);
+  pending.add(job);
+  job.then(done, done);
+  return job;
+}
+
 class EnttecProDriver {
   constructor(path) {
     this.path = path;
@@ -93,13 +109,20 @@ class EnttecProDriver {
   send(frame) {
     if (!this.port || !this.port.isOpen || this.busy) return;
     this.busy = true;
-    this.port.write(buildEnttecProPacket(frame), () => {
-      this.port.drain(() => { this.busy = false; });
+    const port = this.port;
+    this.sending = new Promise((done) => {
+      port.write(buildEnttecProPacket(frame), () => {
+        port.drain(() => { this.busy = false; done(); });
+      });
     });
   }
-  close() {
-    if (this.port && this.port.isOpen) this.port.close();
+  async close() {
+    const port = this.port;
     this.port = null;
+    if (!port || !port.isOpen) return;
+    // Let the last frame finish first (an interface that was pulled out may never say it has).
+    await settled(this.sending, 300);
+    if (port.isOpen) await new Promise((r) => port.close(() => r()));
   }
 }
 
@@ -169,7 +192,7 @@ class DmxOutputManager {
   static async listSerialPorts({ names = true } = {}) {
     try {
       const { SerialPort } = require('serialport');
-      const [ports, usb] = await Promise.all([SerialPort.list(), names ? macUsbInfo() : []]);
+      const [ports, usb] = await Promise.all([track(SerialPort.list()), names ? macUsbInfo() : []]);
       return ports.map((p) => ({
         path: p.path,
         name: friendlyPortName(p, matchUsb(p, usb)),
@@ -184,7 +207,10 @@ class DmxOutputManager {
     }
   }
 
-  async configure(config) {
+  configure(config) { return track(this.connect(config)); }
+
+  async connect(config) {
+    if (this.quitting) return this.status();
     this.stopDriver();
     this.config = { ...config };
     this.manualOff = false;
@@ -238,9 +264,23 @@ class DmxOutputManager {
       // Send one blackout frame on the way out so lights don't stick.
       try { this.driver.send(new Uint8Array(512)); } catch { /* ignore */ }
       const d = this.driver;
-      setTimeout(() => { try { d.close(); } catch { /* ignore */ } }, 50);
+      track(new Promise((r) => { setTimeout(r, 50); }).then(() => d.close()));
     }
     this.driver = null;
+  }
+
+  // Before the app quits: let go of the interface and wait until that's done. Quitting while the
+  // USB code is still busy makes macOS report a crash. Never holds the app up longer than `ms`.
+  shutdown(ms = 2000) {
+    this.quitting = true;
+    this.stopWatch();
+    return settled((async () => {
+      this.stopDriver();
+      while (pending.size) {
+        await Promise.allSettled([...pending]);
+        this.stopDriver(); // a connection that was being made just now has to be let go too
+      }
+    })(), ms);
   }
 
   // Same physical interface on a different port: match serial number, else the only port with its name.
@@ -306,6 +346,7 @@ class DmxOutputManager {
 
 module.exports = {
   DmxOutputManager,
+  EnttecProDriver,
   buildEnttecProPacket,
   buildArtDmxPacket,
   buildSacnPacket,

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const dgram = require('dgram');
-const { buildEnttecProPacket, buildArtDmxPacket, buildSacnPacket, DmxOutputManager } = require('../src/dmx-output');
+const { buildEnttecProPacket, buildArtDmxPacket, buildSacnPacket, DmxOutputManager, EnttecProDriver } = require('../src/dmx-output');
 
 const frame = new Uint8Array(512); frame[0] = 255; frame[511] = 7;
 
@@ -57,4 +57,28 @@ test('Enttec configure with a missing port reports an error instead of throwing'
   const st = await mgr.configure({ type: 'enttec', serialPath: '/dev/does-not-exist' });
   assert.ok(st.error);
   assert.equal(st.connected, false);
+});
+
+test('quitting waits for the last frame, the USB port and a connection being made', async () => {
+  const mgr = new DmxOutputManager(), log = [];
+  const later = (ms, what, cb) => setTimeout(() => { log.push(what); cb(); }, ms);
+  const usb = (name) => Object.assign(new EnttecProDriver('/dev/x'), { port: {
+    isOpen: true,
+    write: (_b, cb) => cb(),
+    drain: (cb) => later(120, `${name} sent`, cb),
+    close(cb) { this.isOpen = false; later(40, `${name} closed`, cb); },
+  } });
+  mgr.driver = usb('first');
+  mgr.connect = async () => { await new Promise((r) => setTimeout(r, 250)); mgr.driver = usb('second'); };
+  mgr.configure({});
+  await mgr.shutdown();
+  assert.deepEqual(log, ['first sent', 'first closed', 'second sent', 'second closed']);
+});
+
+test('quitting is not held up for good by an interface that never answers', async () => {
+  const mgr = new DmxOutputManager();
+  mgr.driver = Object.assign(new EnttecProDriver('/dev/x'), { port: { isOpen: true, write() {}, drain() {}, close() {} } });
+  const t = Date.now();
+  await mgr.shutdown(700);
+  assert.ok(Date.now() - t < 1200);
 });
