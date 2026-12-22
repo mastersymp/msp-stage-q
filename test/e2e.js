@@ -914,6 +914,26 @@ app.whenReady().then(async () => {
     const rz1 = await js(`({ right: document.querySelector('#right-col').getBoundingClientRect().width, tl: document.querySelector('#timeline-panel').getBoundingClientRect().height, saved: window.__msp.prefs.panelSizes || {} })`);
     check('dragging dividers resizes panels and remembers the sizes', !!dR && !!dT && rz1.right > rz0.right + 100 && rz1.tl > rz0.tl + 40 && rz1.saved['show-right'] > 0 && rz1.saved['show-timeline'] > 0, JSON.stringify({ rz0, rz1 }));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/resized.png', img.toPNG()));
+    // Hiding the panel beside a resized one: the one that's left takes the whole width, and goes back to its size after.
+    const fill = await js(`(() => {
+      const m = window.__msp, w = (s) => Math.round(document.querySelector(s).getBoundingClientRect().width);
+      const keep = { ...m.prefs.panelSizes }, was = [w('#right-col'), w('#fx-right')];
+      const hide = (id, on) => { document.querySelector('#panels-btn').click(); const b = document.querySelector('#panels-menu input[data-panel="' + id + '"]'); if (b.checked === on) b.click(); document.body.click(); };
+      hide('cuelist-panel', true);
+      const show = { col: w('#right-col'), stage: w('#mini-stage-panel'), page: w('#show-top') };
+      hide('cuelist-panel', false);
+      show.back = w('#right-col');
+      document.querySelector('#tabs button[data-tab="scenes"]').click();
+      m.prefs.panelSizes = { ...keep, 'scenes-right': 300 };
+      hide('scene-editor', true);
+      const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const scenes = { right: Math.round(r('#fx-right').right), page: innerWidth, gap: Math.round(r('#fx-right').left - r('#scene-list-panel').right) };
+      hide('scene-editor', false);
+      m.prefs.panelSizes = keep;
+      document.querySelector('#tabs button[data-tab="show"]').click();
+      return { was, show, scenes };
+    })()`);
+    check('with the cue list hidden, a resized stage view fills the width, then goes back', fill.show.col === fill.show.page && fill.show.stage === fill.show.page && fill.show.back === fill.was[0] && fill.scenes.gap <= 12 && fill.scenes.page - fill.scenes.right <= 20, JSON.stringify(fill));
     // Cue notes: typed in the cue info, shown under STANDBY in the header.
     const nt = await js(`(() => { const t = document.querySelector('#inspector textarea[data-f=notes]'); if (!t) return null; t.value = 'Mic 2 on\\nWait for the pastor'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); const n = document.querySelector('#standby-note'); return { text: n.textContent, shown: !n.classList.contains('hidden'), saved: (window.__msp.S.show.cues.find((c) => c.id === window.__msp.S.selectedCueId) || {}).notes }; })()`);
     check('cue notes save and show under Standby', !!nt && nt.shown && nt.text === 'Mic 2 on · Wait for the pastor' && nt.saved === 'Mic 2 on\nWait for the pastor', JSON.stringify(nt));
@@ -1394,14 +1414,14 @@ app.whenReady().then(async () => {
     await sleep(200);
     // Remote control: a tablet-sized window opens the remote page over the network, pairs and runs the show.
     await js(`(async () => { document.querySelector('[data-tab="settings"]')?.click(); })()`);
-    await js(`(async () => { const m = window.__msp; m.prefs.remotePort = 0; m.prefs.remotePin = '2468'; m.prefs.remoteOn = true; })()`);
-    const rst = await js(`window.msp.remoteStart({ port: 0, pin: '2468' })`);
+    await js(`(async () => { const m = window.__msp; m.prefs.remotePort = 0; m.prefs.remotePin = '24681357'; m.prefs.remoteOn = true; })()`);
+    const rst = await js(`window.msp.remoteStart({ port: 0, pin: '24681357' })`);
     await js(`(async () => { window.__msp.remote.status = await window.msp.remoteStatus(); })()`);
     check('remote server starts with a QR code', rst.running && rst.port > 0 && (rst.urls.length === 0 || rst.qr.startsWith('data:image/png')), JSON.stringify({ port: rst.port, urls: rst.urls }));
     const tablet = new BrowserWindow({ width: 1180, height: 820, show: false, webPreferences: { contextIsolation: true, backgroundThrottling: false } });
     const tlogs = [];
     tablet.webContents.on('console-message', (_e, level, message) => { if (level >= 2) tlogs.push(message); });
-    await tablet.loadURL(`http://127.0.0.1:${rst.port}/?pin=2468`);
+    await tablet.loadURL(`http://127.0.0.1:${rst.port}/?pin=24681357`);
     const tjs = (code) => tablet.webContents.executeJavaScript(code);
     let paired = false;
     for (let i = 0; i < 30 && !paired; i++) { paired = await tjs(`document.querySelector('#conn').classList.contains('ok') && document.querySelectorAll('#cues .cue').length > 0`); if (!paired) await sleep(100); }
@@ -1455,7 +1475,7 @@ app.whenReady().then(async () => {
     await sleep(400);
     const setInfo = await js(`({ qr: !!document.querySelector('#set-remote .remote-qr'), pin: (document.querySelector('#set-remote .remote-pin') || {}).textContent, connected: (document.querySelector('#set-remote') || {}).textContent.includes('Connected: '), help: /can't connect/i.test((document.querySelector('#set-remote details summary') || {}).textContent || '') })`);
     check('Settings has the "Tablet can\'t connect?" checklist', setInfo.help, JSON.stringify(setInfo));
-    check('Settings shows the QR code, pairing code and connected remote', setInfo.pin === '2468' && setInfo.connected && (setInfo.qr || !rst.urls.length), JSON.stringify(setInfo));
+    check('Settings shows the QR code, pairing code and connected remote', setInfo.pin === '24681357' && setInfo.connected && (setInfo.qr || !rst.urls.length), JSON.stringify(setInfo));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/remote-settings.png', img.toPNG()));
     check('StageQ lists the connected remote', clients.length === 1, JSON.stringify(clients));
     tablet.destroy();

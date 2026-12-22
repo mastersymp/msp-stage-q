@@ -7,6 +7,8 @@ const stableArg = process.argv.find((a) => a.startsWith('--msp-stable='));
 contextBridge.exposeInMainWorld('msp', {
   version: verArg ? verArg.split('=')[1] : '',
   stableVersion: stableArg ? stableArg.split('=')[1] : '', // the stable version when this one was built
+  store: process.argv.includes('--msp-store'), // the Microsoft Store version
+  openStoreUpdates: () => ipcRenderer.invoke('update:open-store'),
   openAudioDialog: () => ipcRenderer.invoke('dialog:open-audio'),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
   loadPeaks: (p) => ipcRenderer.invoke('peaks:load', p),

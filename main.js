@@ -5,6 +5,7 @@ const fs = require('fs/promises');
 const { DmxOutputManager } = require('./src/dmx-output');
 const { DmxRig } = require('./src/dmx-rig');
 const updater = require('./src/updater');
+const store = require('./src/store');
 const channels = require('./channels.json');
 const peakCache = require('./src/peak-cache');
 const showFolder = require('./src/show-folder');
@@ -36,6 +37,8 @@ function dmxLogLine(st) {
 
 const dmx = new DmxRig();
 let win = null;
+const IS_STORE = store.isStore(app.isPackaged);
+const openStoreUpdates = () => shell.openExternal(store.UPDATES_URL);
 
 function createWindow() {
   win = new BrowserWindow({
@@ -52,7 +55,7 @@ function createWindow() {
       nodeIntegration: false,
       // A show must keep running (audio + DMX) when the window is in the background.
       backgroundThrottling: false,
-      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`],
+      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`, ...(IS_STORE ? ['--msp-store'] : [])],
     },
   });
   // The window only ever shows StageQ itself; web links open in the browser (shell:open-external).
@@ -123,7 +126,7 @@ function buildMenu() {
         { label: 'Add Audio Cues…', accelerator: 'CmdOrCtrl+Shift+A', click: () => sendMenu('add-audio') },
         { type: 'separator' },
         { label: 'Restore from Backup…', click: () => sendMenu('restore-backup') },
-        { label: 'Show Backups Folder', click: () => shell.openPath(backupDir()) },
+        { label: 'Show Backups Folder', click: () => shell.openPath(store.realPath(backupDir())) },
         ...(isMac ? [] : [{ type: 'separator' }, { label: 'Settings…', accelerator: 'CmdOrCtrl+,', registerAccelerator: false, click: () => sendMenu('settings') }, { type: 'separator' }, { role: 'quit' }]),
       ],
     },
@@ -145,10 +148,10 @@ function buildMenu() {
         { label: 'Keyboard Shortcuts', click: () => sendMenu('shortcuts') },
         { label: 'Open Demo Show', click: () => sendMenu('open-demo') },
         { type: 'separator' },
-        { label: 'Check for Updates…', click: () => sendMenu('check-updates') },
+        { label: IS_STORE ? 'Check for Updates in Microsoft Store…' : 'Check for Updates…', click: () => (IS_STORE ? openStoreUpdates() : sendMenu('check-updates')) },
         { label: 'MSP StageQ on GitHub', click: () => shell.openExternal('https://github.com/mastersymp/msp-stage-q') },
         { label: 'Report a Bug…', click: () => sendMenu('report-bug') },
-        { label: 'Show Log File', click: () => { if (!logger) log('info', 'app', 'log opened'); shell.showItemInFolder(logger.file); } },
+        { label: 'Show Log File', click: () => { if (!logger) log('info', 'app', 'log opened'); shell.showItemInFolder(store.realPath(logger.file)); } },
         { label: 'Support StageQ…', click: () => sendMenu('support') },
       ],
     },
@@ -392,7 +395,7 @@ ipcMain.on('log:write', (_e, level, area, msg) => {
   log(level, `window ${String(area || '').slice(0, 20)}`.trim(), String(msg || '').slice(0, 2000));
 });
 ipcMain.handle('log:path', () => { log('info', 'app', 'log opened'); return logger.file; });
-ipcMain.handle('log:reveal', () => { if (!logger) log('info', 'app', 'log opened'); shell.showItemInFolder(logger.file); });
+ipcMain.handle('log:reveal', () => { if (!logger) log('info', 'app', 'log opened'); shell.showItemInFolder(store.realPath(logger.file)); });
 function bugInfo(dmxText) { return { version: app.getVersion(), os: osName(), arch: process.arch, dmx: dmxText || dmxLogLine(dmx.status()) }; }
 // Where reports go: MSP's Google Apps Script web app. While developing / testing (not packaged),
 // MSP_BUG_URL can point at a local test server.
@@ -489,18 +492,21 @@ ipcMain.handle('backup:open', async () => {
 ipcMain.handle('backup:dir', () => backupDir());
 
 // Latest release info for the in-app update alert (fetched here so the page's CSP stays closed).
+ipcMain.handle('update:open-store', () => IS_STORE && openStoreUpdates());
 ipcMain.handle('update:latest', async (_e, beta) => {
+  if (IS_STORE) return { error: 'The Microsoft Store updates this version.' };
   try {
     const { release, stable, newest } = await updater.findRelease(net, !!beta);
     return { tag_name: release.tag_name, html_url: release.html_url, prerelease: !!release.prerelease, stable: stable.tag_name, newestBeta: newest && newest.prerelease ? { tag_name: newest.tag_name, html_url: newest.html_url } : null };
   } catch (e) { return { error: String(e && e.message || e) }; }
 });
-ipcMain.handle('backup:reveal', () => shell.openPath(backupDir()));
+ipcMain.handle('backup:reveal', () => shell.openPath(store.realPath(backupDir())));
 
 // In-app update: download the new version (no quarantine, so no Terminal step on a Mac),
 // then quit and let the new version take this one's place and start.
 let updating = false;
 ipcMain.handle('update:install', async (e, beta) => {
+  if (IS_STORE) return { error: 'The Microsoft Store updates this version.' };
   if (updating) return { error: 'An update is already downloading.' };
   updating = true;
   try {

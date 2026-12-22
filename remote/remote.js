@@ -305,8 +305,8 @@ document.addEventListener('pointerdown', (e) => {
 
 $('#pair-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const p = $('#pair-pin').value.trim();
-  if (!/^\d{4,8}$/.test(p)) { $('#pair-err').textContent = 'The code is 4 numbers.'; return; }
+  const p = $('#pair-pin').value.replace(/\s/g, '');
+  if (!/^\d{4,8}$/.test(p)) { $('#pair-err').textContent = 'The code is 8 numbers.'; return; }
   const n = $('#pair-name').value.trim();
   if (n) localStorage.setItem(NAME_KEY, n);
   pin = p; tries = 0;

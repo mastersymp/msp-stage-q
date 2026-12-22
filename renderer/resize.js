@@ -4,27 +4,29 @@
 //
 // Each split names the panel that gets the size (`target`), which side of the divider it's on
 // and which way it grows. The other panels in the row or column share what's left.
+// `rest` is the panel that normally takes the leftover room. While it's hidden the target takes
+// that room instead of keeping its dragged size (the size comes back when `rest` does).
 export const SPLITS = [
   // Show
-  { key: 'show-right', parent: 'show-top', target: 'right-col', axis: 'x', side: 'after', min: 280 },
-  { key: 'show-mini', parent: 'right-col', target: 'mini-stage-panel', axis: 'y', side: 'after', min: 100 },
+  { key: 'show-right', parent: 'show-top', target: 'right-col', axis: 'x', side: 'after', rest: 'cuelist-panel', min: 280 },
+  { key: 'show-mini', parent: 'right-col', target: 'mini-stage-panel', axis: 'y', side: 'after', rest: 'inspector', min: 100 },
   // Drag it as small as you like: below the smallest waveform, what's under it scrolls (style.css).
   // cap: never taller than what's in it (cue info), so no empty band; the cue list takes the rest.
   // The waveform stretches to fill, so with the waveform showing it can be as tall as you like.
-  { key: 'show-timeline', parent: 'tab-show', target: 'timeline-panel', axis: 'y', side: 'after', min: 160, cap: true },
+  { key: 'show-timeline', parent: 'tab-show', target: 'timeline-panel', axis: 'y', side: 'after', rest: 'show-top', min: 160, cap: true },
   // fit: never smaller than the cue info's own fields, so none get cut off.
   // grow: once the waveform is as small as it goes, keep going by making the timeline taller.
   { key: 'show-insp-bottom', parent: 'tab-show', target: 'insp-slot-bottom', axis: 'y', side: 'after', min: 60, fit: true, cap: true },
   { key: 'show-insp-under', parent: 'timeline-panel', target: 'insp-slot-under', axis: 'y', side: 'after', min: 60, fit: true, grow: 'show-timeline', cap: true },
   // Live
-  { key: 'live-right', parent: 'tab-live', target: 'live-right', axis: 'x', side: 'after', min: 240 },
-  { key: 'live-stage-top', parent: 'live-left', target: 'live-stage-panel', axis: 'y', side: 'before', min: 120 },
+  { key: 'live-right', parent: 'tab-live', target: 'live-right', axis: 'x', side: 'after', rest: 'live-left', min: 240 },
+  { key: 'live-stage-top', parent: 'live-left', target: 'live-stage-panel', axis: 'y', side: 'before', rest: 'live-panel', min: 120 },
   // Scenes & FX
   { key: 'scenes-list', parent: 'tab-scenes', target: 'scene-list-panel', axis: 'x', side: 'before', min: 160 },
-  { key: 'scenes-right', parent: 'tab-scenes', target: 'fx-right', axis: 'x', side: 'after', min: 220 },
-  { key: 'scenes-stage', parent: 'fx-right', target: 'fx-stage-panel', axis: 'y', side: 'before', min: 120 },
+  { key: 'scenes-right', parent: 'tab-scenes', target: 'fx-right', axis: 'x', side: 'after', rest: 'scene-editor', min: 220 },
+  { key: 'scenes-stage', parent: 'fx-right', target: 'fx-stage-panel', axis: 'y', side: 'before', rest: 'fx-sandbox-panel', min: 120 },
   // Stage
-  { key: 'stage-props', parent: 'tab-stage', target: 'stage-props', axis: 'x', side: 'after', min: 200 },
+  { key: 'stage-props', parent: 'tab-stage', target: 'stage-props', axis: 'x', side: 'after', rest: 'stage-panel', min: 200 },
 ];
 
 const OTHER_MIN = 160; // what the panel(s) on the other side keep, at least
@@ -145,7 +147,9 @@ export class PanelResizer {
   apply() {
     const sizes = this.get() || {};
     for (const { s, div, target, parent } of this.items) {
-      const both = shown(target) && !!neighbour(div, s.side);
+      const nb = neighbour(div, s.side);
+      const fills = !!s.rest && (!nb || !shown(document.getElementById(s.rest)));
+      const both = shown(target) && !fills && !!nb;
       div.style.display = both ? '' : 'none';
       const gap = parseFloat(getComputedStyle(parent)[s.axis === 'x' ? 'columnGap' : 'rowGap']) || 0;
       const w = Math.max(6, gap);
@@ -157,7 +161,7 @@ export class PanelResizer {
       const px = sizes[s.key];
       // A size saved for a panel that isn't showing now (cue info along the bottom, from when the
       // timeline was hidden) must not hold that room open as an empty band.
-      if (px > 0 && shown(target)) {
+      if (px > 0 && shown(target) && !fills) {
         target.style.flex = `0 1 ${Math.round(px)}px`;
         target.style[s.axis === 'x' ? 'width' : 'height'] = 'auto';
         target.style[s.axis === 'x' ? 'maxWidth' : 'maxHeight'] = 'none';

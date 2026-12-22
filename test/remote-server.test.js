@@ -162,3 +162,67 @@ test('remote: pause one cue and tap tempo commands', () => {
   assert.equal(cleanCommand({ cmd: 'tempo', bpm: 900 }), null);
   assert.equal(cleanCommand({ cmd: 'tempo', bpm: 'x' }), null);
 });
+
+const raw = (port, opts) => new Promise((resolve, reject) => {
+  http.get({ host: '127.0.0.1', port, ...opts }, (res) => { res.resume(); res.on('end', () => resolve(res)); }).on('error', reject);
+});
+const opens = (port, headers) => new Promise((resolve) => {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
+  ws.on('open', () => { ws.terminate(); resolve(true); });
+  ws.on('error', () => resolve(false));
+});
+
+test('a new pairing code has 8 numbers and is different each time', async () => {
+  const pins = new Set();
+  for (let i = 0; i < 5; i++) {
+    const srv = new RemoteServer({ dir });
+    const st = await srv.start({ port: 0 });
+    assert.match(st.pin, /^\d{8}$/);
+    pins.add(st.pin);
+    await srv.stop();
+  }
+  assert.ok(pins.size > 1);
+});
+
+test('only the remote page itself (or an app) can open a connection', async () => {
+  const srv = new RemoteServer({ dir });
+  await srv.start({ port: 0, pin: '24681357' });
+  const { port } = srv;
+  assert.strictEqual(await opens(port, {}), true);
+  assert.strictEqual(await opens(port, { Origin: `http://127.0.0.1:${port}` }), true);
+  assert.strictEqual(await opens(port, { Origin: 'https://example.com' }), false);
+  assert.strictEqual(await opens(port, { Origin: 'http://127.0.0.1:1' }), false);
+  assert.strictEqual(await opens(port, { Origin: 'null' }), false);
+  await srv.stop();
+});
+
+test('odd requests get an answer and the remote keeps working', async () => {
+  const srv = new RemoteServer({ dir });
+  await srv.start({ port: 0, pin: '24681357' });
+  assert.strictEqual((await raw(srv.port, { path: '/%' })).statusCode, 400);
+  assert.strictEqual((await raw(srv.port, { path: '/%00' })).statusCode, 400);
+  const page = await raw(srv.port, { path: '/' });
+  assert.strictEqual(page.headers['x-frame-options'], 'DENY');
+  assert.strictEqual(page.headers['x-content-type-options'], 'nosniff');
+  const c = client(srv.port);
+  await c.opened;
+  c.ws.send('null'); c.ws.send('5'); c.ws.send('{'); c.ws.send('[]');
+  c.send({ t: 'hello', pin: '24681357', name: 'iPad' });
+  await c.next((m) => m.t === 'welcome');
+  c.ws.terminate();
+  await srv.stop();
+});
+
+test('the number of open connections is limited', async () => {
+  const srv = new RemoteServer({ dir });
+  await srv.start({ port: 0, pin: '24681357' });
+  const list = Array.from({ length: 40 }, () => client(srv.port));
+  await Promise.all(list.map((c) => c.opened));
+  assert.strictEqual(await opens(srv.port, {}), false);
+  list[0].ws.close();
+  await list[0].closed;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.strictEqual(await opens(srv.port, {}), true);
+  list.forEach((c) => c.ws.terminate());
+  await srv.stop();
+});

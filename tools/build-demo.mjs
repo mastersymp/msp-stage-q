@@ -6,14 +6,17 @@
 // The rig, looks and every song's lighting are made here, from code, so the show can be
 // rebuilt in one go when a song or the rig changes. Each song lists its tempo and where its
 // sections start; the lighting for each kind of section (intro, verse, chorus...) comes
-// from the song's two colours. Audio lives in demo/Audio and is referred to by a path
+// from the song's two colours. Everything fits on one DMX universe, so the show runs with any
+// single DMX interface (test/demo.test.mjs checks it). Audio lives in demo/Audio and is referred to by a path
 // relative to the show; the app turns that into a real path when it opens the demo.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { aimAt, panTiltValues } from '../renderer/aim.js';
+import { newLightChase, wholeOrSections } from '../renderer/chase-lights.js';
 import { fixtureFootprint } from '../renderer/engine.js';
+import { CHASE_PRESETS } from '../renderer/presets.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEMO = path.join(ROOT, 'demo');
@@ -29,6 +32,8 @@ export const DEMO_FILE = 'Demo Show.stageq';
 //   chorus, drop (chorus with the heads out over the crowd), bridge, break, stop (a bar of near-dark),
 //   hit (a blinder flash on top of whatever is up), outro.
 // end: where the music stops (the lights go out there).
+// volume: [[seconds, dB]...], a volume line on the waveform (0 = the cue's own volume).
+// auto: lines on the Automation tab: { target, param, points: [[seconds, 0-1]...] }.
 // style: soft = slow fades, no blinders or strobe; strobe = strobe on drops; lightning = hits are white flashes.
 // colours: [main, accent] as RGB.
 export const SONGS = [
@@ -38,21 +43,26 @@ export const SONGS = [
     sections: [[0, 'intro'], [9.62, 'hit'], [11.85, 'break'], [28.0, 'verse'], [44.3, 'build'], [58.12, 'drop'], [88.84, 'chorus'],
       [121.0, 'break'], [134.4, 'hit'], [143.57, 'build'], [154.6, 'drop'], [169.02, 'chorus'], [184.37, 'drop'], [199.74, 'chorus'],
       [218.94, 'outro'], [225.8, 'hit']],
-    notes: 'Opener. Storm blues, lightning on the hits. The lights follow the song by themselves.',
+    auto: [{ target: 'all', param: 'bright', points: [[0, 1], [44.0, 1], [44.3, 0.35], [57.6, 0.9], [58.12, 1], [143.3, 1], [143.57, 0.35], [154.1, 0.9], [154.6, 1]] }],
+    notes: 'Opener. Storm blues, lightning on the hits. The lights follow the song by themselves. Open the Automation tab to see the line that swells all the lights into each drop.',
   },
   {
     file: 'Sweet Pea.mp3', name: 'Sweet Pea', cueColor: '#e84393', bpm: 80.75, end: 103.29,
     colours: [[255, 70, 150], [150, 90, 255]], style: { soft: true },
     sections: [[0, 'intro'], [14.33, 'break'], [21.04, 'rise'], [23.29, 'chorus'], [36.06, 'verse'], [48.81, 'chorus'],
       [60.05, 'bridge'], [70.54, 'chorus'], [93.04, 'outro']],
-    notes: 'Bring it down. Pinks and lavender, slow fades, no strobe.',
+    volume: [[0, 0], [93.04, 0], [103.2, -18]],
+    auto: [{ target: 'type:Dimmer + RGBW', param: 'bright', points: [[0, 1], [60.05, 1], [65.0, 0.55], [70.0, 0.6], [70.54, 1]] }],
+    notes: 'Bring it down. Pinks and lavender, slow fades, no strobe. The volume line on the waveform eases the ending out.',
   },
   {
     file: 'Neon Daze.mp3', name: 'Neon Daze', cueColor: '#9b59b6', bpm: 117.45, end: 162.81,
     colours: [[255, 0, 200], [0, 230, 255]], style: { strobe: true },
     sections: [[0, 'intro'], [6.15, 'verse'], [22.41, 'build'], [38.68, 'chorus'], [62.07, 'drop'], [90.56, 'bridge'],
       [106.84, 'build'], [111.9, 'chorus'], [123.09, 'groove'], [139.37, 'build'], [146.47, 'break'], [153.09, 'drop']],
-    notes: 'The peak. Neon magenta and cyan, chases on the builds, strobe on the drops.',
+    volume: [[0, 0], [146.47, 0], [147.5, -7], [152.6, -7], [153.09, 0]],
+    auto: [{ target: 'type:Moving head (basic 8ch)', param: 'White', points: [[0, 0], [62.07, 0], [74.0, 0.8], [90.0, 0.8], [90.56, 0], [153.09, 0], [160.0, 1]] }],
+    notes: 'The peak. Neon magenta and cyan, chases along the light bars, strobe on the drops. The volume dips before the last drop, and an automation line adds white to the moving heads.',
   },
   {
     file: 'Shy King.mp3', name: 'Shy King', cueColor: '#f1c40f', bpm: 89.1, end: 123.17,
@@ -84,14 +94,18 @@ const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 const WARM = [255, 170, 90];
 const WHITE = [255, 255, 255];
 const r2 = (x) => Math.round(x * 100) / 100;
+const r3 = (x) => Math.round(x * 1000) / 1000;
 
 // ---------------------------------------------------------------- the rig
+
+const BAR_SECTIONS = 4;
+const BAR_CHANNELS = ['Dimmer', ...Array.from({ length: BAR_SECTIONS }, () => ['Red', 'Green', 'Blue']).flat()];
 
 function buildRig() {
   const fixtures = [];
   let addr = 1;
-  const add = (id, name, profile, stage) => {
-    const fx = { id, name, profile, universe: 1, address: addr, stage: { angle: 0, beam: 1, ...stage } };
+  const add = (id, name, profile, stage, channels) => {
+    const fx = { id, name, profile, universe: 1, address: addr, ...(channels ? { channels: [...channels] } : {}), stage: { angle: 0, beam: 1, ...stage } };
     addr += fixtureFootprint(fx);
     fixtures.push(fx);
     return fx;
@@ -110,6 +124,8 @@ function buildRig() {
   // Floor: two uplights on the back wall and a strobe in the middle.
   add('fx-up-l', 'Uplight L', 'drgbw', { x: 0.06, y: 0.88, z: 0.1, shape: 'par', angle: 10 });
   add('fx-up-r', 'Uplight R', 'drgbw', { x: 0.94, y: 0.88, z: 0.1, shape: 'par', angle: -10 });
+  // Four light bars along the back, four colour sections each, facing up.
+  for (let i = 0; i < 4; i++) add(`fx-bar-${i + 1}`, `Bar ${i + 1}`, 'custom', { x: 0.2 + i * 0.2, y: 0.875, z: 0.1, shape: 'pixel' }, BAR_CHANNELS);
   add('fx-strobe', 'Strobe', 'dimmer', { x: 0.5, y: 0.9, z: 0.15, shape: 'strobe' });
   return fixtures;
 }
@@ -120,8 +136,11 @@ const groups = (fixtures) => ({
   front: fixtures.filter((f) => f.id.startsWith('fx-front-')),
   blinders: fixtures.filter((f) => f.id.startsWith('fx-blind-')),
   up: fixtures.filter((f) => f.id.startsWith('fx-up-')),
+  bars: fixtures.filter((f) => f.id.startsWith('fx-bar-')),
   strobe: fixtures.filter((f) => f.id === 'fx-strobe'),
 });
+// Every section of every light bar as its own light, left to right, for chases.
+const barSections = (rig) => groups(rig).bars.flatMap((f) => wholeOrSections(f, true));
 
 // Where the moving heads point, in stage metres [x right, y up, z from the back wall].
 const AIMS = {
@@ -149,6 +168,15 @@ function scene(id, name, color, rig, spec) {
   const set = (list, fn) => list.forEach((f, i) => { const v = fn(f, i); if (v) values[f.id] = v; });
   if (spec.back) set(g.back, (f, i) => par(typeof spec.back === 'function' ? spec.back(i) : spec.back, spec.backLevel ?? 1));
   if (spec.up) set(g.up, () => par(spec.up, spec.upLevel ?? 1));
+  // bars: one colour, or a colour for each section counted along all the bars
+  if (spec.bars) set(g.bars, (f, b) => {
+    const v = { 0: Math.round(255 * (spec.barsLevel ?? 1)) };
+    for (let sec = 0; sec < BAR_SECTIONS; sec++) {
+      const rgb = typeof spec.bars === 'function' ? spec.bars(b * BAR_SECTIONS + sec, g.bars.length * BAR_SECTIONS) : spec.bars;
+      rgb.forEach((c, i) => { v[1 + sec * 3 + i] = Math.round(c); });
+    }
+    return v;
+  });
   if (spec.front != null) set(g.front, () => par(WARM, spec.front, 180 * spec.front));
   if (spec.movers) set(g.movers, (f) => moverValues(f, rig, spec.movers.aim, spec.movers.rgb, spec.movers.level ?? 1));
   if (spec.blinders != null) set(g.blinders, () => ({ 0: Math.round(255 * spec.blinders) }));
@@ -168,27 +196,45 @@ function moverPos(id, name, rig, aim) {
   return { id, name, color: '#8a8a80', values };
 }
 
+// Chase presets on the Live page, with their button names.
+const LIVE_CHASES = { runrainbow: 'Rainbow run', comet: 'Comet', curtain: 'Curtain', burst: 'Burst', confetti: 'Confetti', gap: 'Dark gap', softwave: 'Soft wave' };
+
 // The looks every song shares, plus each song's own set made from its two colours.
 function buildLooks(rig) {
   const g = groups(rig);
   const scenes = [
-    scene('sc-preshow', 'Preshow', [40, 60, 160], rig, { back: [20, 40, 160], backLevel: 0.35, up: [60, 0, 160], upLevel: 0.5, front: 0, movers: { aim: 'up', rgb: [40, 60, 255], level: 0.3 }, blinders: 0, strobe: 0 }),
-    scene('sc-bows', 'Bows', WARM, rig, { back: WARM, front: 1, up: WARM, movers: { aim: 'crowd', rgb: WHITE }, blinders: 0, strobe: 0 }),
-    scene('sc-house', 'House lights', WHITE, rig, { back: WARM, backLevel: 0.6, front: 0.7, up: WARM, upLevel: 0.6, movers: { aim: 'centre', rgb: WHITE, level: 0 }, blinders: 0, strobe: 0 }),
+    scene('sc-preshow', 'Preshow', [40, 60, 160], rig, { back: [20, 40, 160], backLevel: 0.35, up: [60, 0, 160], upLevel: 0.5, bars: (i, n) => mix([0, 40, 255], [110, 0, 255], i / (n - 1)), barsLevel: 0.35, front: 0, movers: { aim: 'up', rgb: [40, 60, 255], level: 0.3 }, blinders: 0, strobe: 0 }),
+    scene('sc-bows', 'Bows', WARM, rig, { back: WARM, front: 1, up: WARM, bars: WARM, movers: { aim: 'crowd', rgb: WHITE }, blinders: 0, strobe: 0 }),
+    scene('sc-house', 'House lights', WHITE, rig, { back: WARM, backLevel: 0.6, front: 0.7, up: WARM, upLevel: 0.6, bars: WARM, barsLevel: 0.6, movers: { aim: 'centre', rgb: WHITE, level: 0 }, blinders: 0, strobe: 0 }),
     scene('sc-hit', 'Blinder hit', WHITE, rig, { blinders: 1, strobe: 1 }),
     scene('sc-hit-out', 'Blinders out', [70, 70, 70], rig, { blinders: 0, strobe: 0 }),
     ...['crowd', 'fan', 'cross', 'centre', 'up'].map((aim) => moverPos(`mv-${aim}`, `Aim ${aim}`, rig, aim)),
-    // colour only (no dimmer), for the Live colour chase: it brings the dimmers up only if they're off
-    { id: 'sc-col-a', name: 'Colour: magenta / cyan', color: '#ff00c8', values: Object.fromEntries(g.back.concat(g.up).map((f, i) => [f.id, i % 2 ? { 1: 0, 2: 230, 3: 255, 4: 0 } : { 1: 255, 2: 0, 3: 200, 4: 0 }])) },
-    { id: 'sc-col-b', name: 'Colour: cyan / magenta', color: '#00e6ff', values: Object.fromEntries(g.back.concat(g.up).map((f, i) => [f.id, i % 2 ? { 1: 255, 2: 0, 3: 200, 4: 0 } : { 1: 0, 2: 230, 3: 255, 4: 0 }])) },
+    // the opening sequence: a dark stage, then the bars and heads come alive
+    scene('sc-open-dark', 'Opening: dark', [20, 20, 40], rig, { back: [0, 40, 255], backLevel: 0, up: [0, 40, 255], upLevel: 0, bars: [0, 0, 0], front: 0, movers: { aim: 'fan', rgb: WHITE, level: 0 }, blinders: 0, strobe: 0 }),
+    scene('sc-open-heads', 'Opening: heads up', [170, 200, 255], rig, { back: [0, 40, 255], backLevel: 0.15, up: [110, 0, 255], upLevel: 0.4, movers: { aim: 'fan', rgb: [170, 200, 255], level: 0.9 } }),
   ];
+  const pars = g.back.concat(g.up).map((f) => ({ fx: f.id }));
+  const sections = barSections(rig);
+  // Ready-made chases from the presets, run along the sections of the light bars.
+  const preset = (key) => {
+    const { key: _k, group: _g, name, ...p } = CHASE_PRESETS.find((x) => x.key === key);
+    const ch = newLightChase(`ch-${key}`, name, { ...p, lights: sections, bpm: 120, useTempo: true });
+    return { ...ch, color: p.colors ? p.colors[0] : '#c0c0c0' };
+  };
+  // Steps clicked by hand on the grid: two colours meet in the middle, then one flash.
+  const [l, r, o, w] = ['#0040ff', '#8000ff', null, '#ffffff'];
+  const half = sections.length / 2;
+  const meet = Array.from({ length: half }, (_, step) => sections.map((_s, i) => (i <= step ? l : i >= sections.length - 1 - step ? r : o)));
   const chases = [
-    { id: 'ch-colswap', name: 'Colour swap', color: '#ff00c8', steps: ['sc-col-a', 'sc-col-b'], bpm: 120, beatsPerStep: 2, fade: 0.3, mode: 'loop', useTempo: true, dimmerUp: true },
+    { ...newLightChase('ch-colswap', 'Colour swap', { change: 'colour', pattern: 'move', lights: [...pars, ...sections], colors: ['#ff00c8', '#00e6ff'], beatsPerStep: 2, fade: 0.3, useTempo: true }), color: '#ff00c8' },
+    { ...newLightChase('ch-meet', 'Meet in the middle (set by hand)', { change: 'both', pattern: 'custom', lights: sections, colors: [l, r, w], beatsPerStep: 1, fade: 0.4, useTempo: true, grid: [...meet, sections.map(() => w), sections.map(() => o)] }), color: l },
+    ...Object.keys(LIVE_CHASES).map(preset),
   ];
   const effects = [
     { id: 'ef-lightning', name: 'Lightning', type: 'strobe', color: '#dfe8ff', fixtures: [], bpm: 123, beats: 0.375, useTempo: false, colors: [], spread: 0, depth: 0.9, duty: 0.25, dimmerFull: true },
     { id: 'ef-strobe', name: 'Strobe all', type: 'strobe', color: '#ffffff', fixtures: [], bpm: 120, beats: 0.25, useTempo: true, colors: [], spread: 0, depth: 1, duty: 0.3, dimmerFull: true },
     { id: 'ef-rainbow', name: 'Rainbow back', type: 'rainbow', color: '#9b59b6', fixtures: g.back.map((f) => f.id).concat(g.up.map((f) => f.id)), bpm: 120, beats: 16, useTempo: true, colors: [], spread: 1, depth: 1, duty: 0.5, dimmerFull: true },
+    { id: 'ef-twinkle', name: 'Twinkle', type: 'twinkle', color: '#a0f0ff', fixtures: g.back.concat(g.up, g.bars).map((f) => f.id), bpm: 120, beats: 1, useTempo: true, colors: [], spread: 1, depth: 0.8, duty: 0.4, dimmerFull: true },
   ];
   return { scenes, chases, effects };
 }
@@ -201,24 +247,38 @@ function songLooks(song, n, rig, looks) {
   const nm = (k) => `${song.name}: ${k}`;
   const add = (k, label, color, spec) => { looks.scenes.push(scene(id(k), nm(label), color, rig, { blinders: 0, strobe: 0, ...spec })); return id(k); };
   const dark = (c, k) => mix(c, [0, 0, 0], k);
+  const blend = (i, n) => mix(A, B, i / (n - 1)); // from one colour to the other along the light bars
   const s = {
-    intro: add('intro', 'Intro', dark(A, 0.4), { back: A, backLevel: 0.3, up: B, upLevel: 0.35, front: 0, movers: { aim: 'up', rgb: A, level: 0.35 } }),
-    verse: add('verse', 'Verse', A, { back: A, backLevel: 0.65, up: mix(A, B, 0.5), upLevel: 0.6, front: 0.6, movers: { aim: 'centre', rgb: soft ? mix(A, WHITE, 0.5) : A, level: 0.55 } }),
-    chorus: add('chorus', 'Chorus', B, { back: (i) => (i % 2 ? A : B), up: A, front: 0.85, movers: { aim: soft ? 'cross' : 'fan', rgb: B, level: soft ? 0.8 : 1 } }),
-    drop: add('drop', 'Drop', B, { back: soft ? B : mix(B, WHITE, 0.35), up: A, front: 1, movers: { aim: 'crowd', rgb: A } }),
-    bridge: add('bridge', 'Bridge', mix(A, B, 0.5), { back: mix(A, B, 0.5), backLevel: 0.55, up: B, upLevel: 0.65, front: 0.35, movers: { aim: 'cross', rgb: WHITE, level: 0.7 } }),
-    break: add('break', 'Break', dark(B, 0.5), { back: B, backLevel: 0.18, up: B, upLevel: 0.3, front: 0.12, movers: { aim: 'up', rgb: B, level: 0.45 } }),
-    stop: add('stop', 'Stop', [60, 60, 60], { back: B, backLevel: 0, up: B, upLevel: 0, front: 0, movers: { aim: 'centre', rgb: WHITE, level: 0.7 } }),
-    outro: add('outro', 'Outro', dark(A, 0.5), { back: A, backLevel: 0.25, up: B, upLevel: 0.3, front: 0.2, movers: { aim: 'up', rgb: B, level: 0.3 } }),
-    stepA: add('step-a', 'Step A', A, { back: (i) => (i % 2 ? [0, 0, 0] : A), backLevel: 1 }),
-    stepB: add('step-b', 'Step B', B, { back: (i) => (i % 2 ? B : [0, 0, 0]), backLevel: 1 }),
+    intro: add('intro', 'Intro', dark(A, 0.4), { back: A, backLevel: 0.3, up: B, upLevel: 0.35, bars: blend, barsLevel: 0.25, front: 0, movers: { aim: 'up', rgb: A, level: 0.35 } }),
+    verse: add('verse', 'Verse', A, { back: A, backLevel: 0.65, up: mix(A, B, 0.5), upLevel: 0.6, bars: blend, barsLevel: 0.5, front: 0.6, movers: { aim: 'centre', rgb: soft ? mix(A, WHITE, 0.5) : A, level: 0.55 } }),
+    chorus: add('chorus', 'Chorus', B, { back: (i) => (i % 2 ? A : B), up: A, bars: (i) => (i % 2 ? A : B), barsLevel: soft ? 0.7 : 1, front: 0.85, movers: { aim: soft ? 'cross' : 'fan', rgb: B, level: soft ? 0.8 : 1 } }),
+    drop: add('drop', 'Drop', B, { back: soft ? B : mix(B, WHITE, 0.35), up: A, bars: (i) => (i % 2 ? B : A), front: 1, movers: { aim: 'crowd', rgb: A } }),
+    bridge: add('bridge', 'Bridge', mix(A, B, 0.5), { back: mix(A, B, 0.5), backLevel: 0.55, up: B, upLevel: 0.65, bars: (i, n) => blend(n - 1 - i, n), barsLevel: 0.45, front: 0.35, movers: { aim: 'cross', rgb: WHITE, level: 0.7 } }),
+    break: add('break', 'Break', dark(B, 0.5), { back: B, backLevel: 0.18, up: B, upLevel: 0.3, bars: blend, barsLevel: 0.2, front: 0.12, movers: { aim: 'up', rgb: B, level: 0.45 } }),
+    stop: add('stop', 'Stop', [60, 60, 60], { back: B, backLevel: 0, up: B, upLevel: 0, bars: (i, n) => (i === n / 2 - 1 || i === n / 2 ? B : [0, 0, 0]), barsLevel: 0.4, front: 0, movers: { aim: 'centre', rgb: WHITE, level: 0.7 } }),
+    outro: add('outro', 'Outro', dark(A, 0.5), { back: A, backLevel: 0.25, up: B, upLevel: 0.3, bars: blend, barsLevel: 0.25, front: 0.2, movers: { aim: 'up', rgb: B, level: 0.3 } }),
   };
-  s.build = `chase:${id('build')}`;
-  looks.chases.push({ id: id('build'), name: nm('Build chase'), color: hex(A), steps: [s.stepA, s.stepB], bpm: song.bpm, beatsPerStep: soft ? 2 : 1, fade: soft ? 0.6 : 0.15, mode: 'loop', useTempo: false });
+  // Chases straight on the lights: the bars' sections one by one, and the back pars.
+  const chase = (k, label, opts) => {
+    looks.chases.push({ ...newLightChase(id(k), nm(label), { lights: barSections(rig), bpm: song.bpm, ...opts }), color: opts.colors ? opts.colors[0] : '#c0c0c0' });
+    s[k] = `chase:${id(k)}`;
+  };
+  const [a, m, b] = [hex(A), hex(mix(A, B, 0.5)), hex(B)];
+  chase('wave', 'Soft wave', { change: 'brightness', pattern: 'each', beatsPerStep: 0.5, fade: 1, lo: 0.3, mode: 'bounce' });
+  chase('drift', 'Colours drift', { change: 'colour', pattern: 'move', colors: [a, m, b, m], beatsPerStep: soft ? 4 : 2, fade: 1 });
+  if (!soft) {
+    chase('fill', 'Fill up', { change: 'both', pattern: 'build', colors: [a], beatsPerStep: 0.5, fade: 0.1 });
+    chase('pars', 'Back pars odd / even', { change: 'brightness', pattern: 'oddeven', lights: g.back.map((f) => ({ fx: f.id })), beatsPerStep: 1, fade: 0.15, lo: 0.1 });
+    chase('swap', 'Colour swap', { change: 'colour', pattern: 'move', colors: [a, b], beatsPerStep: 1, fade: 0.1 });
+    chase('run', 'Runner', { change: 'both', pattern: 'each', colors: [a, b], beatsPerStep: 0.25, fade: 0.8, mode: 'bounce' });
+    chase('gap', 'Dark gap', { change: 'brightness', pattern: 'gap', beatsPerStep: 0.25, fade: 0.2, mode: 'bounce' });
+    chase('burst', 'Burst', { change: 'both', pattern: 'outin', colors: [a, m, b, '#ffffff'], beatsPerStep: 0.5, fade: 0.3 });
+  }
   const backUp = g.back.map((f) => f.id).concat(g.up.map((f) => f.id));
   looks.effects.push({ id: id('sweep'), name: nm('Sweep'), type: 'sweep', color: hex(B), fixtures: g.back.map((f) => f.id), bpm: song.bpm, beats: soft ? 8 : 4, useTempo: false, colors: [], spread: 1, depth: 0.8, duty: 0.5, dimmerFull: false });
   looks.effects.push({ id: id('pulse'), name: nm('Pulse'), type: 'pulse', color: hex(A), fixtures: backUp, bpm: song.bpm, beats: soft ? 4 : 2, useTempo: false, colors: [], spread: 0.5, depth: soft ? 0.4 : 0.6, duty: 0.5, dimmerFull: false });
   looks.effects.push({ id: id('fade'), name: nm('Colour fade'), type: 'colorfade', color: hex(mix(A, B, 0.5)), fixtures: g.back.map((f) => f.id), bpm: song.bpm, beats: 16, useTempo: false, colors: [hex(A), hex(B)], spread: 1, depth: 1, duty: 0.5, dimmerFull: false });
+  looks.effects.push({ id: id('ramp'), name: nm('Rise and drop'), type: 'ramp', color: hex(A), fixtures: g.up.map((f) => f.id), bpm: song.bpm, beats: 4, useTempo: false, colors: [], spread: 0, depth: 0.9, duty: 0.5, dimmerFull: false });
   return s;
 }
 
@@ -231,7 +291,7 @@ function songEvents(song, n, s, duration) {
   const end = Math.min(duration, song.end || duration);
   const evs = [];
   let k = 0;
-  const ev = (time, ref, fade, length) => {
+  const ev = (time, ref, fade, length, fadeOut) => { // fadeOut: only when it isn't the same as the fade in
     if (time >= end) return;
     const e = { id: `ev${n}-${++k}`, time: r2(time), fade: r2(fade) };
     if (ref.startsWith('chase:') || ref.startsWith('fx:')) {
@@ -239,6 +299,7 @@ function songEvents(song, n, s, duration) {
       e.refId = ref.slice(ref.indexOf(':') + 1);
       e.length = r2(Math.min(length, end - time));
       if (e.length < 0.5) return;
+      if (fadeOut != null) e.fadeOut = r2(fadeOut);
     } else e.sceneId = ref;
     evs.push(e);
   };
@@ -255,32 +316,45 @@ function songEvents(song, n, s, duration) {
     if (lightning) ev(t, 'fx:ef-lightning', 0, beat * 2);
     move(t, 0.12);
   };
+  // Chases that take turns along the light bars, a few bars of music each. The last turn runs to the end.
+  const turns = (from, to, refs, bars, fade = 0) => {
+    for (let t = from, i = 0; to - t > 0.05; i++) {
+      let next = t + bars * bar;
+      if (next > to - bar * 1.5) next = to;
+      ev(t, refs[i % refs.length], fade, next - t);
+      t = next;
+    }
+  };
   const secs = song.sections.map(([t, kind, opt], i) => ({ t, kind, opt: opt || {}, end: i + 1 < song.sections.length ? song.sections[i + 1][0] : end }));
   let prev = '';
   for (const { t, kind, opt, end: e } of secs) {
     const len = e - t;
     switch (kind) {
       case 'intro': ev(t, s.intro, Math.min(3 * F, len)); ev(t, `fx:s${n}-pulse`, bar / 2, len); break;
-      case 'verse': ev(t, s.verse, (prev === 'stop' ? 0 : 1.5) * F); break;
-      case 'groove': ev(t, s.verse, F); ev(t, `fx:s${n}-pulse`, beat, len); break;
-      case 'build': ev(t, s.verse, 0.5); ev(t, s.build, beat / 2, len); if (!soft) moves(t + bar, t + len, bar * 2); break;
+      case 'verse': ev(t, s.verse, (prev === 'stop' ? 0 : 1.5) * F); turns(t, e, [s.drift, s.wave], 4, beat); break;
+      case 'groove': ev(t, s.verse, F); ev(t, `fx:s${n}-pulse`, beat, len); ev(t, s.wave, beat, len); break;
+      // the pars start chasing gently and stop dead on the drop; the bars fill up over the last two bars of music
+      case 'build': ev(t, s.verse, 0.5); ev(t, s.pars, Math.min(bar * 2, len / 2), len, 0);
+        ev(t, `fx:s${n}-ramp`, bar, len, 0); ev(Math.max(t, e - bar * 2), s.fill, 0, bar * 2); if (!soft) moves(t + bar, t + len, bar * 2); break;
       case 'rise': ev(t, s.chorus, len); break;
       case 'chorus':
         ev(t, s.chorus, prev === 'rise' ? 0 : (soft ? 1.5 : 0)); if (prev !== 'rise' && prev !== 'chorus') hit(t);
         ev(t + bar, `fx:s${n}-sweep`, bar, len - bar);
+        if (soft) ev(t, s.drift, bar, len); else turns(t, e, [s.swap, s.run], 4);
         if (soft) { for (let m = t + bar * 2; m < t + len - bar; m += bar * 4) move(m, bar); } else moves(t + bar * 2, t + len, bar * 2);
         break;
       case 'drop':
         ev(t, s.drop, soft ? 1.5 : 0); if (opt.hit !== false) hit(t);
         if (strobe) ev(t, 'fx:ef-strobe', 0, Math.min(bar, len));
         ev(t + bar, `fx:s${n}-sweep`, beat, len - bar);
+        turns(t, e, [s.swap, s.burst, s.gap], 4);
         if (!soft) moves(t + bar, t + len, bar * 2);
         break;
-      case 'bridge': ev(t, s.bridge, bar); ev(t, `fx:s${n}-fade`, bar, len); break;
-      case 'break': ev(t, s.break, beat * F); ev(t, `fx:s${n}-pulse`, beat, len); break;
+      case 'bridge': ev(t, s.bridge, bar); ev(t, `fx:s${n}-fade`, bar, len); ev(t, s.wave, bar, len); break;
+      case 'break': ev(t, s.break, beat * F); ev(t, 'fx:ef-twinkle', beat, len, Math.min(bar, len / 2)); break;
       case 'stop': ev(t, s.stop, 0); break;
       case 'hit': hit(t); break;
-      case 'outro': ev(t, s.outro, Math.min(4, len / 2) * F); break;
+      case 'outro': ev(t, s.outro, Math.min(4, len / 2) * F); ev(t, s.drift, 1, len); break;
       default: break;
     }
     if (kind !== 'hit') prev = kind;
@@ -310,32 +384,60 @@ function makePlaceholder(song, file) {
 
 // ---------------------------------------------------------------- the show
 
+// A lighting cue with its own timeline and no sound: the bars meet in the middle while an
+// automation line lifts the moving heads off the floor. The first song follows by itself.
+function openingCue(rig) {
+  const length = 20;
+  const [head] = groups(rig).movers;
+  const tiltTo = (point) => aimAt(head, point, STAGE).tilt;
+  return {
+    id: 'cue-opening', number: '2', name: 'Opening sequence', type: 'light', sceneId: 'sc-open-dark', fade: 1.5, follow: 'follow', color: '#8000ff', length, bpm: 120,
+    notes: 'A lighting cue with its own timeline and no sound. The chase on the light bars was drawn by hand, and an automation line lifts the moving heads. The first song starts by itself when it ends.',
+    events: [
+      { id: 'evo-1', time: 1.5, fade: 0.5, fadeOut: 0, kind: 'chase', refId: 'ch-meet', length: 15 },
+      { id: 'evo-2', time: 6, sceneId: 'sc-open-heads', fade: 6 },
+      { id: 'evo-3', time: 16.5, sceneId: 'sc-open-dark', fade: 2.5 },
+    ],
+    lightAuto: [{ id: 'lao-1', target: 'type:Moving head (basic 8ch)', param: 'Tilt', points: [
+      { t: 0, v: r3(tiltTo(AIMS.centre(-1))) }, { t: 6, v: r3(tiltTo(AIMS.centre(-1))) }, { t: 14, v: r3(tiltTo(AIMS.fan(-1))) }] }],
+  };
+}
+
 export function buildShow({ durations }) {
   const rig = buildRig();
   const looks = buildLooks(rig);
   const cues = [];
-  cues.push({ id: 'cue-preshow', number: '1', name: 'Preshow look', type: 'light', sceneId: 'sc-preshow', fade: 3, follow: 'none', color: '#3498db',
-    notes: `Welcome to the StageQ demo! Press GO (Space) to run each cue. Every song has its lighting on the timeline under the waveform. ${CREDIT}` });
+  cues.push({ id: 'cue-preshow', number: '1', name: 'Preshow look', type: 'light', sceneId: 'sc-preshow', fade: 3, follow: 'none', color: '#3498db', length: 32, loop: true,
+    events: [
+      { id: 'evp-1', time: 0, fade: 4, kind: 'chase', refId: 'ch-softwave', length: 32 },
+      { id: 'evp-2', time: 8, fade: 4, kind: 'effect', refId: 'ef-twinkle', length: 20 },
+    ],
+    notes: `Welcome to the StageQ demo! Press GO (Space) to run each cue. This one is lights with no sound: it loops until the next GO. Every song has its lighting on the timeline under the waveform. ${CREDIT}` });
+  cues.push(openingCue(rig));
   SONGS.forEach((song, i) => {
     const n = i + 1;
     const s = songLooks(song, n, rig, looks);
     const duration = durations[i];
     cues.push({
-      id: `cue-song-${n}`, number: String(n + 1), name: song.name, type: 'audio', file: `Audio/${song.file}`,
+      id: `cue-song-${n}`, number: String(n + 2), name: song.name, type: 'audio', file: `Audio/${song.file}`,
       volumeDb: 0, fadeIn: 0, startAt: 0, endAt: 0, follow: 'none', duration: Math.round(duration * 1000) / 1000, bpm: song.bpm,
       color: song.cueColor,
       timecode: { enabled: true, start: `${String(n).padStart(2, '0')}:00:00:00` },
       notes: song.notes || '', events: songEvents(song, n, s, duration),
+      ...(song.volume ? { volAuto: song.volume.map(([t, db]) => ({ t, db })) } : {}),
+      ...(song.auto ? { lightAuto: song.auto.map((x, k) => ({ id: `la${n}-${k + 1}`, target: x.target, param: x.param, points: x.points.map(([t, v]) => ({ t, v })) })) } : {}),
     });
   });
-  cues.push({ id: 'cue-stop', number: String(SONGS.length + 2), name: 'Stop all audio', type: 'stop', fade: 3, follow: 'none', color: '#95a5a6',
-    notes: 'A Stop cue: fades out anything still playing. Stop, Pause and Resume cues can work on all audio or on one cue.' });
-  cues.push({ id: 'cue-bows', number: String(SONGS.length + 3), name: 'Bows', type: 'light', sceneId: 'sc-bows', fade: 2, follow: 'none', color: '#f39c12', notes: 'Bows. Next cue brings the house lights up.' });
-  cues.push({ id: 'cue-house', number: String(SONGS.length + 4), name: 'House lights', type: 'light', sceneId: 'sc-house', fade: 5, follow: 'none', color: '#95a5a6' });
+  const last = (c) => cues.push({ follow: 'none', ...c, number: String(cues.length + 1) });
+  last({ id: 'cue-pause', name: 'Pause the song', type: 'pause', fade: 2, color: '#95a5a6', notes: 'Try this while a song is playing: the sound fades down, then the song and its lights hold their place. Room for a thank-you.' });
+  last({ id: 'cue-resume', name: 'Carry on', type: 'resume', fade: 2, color: '#95a5a6', notes: 'Picks the song up where it paused and fades the sound back in.' });
+  last({ id: 'cue-stop', name: 'Stop all audio', type: 'stop', fade: 3, color: '#95a5a6', notes: 'A Stop cue: fades out anything still playing. Stop, Pause and Resume cues can work on all audio or on one cue.' });
+  last({ id: 'cue-bows', name: 'Bows', type: 'light', sceneId: 'sc-bows', fade: 2, color: '#f39c12', notes: 'Bows. Next cue brings the house lights up.' });
+  last({ id: 'cue-house', name: 'House lights', type: 'light', sceneId: 'sc-house', fade: 5, color: '#95a5a6', notes: 'That is the whole show. Switch from Edit to Perform at the top to run it again with nothing to change by accident.' });
 
   const btn = (id, label, ref, color, extra = {}) => ({ id, w: 1, h: 1, speed: 1, label, ref, color, mode: 'toggle', fade: 1, key: '', group: '', ...extra });
-  // Live page: small buttons on an 8-column grid. Looks along the top take turns; chases and effects
-  // below run on top of them and follow the playing song's tempo (Follow BPM + Songs set the BPM).
+  // Live page: small buttons on an 8-column grid. Looks along the top take turns; chases (the light bars take one at a
+  // time) and effects below run on top of them and follow the playing song's tempo (Follow BPM + Songs set the BPM).
   const live = {
     bpm: 120, columns: 8, size: 'small', touchExclusive: true, backFade: 2, followAll: true, songBpm: true,
     buttons: [
@@ -343,15 +445,18 @@ export function buildShow({ durations }) {
       ...SONGS.map((song, i) => btn(`lb-c${i + 1}`, song.name, `s${i + 1}-chorus`, hex(song.colours[1]), { group: 'look', row: 0, col: i + 1 })),
       btn('lb-bows', 'Bows', 'sc-bows', hex(WARM), { group: 'look', row: 0, col: 5 }),
       btn('lb-house', 'House', 'sc-house', '#ffffff', { group: 'look', row: 0, col: 6 }),
-      btn('lb-rainbow', 'Rainbow', 'fx:ef-rainbow', '#9b59b6', { w: 2, row: 2, col: 0 }),
-      btn('lb-colswap', 'Colour swap', 'chase:ch-colswap', '#ff00c8', { row: 2, col: 2 }),
-      btn('lb-light', 'Lightning', 'fx:ef-lightning', '#dfe8ff', { mode: 'flash', fade: 0, row: 2, col: 4 }),
-      btn('lb-strobe', 'Strobe', 'fx:ef-strobe', '#ffffff', { mode: 'flash', fade: 0, row: 2, col: 5 }),
-      btn('lb-hit', 'Blinders', 'sc-hit', '#f1c40f', { mode: 'flash', fade: 0, w: 2, row: 2, col: 6 }),
-      btn('lb-mvstrobe', 'Mover strobe', 'mode:Strobe slow to fast', '#c08a00', { row: 3, col: 4, modeLevel: 0.6, fade: 0 }),
-      btn('lb-mvcrowd', 'Aim at crowd', 'mv-crowd', '#8a8a80', { group: 'aim', row: 4, col: 0 }),
-      btn('lb-mvfan', 'Aim fanned', 'mv-fan', '#8a8a80', { group: 'aim', row: 4, col: 1 }),
-      btn('lb-mvcentre', 'Aim centre', 'mv-centre', '#8a8a80', { group: 'aim', row: 4, col: 2 }),
+      // Row 1 stays empty: touching buttons take turns, and a chase must not switch the song's look off.
+      ...Object.entries(LIVE_CHASES).map(([key, label], i) => btn(`lb-${key}`, label, `chase:ch-${key}`, looks.chases.find((c) => c.id === `ch-${key}`).color, { group: 'bars', row: 2, col: i })),
+      btn('lb-twinkle', 'Twinkle', 'fx:ef-twinkle', '#a0f0ff', { row: 2, col: 7 }),
+      btn('lb-rainbow', 'Rainbow', 'fx:ef-rainbow', '#9b59b6', { w: 2, row: 3, col: 0 }),
+      btn('lb-colswap', 'Colour swap', 'chase:ch-colswap', '#ff00c8', { row: 3, col: 2 }),
+      btn('lb-light', 'Lightning', 'fx:ef-lightning', '#dfe8ff', { mode: 'flash', fade: 0, row: 3, col: 4 }),
+      btn('lb-strobe', 'Strobe', 'fx:ef-strobe', '#ffffff', { mode: 'flash', fade: 0, row: 3, col: 5 }),
+      btn('lb-hit', 'Blinders', 'sc-hit', '#f1c40f', { mode: 'flash', fade: 0, w: 2, row: 3, col: 6 }),
+      btn('lb-mvstrobe', 'Mover strobe', 'mode:Strobe slow to fast', '#c08a00', { row: 4, col: 4, modeLevel: 0.6, fade: 0 }),
+      btn('lb-mvcrowd', 'Aim at crowd', 'mv-crowd', '#8a8a80', { group: 'aim', row: 5, col: 0 }),
+      btn('lb-mvfan', 'Aim fanned', 'mv-fan', '#8a8a80', { group: 'aim', row: 5, col: 1 }),
+      btn('lb-mvcentre', 'Aim centre', 'mv-centre', '#8a8a80', { group: 'aim', row: 5, col: 2 }),
     ],
   };
 
@@ -387,7 +492,9 @@ function main() {
     return probeDuration(f);
   });
   const show = buildShow({ durations });
-  writeFileSync(path.join(DEMO, DEMO_FILE), `${JSON.stringify(show, null, 2)}\n`);
+  // short lists (a chase's steps, a light's channels, a point) stay on one line
+  const json = JSON.stringify(show, null, 2).replace(/[[{]\s+(?:(?:"(?:t|v|db|fx|sec)": )?(?:"[^"\n]*"|-?[\d.]+|null),?\s+)+[\]}]/g, (x) => x.replace(/\s+/g, ' '));
+  writeFileSync(path.join(DEMO, DEMO_FILE), `${json}\n`);
   const evs = show.cues.reduce((n, c) => n + (c.events || []).length, 0);
   console.log(`Wrote demo/${DEMO_FILE}: ${show.cues.length} cues, ${show.fixtures.length} lights, ${show.scenes.length} scenes, ${show.chases.length} chases, ${show.effects.length} effects, ${evs} timeline events`);
 }
