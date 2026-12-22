@@ -2,9 +2,11 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const verArg = process.argv.find((a) => a.startsWith('--msp-version='));
+const stableArg = process.argv.find((a) => a.startsWith('--msp-stable='));
 
 contextBridge.exposeInMainWorld('msp', {
   version: verArg ? verArg.split('=')[1] : '',
+  stableVersion: stableArg ? stableArg.split('=')[1] : '', // the stable version when this one was built
   openAudioDialog: () => ipcRenderer.invoke('dialog:open-audio'),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
   loadPeaks: (p) => ipcRenderer.invoke('peaks:load', p),
@@ -34,6 +36,9 @@ contextBridge.exposeInMainWorld('msp', {
   revealLog: () => ipcRenderer.invoke('log:reveal'),
   bugPreview: (opts) => ipcRenderer.invoke('bug:preview', opts),
   bugSend: (opts) => ipcRenderer.invoke('bug:send', opts),
+  usageAvailable: () => ipcRenderer.invoke('usage:available'),
+  usagePing: () => ipcRenderer.invoke('usage:ping'),
+  usageOff: () => ipcRenderer.invoke('usage:off'),
   bugCopy: (report) => ipcRenderer.invoke('bug:copy', report),
   onDmxStatus: (cb) => ipcRenderer.on('dmx:status-changed', (_e, st) => cb(st)),
   sendDmxFrame: (u8) => ipcRenderer.send('dmx:frame', u8),
@@ -44,8 +49,8 @@ contextBridge.exposeInMainWorld('msp', {
   backupDir: () => ipcRenderer.invoke('backup:dir'),
   revealBackups: () => ipcRenderer.invoke('backup:reveal'),
   readShow: (p) => ipcRenderer.invoke('show:read', p),
-  latestRelease: () => ipcRenderer.invoke('update:latest'),
-  installUpdate: () => ipcRenderer.invoke('update:install'),
+  latestRelease: (beta) => ipcRenderer.invoke('update:latest', beta),
+  installUpdate: (beta) => ipcRenderer.invoke('update:install', beta),
   onUpdateProgress: (fn) => ipcRenderer.on('update:progress', (_e, p) => fn(p)),
   remoteStart: (opts) => ipcRenderer.invoke('remote:start', opts),
   remoteStop: () => ipcRenderer.invoke('remote:stop'),

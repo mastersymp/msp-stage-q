@@ -117,6 +117,7 @@
         <div class="toolbar" id="tl-toolbar">
           <div class="seg tl-view hidden" id="tl-view"><button data-view="wave" class="on" title="Show the waveform and lighting (I)">Waveform</button><button data-view="auto" class="lighting-only" title="Draw lines that move the volume, brightness, colours or moving heads through the song">Automation</button><button data-view="info" title="Show the cue info (I)">Cue info</button></div>
           <strong id="tl-title">Lighting timeline</strong>
+          <label id="tl-length-wrap" title="How long this lighting cue plays. Clear it to go back to a plain fade.">Length <input id="tl-length" type="text" class="tm" /></label>
           <span class="muted" id="tl-hint">Click to set cursor (or seek while playing) · double-click to add a look · drag markers · right-click for more · ⌘-scroll zooms</span>
           <div class="spacer"></div>
           <label>Look <select id="tl-scene"></select></label>
@@ -138,9 +139,9 @@
           </select>
           <button id="tl-hide" title="Hide this panel (waveform and cue info) so the cue list fills the page">Hide panel</button>
         </div>
-        <div id="tl-wrap"><div id="auto-list"></div><canvas id="tl-canvas"></canvas></div>
+        <div id="tl-wrap"><div id="auto-list"></div><canvas id="tl-canvas"></canvas><button id="tl-give-length" class="hidden" title="Give this lighting cue a length, so it plays looks, chases, effects and automation along a timeline">+ Add a timeline</button></div>
         <div id="insp-slot-swap"></div>
-        <div id="tl-events-scroll"><table id="tl-events"><thead><tr><th>Time</th><th>Look / chase / effect</th><th>Fade (s)</th><th>Length (s)</th><th></th></tr></thead><tbody></tbody></table></div>
+        <div id="tl-events-scroll"><table id="tl-events"><thead><tr><th>Time</th><th>Look / chase / effect</th><th>Fade in (s)</th><th title="Chases and effects only. The link keeps both fades equal.">Fade out (s)</th><th>Length (s)</th><th></th></tr></thead><tbody></tbody></table></div>
         <div id="insp-slot-under"></div>
       </div>
       <div id="insp-slot-bottom"></div>

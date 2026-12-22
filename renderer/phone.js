@@ -198,7 +198,7 @@ export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp,
         setText(tm, `${w.kind === 'pre' ? 'wait' : 'next in'} ${Math.max(0, w.left - (now - receivedAt) / 1000).toFixed(1)}s`);
       } else {
         barEl.style.width = '0';
-        setText(tm, c && c.length ? (c.type === 'audio' ? fmt(c.length) : `${c.length}s`) : '');
+        setText(tm, c && c.length ? (c.type === 'audio' || c.timed ? fmt(c.length) : `${c.length}s`) : '');
       }
     }
     drawPlaying(now);

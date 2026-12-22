@@ -5,10 +5,12 @@ const fs = require('fs/promises');
 const { DmxOutputManager } = require('./src/dmx-output');
 const { DmxRig } = require('./src/dmx-rig');
 const updater = require('./src/updater');
+const channels = require('./channels.json');
 const peakCache = require('./src/peak-cache');
 const showFolder = require('./src/show-folder');
 const { Logger } = require('./src/logger');
 const bugReport = require('./src/bug-report');
+const { UsageCount } = require('./src/usage-count');
 const { RemoteServer } = require('./src/remote-server');
 const { RecentShows, checkShow } = require('./src/recent-shows');
 const QRCode = require('qrcode');
@@ -50,9 +52,12 @@ function createWindow() {
       nodeIntegration: false,
       // A show must keep running (audio + DMX) when the window is in the background.
       backgroundThrottling: false,
-      additionalArguments: [`--msp-version=${app.getVersion()}`],
+      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`],
     },
   });
+  // The window only ever shows StageQ itself; web links open in the browser (shell:open-external).
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.on('render-process-gone', (_e, d) => log('error', 'crash', `window stopped: ${d.reason} (exit ${d.exitCode})`));
   win.on('unresponsive', () => log('warn', 'app', 'window not responding'));
@@ -424,6 +429,20 @@ ipcMain.handle('bug:send', async (_e, { what, includeLog, dmx: dmxText, contact 
   return res;
 });
 ipcMain.handle('bug:copy', (_e, report) => { clipboard.writeText(String(report || '')); return true; });
+// ---------- Counting computers that use StageQ (src/usage-count.js) ----------
+// Only the installed app counts. While developing / testing, MSP_USAGE_URL can point at a local test server.
+function usageUrl() {
+  const dev = !app.isPackaged && process.env.MSP_USAGE_URL;
+  const url = app.isPackaged ? bugReport.BUG_REPORT_URL : dev;
+  return bugReport.isAllowedUrl(url, { allowLocal: !!dev }) ? url : '';
+}
+const usage = new UsageCount(path.join(app.getPath('userData'), 'usage-count.json'));
+// No cookies: Google would otherwise be able to recognise the computer by them.
+const fetchNoCookies = (url, opts) => net.fetch(url, { ...opts, credentials: 'omit' });
+ipcMain.handle('usage:available', () => !!usageUrl());
+ipcMain.handle('usage:ping', () => (usageUrl() ? usage.ping({ fetchFn: fetchNoCookies, url: usageUrl(), version: app.getVersion() }) : 'off'));
+ipcMain.handle('usage:off', () => usage.off());
+
 ipcMain.on('dmx:frame', (_e, data) => dmx.setFrame(data));
 
 ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
@@ -470,12 +489,10 @@ ipcMain.handle('backup:open', async () => {
 ipcMain.handle('backup:dir', () => backupDir());
 
 // Latest release info for the in-app update alert (fetched here so the page's CSP stays closed).
-ipcMain.handle('update:latest', async () => {
+ipcMain.handle('update:latest', async (_e, beta) => {
   try {
-    const r = await net.fetch('https://api.github.com/repos/mastersymp/msp-stage-q/releases/latest', { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'MSP-StageQ' } });
-    if (!r.ok) return { error: `GitHub said ${r.status}` };
-    const j = await r.json();
-    return { tag_name: j.tag_name, html_url: j.html_url };
+    const { release, stable, newest } = await updater.findRelease(net, !!beta);
+    return { tag_name: release.tag_name, html_url: release.html_url, prerelease: !!release.prerelease, stable: stable.tag_name, newestBeta: newest && newest.prerelease ? { tag_name: newest.tag_name, html_url: newest.html_url } : null };
   } catch (e) { return { error: String(e && e.message || e) }; }
 });
 ipcMain.handle('backup:reveal', () => shell.openPath(backupDir()));
@@ -483,12 +500,12 @@ ipcMain.handle('backup:reveal', () => shell.openPath(backupDir()));
 // In-app update: download the new version (no quarantine, so no Terminal step on a Mac),
 // then quit and let the new version take this one's place and start.
 let updating = false;
-ipcMain.handle('update:install', async (e) => {
+ipcMain.handle('update:install', async (e, beta) => {
   if (updating) return { error: 'An update is already downloading.' };
   updating = true;
   try {
     const u = await updater.prepareUpdate({
-      net, currentVersion: app.getVersion(), exePath: app.getPath('exe'), isPackaged: app.isPackaged, isNewer: updater.isNewer,
+      net, currentVersion: app.getVersion(), exePath: app.getPath('exe'), isPackaged: app.isPackaged, beta: !!beta,
       onProgress: (p) => { try { e.sender.send('update:progress', p); } catch { /* */ } },
     });
     log('info', 'update', `installing ${u.version} (from ${app.getVersion()})`);

@@ -104,7 +104,14 @@ app.whenReady().then(async () => {
       m.S.selectedCueId = c.id; m.renderAll(); })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/before.png', img.toPNG()));
     const hv = await js(`document.getElementById('hdr-ver').textContent`);
-    check('version shown under the header logo', hv === `v${app.getVersion()}`, hv);
+    check('version shown under the header logo', hv.replace('Beta', '') === `v${app.getVersion()}`, hv);
+    // The label follows the last known stable version (set here, so the check doesn't depend on GitHub).
+    const ch = await js(`(() => { const k = 'msp-stable-version', old = localStorage.getItem(k), t = (v) => { localStorage.setItem(k, v); return window.__msp.isBeta(); };
+      const r = [t(window.msp.stableVersion), t('v' + window.msp.version)]; if (old) localStorage.setItem(k, old); else localStorage.removeItem(k); return r; })()`);
+    const bn = await js(`(() => { const o = window.__msp.offerBeta, b = { tag_name: 'v99.0.0', html_url: '' }, bar = document.getElementById('notice-bar');
+      const r = [o(b, false), bar.textContent.includes('v99.0.0'), o(b, false), o({ tag_name: 'v0.1.0' }, true)]; bar.classList.add('hidden'); return r; })()`);
+    check('a new beta is announced once', JSON.stringify(bn) === '[true,true,false,false]', JSON.stringify(bn));
+    check('Beta label until this version is stable', ch[0] === (app.getVersion() !== require('../channels.json').stable) && ch[1] === false, JSON.stringify(ch));
     await js(`window.__msp.go()`);
     await sleep(400);
     check('before first event lights are off', last && last[1] === 0, last && `[${last[0]},${last[1]},${last[3]}]`);
@@ -455,7 +462,7 @@ app.whenReady().then(async () => {
       check('a pause cue duplicates with its own identity', dup.n === n0 + 1 && !dup.same && dup.type === 'pause' && dup.indep, JSON.stringify(dup));
       await js(`window.__msp.mutate(() => { window.__msp.S.show.cues.splice(2, 1); })`);
       // play the song, pause it with its pause cue, fire a light cue, then resume: it takes the lights back
-      await js(`(() => { const m = window.__msp; m.mutate(() => { m.S.show.cues.push({ id: 'lc_blue', number: '99', name: 'Blue', type: 'light', sceneId: 'blue', fade: 0, follow: 'none' }); }); m.fireCue(m.S.show.cues[0]); })()`);
+      await js(`(() => { const m = window.__msp; m.mutate(() => { m.S.show.cues[1].fade = 0; m.S.show.cues[2].fade = 0; m.S.show.cues.push({ id: 'lc_blue', number: '99', name: 'Blue', type: 'light', sceneId: 'blue', fade: 0, follow: 'none' }); }); m.fireCue(m.S.show.cues[0]); })()`);
       await sleep(1200);
       await js(`window.__msp.fireCue(window.__msp.S.show.cues[1])`);
       await sleep(100);
@@ -470,6 +477,20 @@ app.whenReady().then(async () => {
       await sleep(300);
       const back = await js(`(() => { const m = window.__msp, r = m.S.runs.get('${song}'); return { src: m.S.lightSource.type, owner: m.S.lightSource.cueId, paused: r && r.paused, pos: r && m.audio.position(r) }; })()`);
       check('while paused a light cue takes the lights; resume takes them back from the same place', took !== 'timeline' && back.src === 'timeline' && back.owner === song && !back.paused && back.pos >= p2.pos && back.pos < p2.pos + 0.6, JSON.stringify({ took, back, was: p2.pos }));
+      // with fades: the pause cue fades the song down, then pauses; the resume cue fades it back up
+      await js(`window.__msp.mutate(() => { const c = window.__msp.S.show.cues; c[1].fade = 0.6; c[2].fade = 0.6; })`);
+      await js(`window.__msp.fireCue(window.__msp.S.show.cues[1])`);
+      await sleep(250);
+      const f1 = await js(`(() => { const r = window.__msp.S.runs.get('${song}'); return { pausing: !!r.pausing, paused: !!r.paused, g: r.hold.gain.value }; })()`);
+      await sleep(700);
+      const f2 = await js(`(() => { const m = window.__msp, r = m.S.runs.get('${song}'); return { paused: !!r.paused, pos: m.audio.position(r), g: r.hold.gain.value }; })()`);
+      await js(`window.__msp.fireCue(window.__msp.S.show.cues[2])`);
+      await sleep(250);
+      const f3 = await js(`(() => { const r = window.__msp.S.runs.get('${song}'); return { paused: !!r.paused, g: r.hold.gain.value }; })()`);
+      await sleep(700);
+      const f4 = await js(`(() => { const r = window.__msp.S.runs.get('${song}'); return { paused: !!r.paused, g: r.hold.gain.value }; })()`);
+      const fi = await js(`(() => { const m = window.__msp; m.S.selectedCueId = m.S.show.cues[1].id; m.renderAll(); return { label: [...document.querySelectorAll('#inspector label')].map((l) => l.textContent.trim()).find((t) => /^Fade out/.test(t)) || '', tl: m.timeline.blank && m.timeline.blank.ramp }; })()`);
+      check('pause and resume cues fade: down then pause, back up on resume', f1.pausing && !f1.paused && f1.g < 0.95 && f2.paused && f2.g < 0.05 && !f3.paused && f3.g > 0.05 && f3.g < 0.95 && f4.g > 0.95 && !!fi.label && fi.tl === 'down', JSON.stringify({ f1, f2, f3, f4, fi }));
       await js(`(() => { const m = window.__msp; m.stopAll(0); m.mutate(() => { m.S.show.cues = m.S.show.cues.filter((c) => c.type === 'audio' || c.id === '__keep'); m.S.selectedCueId = m.S.show.cues[0].id; }); })()`);
       await sleep(300);
       // click the clock: remaining time shows big
@@ -531,6 +552,13 @@ app.whenReady().then(async () => {
     // ---- Fixture library
     await js(`document.querySelector('#tabs button[data-tab="patch"]').click()`);
     await sleep(600);
+    const libAll = await js(`(() => { const s = document.querySelector('#lib-results'), o = s.options;
+      s.scrollTop = s.scrollHeight; const last = o[o.length - 1], r = last.getBoundingClientRect(), b = s.getBoundingClientRect();
+      return { rows: o.length, count: document.querySelector('#lib-count').textContent, last: last.textContent, seen: r.height > 0 && r.top >= b.top && r.bottom <= b.bottom + 1 }; })()`);
+    await sleep(600);
+    libAll.stays = await js(`(() => { const s = document.querySelector('#lib-results'); return s.scrollTop > 0 && s.scrollTop + s.clientHeight >= s.scrollHeight - 2; })()`);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/patch-library-end.png', img.toPNG()));
+    check('fixture library lists every fixture, down to the last', libAll.rows > 300 && libAll.count === `${libAll.rows} of ${libAll.rows} fixtures` && libAll.seen && libAll.stays, JSON.stringify(libAll));
     await js(`(() => { const q = document.querySelector('#lib-q'); q.value = 'chauvet slimpar'; q.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await sleep(600);
     const libInfo = await js(`({ count: document.querySelector('#lib-count').textContent, first: document.querySelector('#lib-results').value })`);
@@ -575,6 +603,69 @@ app.whenReady().then(async () => {
     await sleep(300);
     const picked = await js(`(() => { const sel = document.querySelector('#fixture-cards .fx-card[data-fx="fx1"] select.frange[data-ch="3"]'); if (!sel) return 'no menu'; sel.value = '1'; sel.dispatchEvent(new Event('change', { bubbles: true })); return window.__msp.S.show.scenes.find((x) => x.id === 'rtest').values.fx1[3]; })()`);
     check('channel value ranges: typed on Patch, picked from a menu in the look', rg === '{"3":[[0,10,"Off"],[11,255,"Strobe slow to fast"]]}' && picked === 133, `${rg} -> ${picked}`);
+    // Colour wheel: drag it to colour the ticked fixtures; sections of a light bar; folded colour faders.
+    await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => {
+      S.show.fixtures.push({ id: 'cwbar', name: 'Light bar', profile: 'custom', address: 200, channels: ['Dimmer', 'Strobe', ...Array(4).fill(['Red', 'Green', 'Blue', 'White']).flat()] });
+      S.show.fixtures.push({ id: 'cwuv', name: 'Six colour par', profile: 'rgbwauv', address: 230 });
+      S.show.fixtures.push({ id: 'cwdim', name: 'Plain dimmer', profile: 'dimmer', address: 240 });
+      S.show.scenes.push({ id: 'cwtest', name: 'Wheel test', color: '#888888', values: {} }); });
+      S.selectedSceneId = 'cwtest'; S.selectedFixtures.clear(); document.querySelector('#tabs button[data-tab="scenes"]').click(); m.renderAll(); })()`);
+    await sleep(300);
+    const cwVals = () => js(`JSON.parse(JSON.stringify(window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values))`);
+    const cwTick = (id) => js(`document.querySelector('#fixture-cards .fx-card[data-fx="${id}"] .fx-sel').click()`);
+    // real mouse input: x and y are -1 to 1 across the wheel
+    const cwDrag = async (pts) => {
+      const r = await js(`(() => { const el = document.querySelector('.cw-wheel'); el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }; })()`);
+      const at = ([x, y]) => ({ x: Math.round(r.x + x * r.r), y: Math.round(r.y + y * r.r) });
+      win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...at(pts[0]) });
+      for (const p of pts) { win.webContents.sendInputEvent({ type: 'mouseMove', button: 'left', modifiers: ['leftButtonDown'], ...at(p) }); await sleep(40); }
+      win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...at(pts[pts.length - 1]) });
+      await sleep(120);
+    };
+    await cwDrag([[0, -0.9]]);
+    check('colour wheel does nothing until a fixture is ticked', Object.keys(await cwVals()).length === 0);
+    for (const id of ['fx1', 'cwbar', 'cwuv', 'cwdim']) await cwTick(id);
+    const undo0 = await js(`window.__msp.S.undo.length`);
+    await cwDrag([[0, 0], [0.4, 0.3], [0, -1.2]]); // ends past the edge, straight up: pure red
+    const red = await cwVals();
+    check('dragging the colour wheel colours every ticked fixture and every section, as one undo step',
+      red.fx1[1] === 255 && red.fx1[2] === 0 && red.cwbar[0] === 255 && [2, 6, 10, 14].every((i) => red.cwbar[i] === 255 && red.cwbar[i + 1] === 0 && red.cwbar[i + 3] === 0)
+      && red.cwuv[0] === 255 && red.cwuv[4] === 0 && !red.cwdim && (await js(`window.__msp.S.undo.length`)) === undo0 + 1, JSON.stringify(red));
+    await js(`document.querySelector('.cw-secs [data-sec="1"]').click()`);
+    await cwDrag([[0, 0]]); // the middle: white
+    const sec = await cwVals();
+    check('picking a section colours only that section, white on its white LED', sec.cwbar[6] === 0 && sec.cwbar[9] === 255 && sec.cwbar[2] === 255 && sec.cwbar[5] === 0 && sec.fx1[1] === 255 && sec.fx1[2] === 0, JSON.stringify(sec));
+    await js(`document.querySelector('.cw-secs [data-sec="all"]').click()`);
+    const cwUi = await js(`(async () => {
+      const hex = document.querySelector('.cw-hex'); hex.value = '#0000ff'; hex.dispatchEvent(new Event('change', { bubbles: true }));
+      const uv = document.querySelector('.cw-x[data-x="UV"]'); uv.value = '90'; uv.dispatchEvent(new Event('input', { bubbles: true })); uv.dispatchEvent(new Event('change', { bubbles: true }));
+      const bar = () => document.querySelector('.fx-card[data-fx="cwbar"]'), shown = () => [...bar().querySelectorAll('.fader')].filter((f) => f.offsetParent).length;
+      const folded = shown(); bar().querySelector('.fx-every').click(); const open = shown(); bar().querySelector('.fx-every').click();
+      return { folded, open, again: shown(), hex: document.querySelector('.cw-hex').value, secs: [...bar().querySelectorAll('.cw-secs i')].map((i) => i.style.background), note: document.querySelector('.cw-note').textContent, par: [...document.querySelectorAll('.fx-card[data-fx="fx1"] .fader')].filter((f) => f.offsetParent).length };
+    })()`);
+    const blue = await cwVals();
+    check('typed colour code and UV slider; a light bar shows one set of colour faders, or all 16', blue.fx1[3] === 255 && blue.fx1[1] === 0 && blue.cwuv[2] === 255 && blue.cwuv[5] === 90 && cwUi.folded === 6 && cwUi.open === 18 && cwUi.again === 6
+      && cwUi.par === 4 && cwUi.hex === '#0000ff' && cwUi.secs.length === 4 && cwUi.secs.every((c) => c === 'rgb(0, 0, 255)') && /1 of the 4/.test(cwUi.note), JSON.stringify(cwUi));
+    const tog = await js(`(() => { const v = () => ({ ...window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values.cwbar });
+      const card = () => document.querySelector('.fx-card[data-fx="cwbar"]');
+      const move = (name, n) => { const f = [...card().querySelectorAll('.fader')].find((x) => x.offsetParent && x.dataset.name === name), r = f.querySelector('input[type=range]'); r.value = n; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); };
+      const text = (name) => [...card().querySelectorAll('.fader')].find((x) => x.offsetParent && x.dataset.name === name).querySelector('.fval').textContent;
+      move('Red', 77); const all = v();
+      card().querySelector('[data-sec="2"]').click(); move('Red', 200); const one = v(), t1 = text('Red');
+      card().querySelector('[data-sec="all"]').click(); const t2 = text('Red');
+      return { all: [2, 6, 10, 14].map((i) => all[i]), one: [2, 6, 10, 14].map((i) => one[i]), t1, t2, par: window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values.fx1[1] }; })()`);
+    check('one fader moves every section of a light bar together; picking a section moves only that one', JSON.stringify(tog) === JSON.stringify({ all: [77, 77, 77, 77], one: [77, 77, 200, 77], t1: '200', t2: 'mixed', par: 77 }), JSON.stringify(tog));
+    await cwDrag([[0, 0], [-0.8, 0.46]]); // back to one colour: blue
+    const cueSel = await js(`window.__msp.S.selectedCueId`);
+    await js(`document.querySelector('.cw-wheel').focus()`);
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Down' });
+    await sleep(150);
+    const nud = await cwVals();
+    check('arrow keys nudge the wheel and nothing else', nud.fx1[3] === 255 && nud.fx1[1] > 0 && nud.fx1[2] > 0 && (await js(`window.__msp.S.selectedCueId`)) === cueSel, JSON.stringify(nud.fx1));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/colour-wheel.png', img.toPNG()));
+    await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^cw/.test(f.id)); S.show.scenes = S.show.scenes.filter((x) => x.id !== 'cwtest'); }); S.selectedFixtures.clear(); S.selectedSceneId = 'rtest'; m.renderAll(); document.querySelector('#tabs button[data-tab="show"]').click(); })()`);
+    await sleep(150);
     // Import a QLC+ fixture file, then add it from the library picker: its value ranges come along.
     const qxf = fs.readFileSync(path.join(__dirname, 'fixtures', 'czgor-par.qxf'), 'utf8');
     await js(`document.querySelector('#tabs button[data-tab="patch"]').click()`);
@@ -653,6 +744,27 @@ app.whenReady().then(async () => {
     })()`);
     check('3D view draws the rig and dragging a mover target aims it', !aim3d.failed && aim3d.items === aim3d.fixtures && aim3d.err < 0.3, JSON.stringify(aim3d));
     check('3D backdrop takes the colour of the light on it', !!aim3d.spill && aim3d.spill[0] > 0.005 && aim3d.spill[0] > aim3d.spill[2] * 1.5, JSON.stringify(aim3d.spill));
+    // A bar with its own colour per section: 3D shows each one, first section on the left, hung or on the floor.
+    const bar3d = await js(`(async () => {
+      const { Stage3D } = await import('./stage3d.js');
+      const c = document.createElement('canvas'); c.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:120px';
+      document.body.appendChild(c);
+      const v = new Stage3D(c, {});
+      const channels = [1, 2, 3, 4].flatMap(() => ['Red', 'Green', 'Blue']);
+      const bar = (id, y) => ({ id, name: id, profile: 'library', address: 1, universe: 1, channels, stage: { x: 0.5, y, shape: 'pixel' } });
+      const frame = new Uint8Array(512); frame[0] = 255; frame[11] = 255; // section 1 red, section 4 blue
+      v.draw([bar('hung', 0.2), bar('floor', 0.95)], frame);
+      const out = {};
+      for (const [id, it] of v.failed ? [] : v.items) {
+        const g = it.lens.geometry, p = g.attributes.position, col = g.attributes.color, last = p.count - 1;
+        const x = (i) => it.root.position.clone().fromBufferAttribute(p, i).applyQuaternion(it.head.quaternion).x;
+        out[id] = { left: x(0) < x(last), first: [col.getX(0), col.getZ(0)], last: [col.getX(last), col.getZ(last)], beams: it.sec.beam.visible && !it.beam.visible };
+      }
+      v.renderer?.dispose(); c.remove();
+      return out;
+    })()`);
+    const barOk = (b) => !!b && b.left && b.beams && b.first[0] > 0.9 && b.first[1] < 0.2 && b.last[0] < 0.2 && b.last[1] > 0.9;
+    check('3D view shows each section of a light bar in its own colour', barOk(bar3d.hung) && barOk(bar3d.floor), JSON.stringify(bar3d));
     // Live page: drag a mover to aim it by hand; it goes out on DMX and Release all hands it back.
     const live = await js(`(async () => {
       const m = window.__msp, S = m.S;
@@ -1041,6 +1153,77 @@ app.whenReady().then(async () => {
     await sleep(300);
     check('lights hold the automated level when the song ends', last && Math.abs(last[0] - au.dmx[0]) <= 1, last && `[${last[0]}]`);
     await js(`(() => { const m = window.__msp, i = m.S.show.cues.findIndex((x) => x.type === 'audio'); m.setTlView('wave'); m.mutate(() => { m.S.show.cues[i] = ${au.keep}; }); })()`);
+    // A lighting cue with a length: made from the page, plays its looks and automation, holds the end, then follows on.
+    const tl1 = await js(`(async () => {
+      const m = window.__msp, S = m.S, tl = m.timeline, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      m.stopAll(0);
+      m.mutate(() => { S.show.cues.push({ id: 'tlA', number: '80', name: 'Timed', type: 'light', sceneId: 'red', fade: 0, follow: 'none' }, { id: 'tlB', number: '81', name: 'Next', type: 'light', sceneId: 'blue', fade: 0, follow: 'none' }); S.selectedCueId = 'tlA'; });
+      m.setTlView('wave'); await wait(200);
+      const c = () => S.show.cues.find((x) => x.id === 'tlA');
+      const out = {};
+      await m.fireCue(c()); await wait(100);
+      out.plain = S.runs.size === 0 && S.look[1] === 255 && S.look[3] === 0;
+      document.querySelector('#tl-give-length').click(); await wait(100);
+      out.len = c().length; out.canvas = tl.silent && tl.duration;
+      const inp = document.querySelector('#tl-length'); inp.value = '4'; inp.dispatchEvent(new Event('change')); inp.blur(); await wait(200);
+      out.typed = c().length;
+      const cv = tl.canvas, r = cv.getBoundingClientRect();
+      const at = (t, y) => ({ bubbles: true, cancelable: true, clientX: r.left + tl.tx(t), clientY: r.top + y, button: 0 });
+      S.tlScene = 'blue'; S.tlSceneUser = true;
+      cv.dispatchEvent(new MouseEvent('dblclick', at(2, 60)));
+      out.events = c().events.map((e) => [Math.round(e.time), e.sceneId]);
+      m.mutate(() => { c().events[0].fade = 0; c().lightAuto = [{ id: 'l1', target: 'all', param: 'bright', points: [{ t: 0, v: 1 }, { t: 3, v: 1 }, { t: 4, v: 0.25 }] }]; });
+      m.setTlView('auto'); await wait(200);
+      out.lanes = [...document.querySelectorAll('#auto-list .al-row')].map((x) => x.textContent.trim());
+      return out;
+    })()`);
+    await js(`(async () => { const m = window.__msp, c = m.S.show.cues.find((x) => x.id === 'tlA'); await m.fireCue(c); await new Promise((r) => setTimeout(r, 700)); })()`);
+    tl1.first = last && [last[0], last[1], last[3]];
+    tl1.paused = await js(`(async () => { const m = window.__msp, r = m.S.runs.get('tlA'), wait = (ms) => new Promise((k) => setTimeout(k, ms)); m.pauseCue(m.S.show.cues.find((x) => x.id === 'tlA')); const p = m.audio.position(r); await wait(300); const same = m.audio.position(r) === p; m.audio.seek(r, 2.5); m.resumeCue(m.S.show.cues.find((x) => x.id === 'tlA')); await wait(150); return same; })()`);
+    tl1.second = last && [last[0], last[1], last[3]];
+    await sleep(1800);
+    tl1.end = last && [last[0], last[1], last[3]];
+    tl1.runs = await js(`window.__msp.S.runs.size`);
+    check('a lighting cue without a length is still a plain fade; + Add a timeline gives it one', tl1.plain && tl1.len === 30 && tl1.canvas === 30 && tl1.typed === 4 && JSON.stringify(tl1.events) === '[[2,"blue"]]' && tl1.lanes.length === 1, JSON.stringify(tl1));
+    check('a lighting cue with a length plays its looks and automation, pauses and seeks', JSON.stringify(tl1.first) === '[255,255,0]' && tl1.paused && JSON.stringify(tl1.second) === '[255,0,255]', JSON.stringify(tl1));
+    check('at the end its lights hold the last level until the next change', tl1.runs === 0 && JSON.stringify(tl1.end) === '[64,0,255]', JSON.stringify(tl1.end));
+    const tl2 = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const c = (id) => S.show.cues.find((x) => x.id === id), out = {};
+      m.mutate(() => { c('tlA').follow = 'follow'; });
+      await m.fireCue(c('tlA')); await wait(200); await m.fireCue(c('tlB')); await wait(100);
+      out.taken = S.runs.size === 0 && S.look[3] === 255;
+      m.mutate(() => { c('tlB').sceneId = 'red'; });
+      await m.fireCue(c('tlA'), 3.8); await wait(500);
+      out.follow = S.runs.size === 0 && S.look[1] === 255 && S.look[3] === 0;
+      await m.fireCue(c('tlA')); await wait(100);
+      m.mutate(() => { c('tlA').length = 9; }); m.undo(); out.undoRuns = S.runs.get('tlA')?.end;
+      m.stopAll(2); out.stopped = S.runs.size === 0;
+      m.setTlView('wave');
+      m.mutate(() => { S.show.cues = S.show.cues.filter((x) => !['tlA', 'tlB'].includes(x.id)); S.selectedCueId = S.show.cues[0].id; });
+      return out;
+    })()`);
+    check('another cue taking the lights ends it; auto-follow fires at the end of its length; stop all stops it', tl2.taken && tl2.follow && tl2.undoRuns === 4 && tl2.stopped, JSON.stringify(tl2));
+    // Chase and effect blocks: fade in and fade out, linked until you split them.
+    const bf = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const c = S.show.cues.find((x) => x.type === 'audio'), keep = JSON.stringify(c.events || []);
+      if (!S.show.effects.length) m.mutate(() => { S.show.effects.push({ id: 'bfx', name: 'Bfx', type: 'pulse', fixtures: [] }); });
+      m.setTlView('wave');
+      m.mutate(() => { S.selectedCueId = c.id; c.events = [{ id: 'bf', time: 0, kind: 'effect', refId: S.show.effects[0].id, fade: 1, length: 4 }]; }); await wait(100);
+      const ev = () => S.show.cues.find((x) => x.id === c.id).events[0];
+      const set = (f, v) => { const i = document.querySelector('#tl-events [data-ef="' + f + '"]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); };
+      const link = () => document.querySelector('#tl-events .fade-link').click();
+      const shot = () => [ev().fade, ev().fadeOut ?? null];
+      const out = [];
+      set('fadeOut', '2'); out.push(shot());
+      link(); out.push(shot());
+      set('fadeOut', '0.5'); out.push(shot());
+      link(); out.push(shot());
+      m.mutate(() => { S.show.cues.find((x) => x.id === c.id).events = JSON.parse(keep); });
+      return JSON.stringify(out);
+    })()`);
+    check('chase and effect blocks: linked fades change together, unlinked ones on their own', bf === '[[2,null],[2,2],[2,0.5],[2,null]]', bf);
     // More than one universe, all through the pages: add one, patch lights onto it, connect, light it.
     const mu = await js(`(async () => {
       const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms)), $ = (q) => document.querySelector(q);
@@ -1098,6 +1281,36 @@ app.whenReady().then(async () => {
     check('a second universe: add it on Patch, patch lights at the same addresses, no clash', !mu.selBefore && mu.size1 === 512 && mu.addr === '1' && JSON.stringify(mu.ups) === '[[2,1],[2,5],[2,9]]' && /Universe 2: 12 of 512/.test(mu.used) && !mu.clash && JSON.stringify(mu.more) === '[["artnet","127.0.0.1",1]]', muText);
     check('each universe goes out on its own, the monitor shows either, blackout covers both', mu.after[0] === 'Connected' && mu.after[1] === 'Connected' && mu.after[2] === 'DMX: 2 universes' && mu.size2 === 1024 && mu.u1[0] === 200 && mu.u1[1] === 100 && JSON.stringify(mu.u2) === '[255,0,0,99]' && JSON.stringify(mu.monitor) === '["255","","","99"]' && mu.black[0] === 0 && mu.menu === 2, muText);
     check('a two-universe show reopens as saved, and an older show goes back to one', JSON.stringify(mu.reopened) === '[1,1024,3]' && JSON.stringify(mu.old) === '[0,512]', muText);
+    // Counting computers: a notice first, nothing sent until it's answered or while a cue runs, then one anonymous message a day.
+    check('no usage notice in a development run', await js(`(async () => { const m = window.__msp; document.querySelector('#notice-bar').classList.add('hidden'); await m.usageTick(); return document.querySelector('#notice-bar').classList.contains('hidden'); })()`));
+    process.env.MSP_USAGE_URL = `${process.env.MSP_BUG_URL}?usage`;
+    const inboxBefore = bugInbox.length;
+    const us1 = await js(`(async () => {
+      const m = window.__msp; const bar = document.querySelector('#notice-bar'); const shown = () => !bar.classList.contains('hidden') && bar.dataset.id === 'usage';
+      m.stopAll(0); for (let i = 0; i < 30 && m.S.runs.size; i++) await new Promise((r) => setTimeout(r, 100));
+      m.S.runs.set('e2e-fake', {}); await m.usageTick(); const whilePlaying = shown(); m.S.runs.delete('e2e-fake');
+      await m.usageTick();
+      return { whilePlaying, shown: shown(), text: bar.textContent };
+    })()`);
+    await sleep(300);
+    fs.writeFileSync('/tmp/msp-e2e/usage-notice.png', (await win.webContents.capturePage()).toPNG());
+    const sentEarly = bugInbox.length - inboxBefore;
+    const us2 = await js(`(async () => {
+      const m = window.__msp; const bar = document.querySelector('#notice-bar');
+      [...bar.querySelectorAll('button')].find((b) => b.textContent === 'OK').click();
+      await new Promise((r) => setTimeout(r, 1000)); await m.usageTick();
+      document.querySelector('#tabs button[data-tab="settings"]').click(); await new Promise((r) => setTimeout(r, 500));
+      const box = document.querySelector('#pref-usageCount'); const on = box.checked; box.scrollIntoView({ block: 'center' });
+      return { hidden: bar.classList.contains('hidden'), on };
+    })()`);
+    await sleep(200);
+    fs.writeFileSync('/tmp/msp-e2e/usage-setting.png', (await win.webContents.capturePage()).toPNG());
+    const sentUse = bugInbox.slice(inboxBefore);
+    const idFile = path.join(app.getPath('userData'), 'usage-count.json'); const hadId = fs.existsSync(idFile);
+    const offPref = await js(`(async () => { document.querySelector('#pref-usageCount').click(); await new Promise((r) => setTimeout(r, 300)); await window.__msp.usageTick(); return window.__msp.prefs.usageCount; })()`);
+    delete process.env.MSP_USAGE_URL;
+    check('usage count: notice first, not while a cue runs, then one anonymous message', !us1.whilePlaying && us1.shown && sentEarly === 0 && us2.hidden && us2.on && sentUse.length === 1 && Object.keys(sentUse[0]).sort().join() === 'id,kind,platform,version', JSON.stringify({ us1, us2, sentEarly, sentUse }));
+    check('usage count: turning it off sends nothing more and deletes the id', offPref === false && hadId && !fs.existsSync(idFile) && bugInbox.length === inboxBefore + 1);
     // In-app update: wired up end to end (a dev run can't install, so it must say so and offer the download page).
     const up = await js(`(async () => {
       const m = window.__msp; const was = m.S.dirty; m.S.dirty = false;

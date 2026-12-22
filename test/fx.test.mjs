@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chaseLevels, applyEffect, applyTimelineLayers, tapTempo, newChase, newEffect } from '../renderer/fx.js';
+import { chaseLevels, applyEffect, applyTimelineLayers, blockFades, tapTempo, newChase, newEffect } from '../renderer/fx.js';
 
 const fixtures = [
   { id: 'a', name: 'A', profile: 'drgb', address: 1 },
@@ -95,4 +95,15 @@ test('Follow BPM makes every chase / effect use the master BPM', () => {
   assert.equal(tempoOf({ bpm: 90, useTempo: false }, 128, false), 90);
   assert.equal(tempoOf({ bpm: 90, useTempo: true }, 128, false), 128);
   assert.equal(tempoOf({ bpm: 90, useTempo: false }, 128, true), 128);
+});
+
+test('a timeline block has its own fade in and fade out; one fade time still means both', () => {
+  const ch = { ...newChase('c', 'C'), steps: ['s1'], fade: 0 };
+  const ctx = { chasesById: new Map([['c', ch]]), effectsById: new Map(), scenesById: scenes, fixtures, bpm: 120 };
+  const at = (ev, t) => Math.round(applyTimelineLayers(new Float32Array(512), [{ kind: 'chase', refId: 'c', time: 0, length: 10, ...ev }], t, ctx)[0]);
+  assert.deepEqual([1, 5, 9].map((t) => at({ fade: 2 }, t)), [128, 255, 128]);
+  assert.deepEqual([1, 5, 9].map((t) => at({ fade: 4, fadeOut: 0 }, t)), [64, 255, 255]);
+  assert.deepEqual([1, 5, 9].map((t) => at({ fade: 0, fadeOut: 2 }, t)), [255, 255, 128]);
+  assert.deepEqual(blockFades({ fade: 2 }), { fadeIn: 2, fadeOut: 2, linked: true });
+  assert.deepEqual(blockFades({ fade: 2, fadeOut: 0 }), { fadeIn: 2, fadeOut: 0, linked: false });
 });
