@@ -521,10 +521,17 @@ export class Timeline {
         this.viewStart = Math.max(0, Math.min(this.duration - this.viewDur, t - this.viewDur * 0.1));
       }
     }
-    this.draw();
+    this.paint();
   }
 
+  // Redraw on the next frame. However many things change before then, it's drawn once: drawing
+  // more often than the screen shows makes a slow graphics chip fall behind and stall the app.
   draw() {
+    if (!this.pending) this.pending = requestAnimationFrame(() => { this.pending = 0; this.paint(); });
+  }
+
+  paint() {
+    if (this.pending) { cancelAnimationFrame(this.pending); this.pending = 0; }
     this.drawnAt = performance.now();
     const c = this.canvas;
     const dpr = window.devicePixelRatio || 1;
