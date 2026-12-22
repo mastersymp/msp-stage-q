@@ -46,6 +46,19 @@ export const HELP_SECTIONS = [
       <p>Click anywhere on a playing song's waveform to jump there. The lights snap to the right look for that moment.</p>`,
   },
   {
+    id: 'perform', title: 'Edit and Perform',
+    html: `
+      <p>The <b>Edit | Perform</b> switch at the top right locks the show while you run it. <b>Edit</b> is where you build the show. Click <b>Perform</b> when it's time to run it.</p>
+      <ul>
+        <li><b>Locked in Perform:</b> cues can't be dragged, deleted, renumbered or changed, and keys that edit do nothing. Only <b>Show</b> and <b>Live</b> are there. You can still save.</li>
+        <li><b>Bigger:</b> GO, the cue list and the standby cue's notes. Each playing song shows its time left in big numbers, with its own notes.</li>
+        <li><b>Still working:</b> GO, Pause, Stop all, Panic, Blackout, House, the grand master, the Live buttons with their speed knobs and tempo, MIDI, the remote, and the DMX status menu for reconnecting. Click a cue to put it on standby. Double-click fires it.</li>
+        <li><b>Volume.</b> Each playing song has a volume slider. It works on top of the cue's own volume and only until that song ends, so nothing in the show changes. Double-click it to go back to 0 dB.</li>
+      </ul>
+      <p><b>To edit again,</b> press and hold <b>Edit</b> for a second. A quick click does nothing, so you can't unlock it by accident mid-show. StageQ always starts in Edit.</p>
+      <p>StageQ GO has the same switch on a tablet. On a phone, choose <b>Perform</b> or <b>Edit cues</b> in the ☰ menu.</p>`,
+  },
+  {
     id: 'automation', title: 'Automation',
     html: `
       <p>Automation draws a line through a song that moves something for you: the volume, the brightness of the lights, a colour, or where a moving head points.</p>
@@ -247,6 +260,7 @@ export const HELP_SECTIONS = [
     html: `
       <ul>
         <li>The clock at the top right shows the time of day. Click it to switch between 12- and 24-hour.</li>
+        <li>Switch to <b>Perform</b> (top right) before the show starts, so nothing can be changed by accident.</li>
         <li>Turn on <b>GO protection</b> in Settings so an accidental double-tap of Space can't skip a cue.</li>
         <li>Run through the show once with only the virtual stage, then connect the rig.</li>
         <li>Put a Light cue at the top of the list for your walk-in look and one at the end for the bow.</li>

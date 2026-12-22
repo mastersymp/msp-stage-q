@@ -70,6 +70,10 @@
     <div id="outstatus" title="DMX output. Click to choose or reconnect." role="button" tabindex="0"><span class="dot"></span><span id="outstatus-text">No DMX output</span></div>
     </div>
     <div id="wallclock" title="Time of day. Click to switch between 12- and 24-hour."><div id="wall-time">--:--:--</div><div id="wall-date"></div></div>
+    <div id="mode-switch" class="seg" role="group" aria-label="Edit or Perform">
+      <button id="mode-edit" class="on" aria-pressed="true" title="Editing is on"><span>Edit</span></button>
+      <button id="mode-perform" aria-pressed="false" title="Lock the show: run it without changing anything by accident">Perform</button>
+    </div>
   </header>
 
   <nav id="tabs">
@@ -81,6 +85,7 @@
     <button data-tab="patch">Patch</button>
     <button data-tab="settings">Settings</button>
     <button id="remote-btn" class="web-only" title="Use this tablet as a remote for StageQ on a computer">StageQ Remote</button>
+    <span id="lock-note">🔒 Editing locked <span class="muted">Hold Edit for a second to unlock</span></span>
     <div class="spacer"></div>
     <button id="sandbox-btn" class="sandbox-btn hidden" title="Leave the sandbox, keeping changes (S)">Sandbox on</button>
     <span id="showname"></span>
@@ -131,6 +136,7 @@
           </div>
         </div>
       </div>
+      <div id="perform-panel" class="panel"></div>
       <div id="timeline-panel" class="panel">
         <div class="toolbar" id="tl-toolbar">
           <div class="seg tl-view hidden" id="tl-view"><button data-view="wave" class="on" title="Show the waveform and lighting (I)">Waveform</button><button data-view="auto" class="lighting-only" title="Draw lines that move the volume, brightness, colours or moving heads through the song">Automation</button><button data-view="info" title="Show the cue info (I)">Cue info</button></div>

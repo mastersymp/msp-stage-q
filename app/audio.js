@@ -5,6 +5,8 @@ import { volumeGainAt } from './automation.js';
 
 export const dbToGain = (db) => (db <= -60 ? 0 : Math.pow(10, db / 20));
 
+export const RIDE_MIN_DB = -40;
+
 export class AudioEngine {
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -128,10 +130,13 @@ export class AudioEngine {
     const buffer = entry.buffer;
     const end = cue.endAt && cue.endAt > 0 ? Math.min(cue.endAt, buffer.duration) : buffer.duration;
     const gain = ctx.createGain();
-    gain.connect(this.musicBus);
+    // A second gain after the cue's own volume, fades and automation: the Perform volume slider.
+    const ride = ctx.createGain();
+    gain.connect(ride);
+    ride.connect(this.musicBus);
     const vol = dbToGain(Number(cue.volumeDb) || 0);
     const run = {
-      cueId: cue.id, entry, gain, end, vol, sources: [], paused: false, pausePos: 0,
+      cueId: cue.id, entry, gain, ride, rideDb: 0, end, vol, sources: [], paused: false, pausePos: 0,
       auto: cue.volAuto || null, // volume automation points
       startCtx: 0, offset: from, stopping: false, onEnded, ltc: null,
       // Looping: plays Start→End `count` times (Infinity = until stopped); `pass` counts from 0.
@@ -339,22 +344,32 @@ export class AudioEngine {
     this._rescheduleNow(run);
   }
 
+  // Louder or quieter for this time only, on top of the cue's volume (the slider in Perform).
+  // Glides over a few ms so moving it doesn't click; the bottom of the slider is silence.
+  setRide(run, db) {
+    run.rideDb = db;
+    run.ride.gain.setTargetAtTime(db <= RIDE_MIN_DB ? 0 : dbToGain(db), this.ctx.currentTime, 0.02);
+  }
+
   stop(run, fade = 0) {
-    if (run.stopping) return;
-    run.stopping = true;
-    clearTimeout(run.autoTimer);
     const t = this.ctx.currentTime;
+    // Already fading out: only a quicker stop takes over (Panic during a long fade).
+    if (run.stopping && t + fade >= run.stopBy) return;
+    run.stopping = true;
+    run.stopBy = t + fade;
+    clearTimeout(run.stopTimer);
+    clearTimeout(run.autoTimer);
     const g = run.gain.gain;
     const finish = () => {
       this._stopSources(run);
-      try { run.gain.disconnect(); } catch { /* */ }
+      try { run.gain.disconnect(); run.ride.disconnect(); } catch { /* */ }
       run.onEnded && run.onEnded(run, 'stopped');
     };
     if (fade > 0 && !run.paused) {
       g.cancelScheduledValues(t);
       g.setValueAtTime(g.value, t);
       g.linearRampToValueAtTime(0, t + fade);
-      setTimeout(finish, fade * 1000 + 30);
+      run.stopTimer = setTimeout(finish, fade * 1000 + 30);
     } else {
       finish();
     }

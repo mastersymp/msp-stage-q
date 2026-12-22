@@ -10,7 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // Phones: narrow in portrait, or short in landscape.
 export const PHONE_QUERY = '(max-width: 640px), (max-height: 500px) and (max-width: 1000px)';
 
-export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp, onLeave }) {
+export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp, onEnter, onLeave }) {
   const mq = window.matchMedia(PHONE_QUERY);
   let state = null, receivedAt = 0, lastJson = '', listKey = '', lastGo = -Infinity, page = 'perform';
 
@@ -92,7 +92,7 @@ export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp,
     const on = mq.matches;
     const was = document.documentElement.classList.contains('phone');
     document.documentElement.classList.toggle('phone', on);
-    if (on && !was) setPage('perform');
+    if (on && !was) { onEnter && onEnter(); setPage('perform'); }
     if (!on && was) { closeDrawer(); document.documentElement.classList.remove('perform'); perf.classList.remove('active'); onLeave && onLeave(); }
   }
   mq.addEventListener ? mq.addEventListener('change', apply) : mq.addListener(apply);
