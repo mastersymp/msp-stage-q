@@ -51,6 +51,9 @@ function createWindow() {
       additionalArguments: [`--msp-version=${app.getVersion()}`],
     },
   });
+  // The window only ever shows StageQ itself; web links open in the browser (shell:open-external).
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.on('render-process-gone', (_e, d) => log('error', 'crash', `window stopped: ${d.reason} (exit ${d.exitCode})`));
   win.on('unresponsive', () => log('warn', 'app', 'window not responding'));

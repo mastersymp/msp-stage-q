@@ -1,3 +1,4 @@
+import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
@@ -2042,6 +2043,7 @@ function userFixtures() {
 }
 async function importFixtureText(name, text) {
   const f = importFixtureFile(name, text);
+  for (const m of f.modes) if (m.d) m.d = Object.fromEntries(Object.entries(m.d).map(([i, v]) => [i, Number(v) || 0]));
   const mine = userFixtures().filter((x) => x.k !== f.k);
   mine.unshift(f);
   localStorage.setItem('msp-user-fixtures', JSON.stringify(mine));
@@ -2876,6 +2878,7 @@ function uiLoop() {
 
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
+  data = tidyShow(data);
   stopAll(0);
   const base = newShow();
   S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [], labels: Array.isArray(data.stage?.labels) ? data.stage.labels : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
@@ -3047,6 +3050,7 @@ async function loadLightingTemplate(intoNewShow = false) {
   if (!r) return false;
   const bad = checkTemplate(r.data);
   if (bad) { toast(bad, 'error'); return false; }
+  r.data = tidyShow(r.data);
   const name = stripExt(basename(r.path));
   const preview = applyTemplate(newShow(), r.data).counts;
   if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
