@@ -3,7 +3,7 @@
 // loop and reconnecting), except that two universes on one two-output USB interface share one.
 'use strict';
 
-const { DmxOutputManager } = require('./dmx-output');
+const { DmxOutputManager, portsListed, settled } = require('./dmx-output');
 const { portKey } = require('./usb-names');
 
 const usbPortOf = (o) => (Number(o.usbPort) === 2 ? 2 : 1);
@@ -93,6 +93,18 @@ class DmxRig {
   }
 
   stopDriver() { return Promise.all([...this.links.values()].map((l) => l.mgr.stopDriver())); }
+
+  // Before the app quits: let go of every interface and wait until that's done. Quitting while the
+  // USB code is still busy makes macOS report a crash. Never holds the app up longer than `ms`.
+  shutdown(ms = 2000) {
+    this.stopWatch();
+    return settled((async () => {
+      await this.stopDriver();
+      await this.queue; // a connection that was being made just now...
+      await this.stopDriver(); // ...has to be let go too
+      await portsListed();
+    })(), ms);
+  }
 
   disconnect() {
     return this.run(() => {

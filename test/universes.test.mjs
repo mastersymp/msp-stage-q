@@ -139,3 +139,36 @@ test('an interface that was standing in for a missing one is given up when anoth
     assert.deepEqual(st.outputs.map((o) => o.connected), [false, true]);
   } finally { await rig.disconnect(); await rig.stopDriver(); DmxOutputManager.listSerialPorts = list; Object.assign(proto, { open, close, send }); }
 });
+
+test('quitting waits for the last frame, the USB port and any look at the ports', async () => {
+  const mgr = new DmxOutputManager(), log = [];
+  const later = (ms, what, cb) => setTimeout(() => { log.push(what); cb(); }, ms);
+  const drv = new EnttecProDriver('/dev/x');
+  drv.port = {
+    isOpen: true,
+    write: (_b, cb) => cb(),
+    drain: (cb) => later(120, 'sent', cb),
+    close(cb) { this.isOpen = false; later(40, 'closed', cb); },
+  };
+  mgr.driver = drv;
+  const rig = new DmxRig(() => mgr);
+  rig.links.set('usb x', { config: {}, uses: [], mgr });
+  let connected = false;
+  rig.run(() => new Promise((r) => setTimeout(() => { connected = true; r(); }, 250)));
+  await rig.shutdown();
+  assert.deepEqual(log, ['sent', 'closed']);
+  assert.equal(connected, true);
+});
+
+test('quitting is not held up for good by an interface that never answers', async () => {
+  const mgr = new DmxOutputManager();
+  const drv = new EnttecProDriver('/dev/x');
+  drv.port = { isOpen: true, write() {}, drain() {}, close() {} };
+  mgr.driver = drv;
+  const rig = new DmxRig(() => mgr);
+  rig.links.set('usb x', { config: {}, uses: [], mgr });
+  rig.run(() => new Promise(() => {}));
+  const t = Date.now();
+  await rig.shutdown(700);
+  assert.ok(Date.now() - t < 1200);
+});
