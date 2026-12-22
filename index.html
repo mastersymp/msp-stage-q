@@ -412,7 +412,7 @@ async function main() {
     mn.hidden = false;
   }
   const relHtml = (rel) => `
-    <details class="rel" ${rel === latest ? 'open' : ''}>
+    <details class="rel" id="${esc(rel.tag_name)}" ${rel === latest ? 'open' : ''}>
       <summary><span class="tagn">${esc(rel.tag_name)}</span>${rel === latest ? '<span class="latest">Stable</span>' : rel.prerelease ? '<span class="btag">Beta</span>' : ''}<span class="date">${fmtDate(rel.published_at)}</span>
         <span class="assets">${['mac-arm', 'mac-intel', 'win'].map((os) => { const a = pick(rel.assets, os); return a ? `<a href="${esc(a.browser_download_url)}" title="${esc(a.name)} · ${mb(a.size)}">${label[os]}</a>` : ''; }).join('')}
         <a href="${esc(rel.html_url)}">Notes on GitHub</a></span></summary>
@@ -421,8 +421,21 @@ async function main() {
   document.getElementById('releases').innerHTML = releases.length
     ? [latest, beta].filter(Boolean).map(relHtml).join('') + olderHtml(releases.filter((r) => r !== latest && r !== beta).map(relHtml))
     : `<p class="err">No releases yet.</p>`;
+  showLinked();
   goVersions(releases);
 }
+
+// The app's "What's new" button links to one version's notes, such as #v1.10.0: open and show it.
+function showLinked() {
+  const tag = decodeURIComponent(location.hash.slice(1));
+  if (!/^v\d+\.\d+\.\d+$/.test(tag)) return;
+  const el = document.getElementById(tag);
+  if (!el) { document.getElementById('versions').scrollIntoView(); return; }
+  for (const o of document.querySelectorAll('#releases > .rel[open]')) o.open = false;
+  for (let d = el; d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+  el.scrollIntoView({ block: 'start' });
+}
+window.addEventListener('hashchange', showLinked);
 
 // "Previous versions" dropdown: older entries stay folded away until asked for.
 function olderHtml(items) {
