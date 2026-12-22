@@ -107,3 +107,14 @@ test('a timeline block has its own fade in and fade out; one fade time still mea
   assert.deepEqual(blockFades({ fade: 2 }), { fadeIn: 2, fadeOut: 2, linked: true });
   assert.deepEqual(blockFades({ fade: 2, fadeOut: 0 }), { fadeIn: 2, fadeOut: 0, linked: false });
 });
+
+test('effects run left to right as the lights stand on the stage, not in Patch order', () => {
+  const at = (id, address, x) => ({ id, profile: 'dimmer', address, stage: { x, y: 0.2 } });
+  const rig = [at('right', 1, 0.9), at('left', 2, 0.1), at('middle', 3, 0.5)];
+  const sweep = { ...newEffect('s', 'Sweep', 'sweep'), bpm: 60, beats: 4 };
+  const brightest = (t, fixtures) => { const look = new Float32Array(512).fill(255, 0, 3); applyEffect(look, sweep, t, 1, fixtures, 120); return look.indexOf(Math.max(...look.slice(0, 3))); };
+  assert.deepEqual([0.9, 2, 3.1].map((t) => brightest(t, rig)), [1, 2, 0]);
+  const two = (t) => { const look = new Float32Array(512).fill(255, 0, 3); applyEffect(look, { ...sweep, fixtures: ['right', 'left'] }, t, 1, rig, 120); return look[1] > look[0] ? 'left' : 'right'; };
+  assert.deepEqual([0.9, 3.1].map(two), ['left', 'right'], 'also with only some lights ticked');
+  assert.deepEqual(rig.map((f) => f.id), ['right', 'left', 'middle'], 'the Patch list itself stays as it is');
+});

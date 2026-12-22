@@ -1,0 +1,2230 @@
+{
+ "format": "msp-show",
+ "version": 1,
+ "name": "Two Universes Test",
+ "audioFolder": "copy",
+ "cues": [
+  {
+   "id": "t100",
+   "number": "100",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "TWO UNIVERSES",
+   "type": "light",
+   "sceneId": "__blackout",
+   "fade": 0.5,
+   "notes": "Left four = universe 1, right four = universe 2, SAME addresses. Set where each goes in Settings → DMX output. One set of lights? Try one at a time."
+  },
+  {
+   "id": "t101",
+   "number": "101",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "Universe 1 only",
+   "type": "light",
+   "sceneId": "u1",
+   "fade": 0,
+   "notes": "SEE: only the left four, red. Universe 2 stays dark."
+  },
+  {
+   "id": "t102",
+   "number": "102",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "Universe 2 only",
+   "type": "light",
+   "sceneId": "u2",
+   "fade": 0,
+   "notes": "SEE: only the right four, blue. Universe 1 stays dark."
+  },
+  {
+   "id": "t103",
+   "number": "103",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "Both, different colours",
+   "type": "light",
+   "sceneId": "both",
+   "fade": 0,
+   "notes": "SEE: universe 1 red and universe 2 blue at the same time."
+  },
+  {
+   "id": "t104",
+   "number": "104",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "One light at a time",
+   "type": "light",
+   "sceneId": "only-u1-par-1",
+   "fade": 0,
+   "length": 8,
+   "loop": true,
+   "notes": "SEE: one light at a time, left to right: four on universe 1, then four on universe 2.",
+   "events": [
+    {
+     "id": "e104-1",
+     "time": 1,
+     "fade": 0,
+     "sceneId": "only-u1-par-2"
+    },
+    {
+     "id": "e104-2",
+     "time": 2,
+     "fade": 0,
+     "sceneId": "only-u1-par-3"
+    },
+    {
+     "id": "e104-3",
+     "time": 3,
+     "fade": 0,
+     "sceneId": "only-u1-par-4"
+    },
+    {
+     "id": "e104-4",
+     "time": 4,
+     "fade": 0,
+     "sceneId": "only-u2-par-1"
+    },
+    {
+     "id": "e104-5",
+     "time": 5,
+     "fade": 0,
+     "sceneId": "only-u2-par-2"
+    },
+    {
+     "id": "e104-6",
+     "time": 6,
+     "fade": 0,
+     "sceneId": "only-u2-par-3"
+    },
+    {
+     "id": "e104-7",
+     "time": 7,
+     "fade": 0,
+     "sceneId": "only-u2-par-4"
+    }
+   ]
+  },
+  {
+   "id": "t105",
+   "number": "105",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "Chase across both",
+   "type": "light",
+   "sceneId": "dark",
+   "fade": 0,
+   "length": 8,
+   "loop": true,
+   "notes": "SEE: one light runs across universe 1 and straight on into universe 2.",
+   "events": [
+    {
+     "id": "e105-1",
+     "time": 0,
+     "fade": 0,
+     "kind": "chase",
+     "refId": "run",
+     "length": 8
+    }
+   ]
+  },
+  {
+   "id": "t106",
+   "number": "106",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "Rainbow across both",
+   "type": "light",
+   "sceneId": "full",
+   "fade": 0,
+   "length": 8,
+   "loop": true,
+   "notes": "SEE: one rainbow spread over all eight lights.",
+   "events": [
+    {
+     "id": "e106-1",
+     "time": 0,
+     "fade": 0,
+     "kind": "effect",
+     "refId": "rainbow",
+     "length": 8
+    }
+   ]
+  },
+  {
+   "id": "t107",
+   "number": "107",
+   "follow": "continue",
+   "color": "#1abc9c",
+   "name": "Fade on both",
+   "type": "light",
+   "sceneId": "__blackout",
+   "fade": 0,
+   "notes": "One GO runs it all. SEE: dark, then both universes fade up together over 4 seconds, then down together.",
+   "postWait": 0.5
+  },
+  {
+   "id": "t107.1",
+   "number": "107.1",
+   "follow": "follow",
+   "color": "#1abc9c",
+   "name": "↳ fade up",
+   "type": "light",
+   "sceneId": "full",
+   "fade": 4,
+   "notes": "Runs by itself.",
+   "postWait": 0
+  },
+  {
+   "id": "t107.2",
+   "number": "107.2",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "↳ fade to blackout",
+   "type": "light",
+   "sceneId": "__blackout",
+   "fade": 4,
+   "notes": "Runs by itself."
+  },
+  {
+   "id": "t108",
+   "number": "108",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "Both on the beat",
+   "type": "audio",
+   "file": "Audio/Beeps 120 BPM.wav",
+   "duration": 8,
+   "volumeDb": 0,
+   "fadeIn": 0,
+   "startAt": 0,
+   "endAt": 0,
+   "notes": "SEE and HEAR: both universes flash together on every beep. One lagging behind the other is a fail.",
+   "events": [
+    {
+     "id": "e108-1",
+     "time": 0,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-2",
+     "time": 0.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-3",
+     "time": 0.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-4",
+     "time": 0.65,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-5",
+     "time": 1,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-6",
+     "time": 1.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-7",
+     "time": 1.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-8",
+     "time": 1.65,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-9",
+     "time": 2,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-10",
+     "time": 2.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-11",
+     "time": 2.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-12",
+     "time": 2.65,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-13",
+     "time": 3,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-14",
+     "time": 3.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-15",
+     "time": 3.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-16",
+     "time": 3.65,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-17",
+     "time": 4,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-18",
+     "time": 4.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-19",
+     "time": 4.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-20",
+     "time": 4.65,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-21",
+     "time": 5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-22",
+     "time": 5.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-23",
+     "time": 5.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-24",
+     "time": 5.65,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-25",
+     "time": 6,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-26",
+     "time": 6.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-27",
+     "time": 6.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-28",
+     "time": 6.65,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-29",
+     "time": 7,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-30",
+     "time": 7.15,
+     "fade": 0,
+     "sceneId": "dark"
+    },
+    {
+     "id": "e108-31",
+     "time": 7.5,
+     "fade": 0,
+     "sceneId": "full"
+    },
+    {
+     "id": "e108-32",
+     "time": 7.65,
+     "fade": 0,
+     "sceneId": "dark"
+    }
+   ]
+  },
+  {
+   "id": "t109",
+   "number": "109",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "GM and Blackout on both",
+   "type": "light",
+   "sceneId": "both",
+   "fade": 0,
+   "notes": "Press GO to start. The next note says what to do."
+  },
+  {
+   "id": "t109.1",
+   "number": "109.1",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "↳ GM fader, then B twice",
+   "type": "light",
+   "sceneId": "both",
+   "fade": 0,
+   "notes": "GM to 50%: both dim by half. Double-click it: back to 100%. B: both dark. B again: both back. Then GO."
+  },
+  {
+   "id": "t110",
+   "number": "110",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "Unplug one output",
+   "type": "light",
+   "sceneId": "full",
+   "fade": 0,
+   "notes": "Press GO to start. The next note says what to do."
+  },
+  {
+   "id": "t110.1",
+   "number": "110.1",
+   "follow": "none",
+   "color": "#1abc9c",
+   "name": "↳ unplug universe 2",
+   "type": "light",
+   "sceneId": "full",
+   "fade": 0,
+   "notes": "Unplug universe 2: the DMX status turns red and names it, universe 1 stays lit. Plug it back in: it reconnects by itself. Then GO."
+  },
+  {
+   "id": "t200",
+   "number": "200",
+   "follow": "none",
+   "color": "#34495e",
+   "name": "END OF THE TESTS",
+   "type": "light",
+   "sceneId": "__blackout",
+   "fade": 0.5,
+   "notes": "All done."
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "u1-par-1",
+   "name": "U1 Par 1",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 1,
+   "address": 1,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.12,
+    "shape": "par"
+   }
+  },
+  {
+   "id": "u1-par-2",
+   "name": "U1 Par 2",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 1,
+   "address": 11,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.22,
+    "shape": "par"
+   }
+  },
+  {
+   "id": "u1-par-3",
+   "name": "U1 Par 3",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 1,
+   "address": 21,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.32,
+    "shape": "par"
+   }
+  },
+  {
+   "id": "u1-par-4",
+   "name": "U1 Par 4",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 1,
+   "address": 31,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.42000000000000004,
+    "shape": "par"
+   }
+  },
+  {
+   "id": "u2-par-1",
+   "name": "U2 Par 1",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 2,
+   "address": 1,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.58,
+    "shape": "par"
+   }
+  },
+  {
+   "id": "u2-par-2",
+   "name": "U2 Par 2",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 2,
+   "address": 11,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.6799999999999999,
+    "shape": "par"
+   }
+  },
+  {
+   "id": "u2-par-3",
+   "name": "U2 Par 3",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 2,
+   "address": 21,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.78,
+    "shape": "par"
+   }
+  },
+  {
+   "id": "u2-par-4",
+   "name": "U2 Par 4",
+   "profile": "library",
+   "model": {
+    "manufacturer": "Test",
+    "name": "RGB Par",
+    "mode": "7ch",
+    "key": "",
+    "cat": [
+     "Color Changer"
+    ]
+   },
+   "channels": [
+    "Dimmer",
+    "Red",
+    "Green",
+    "Blue",
+    "Strobe",
+    "Mode",
+    "Speed"
+   ],
+   "ranges": {
+    "4": [
+     [
+      0,
+      7,
+      "No flash"
+     ],
+     [
+      8,
+      255,
+      "Strobe slow to fast"
+     ]
+    ],
+    "5": [
+     [
+      0,
+      10,
+      "Manual (DMX colour)"
+     ],
+     [
+      11,
+      210,
+      "Built-in programmes"
+     ],
+     [
+      211,
+      255,
+      "Sound active"
+     ]
+    ]
+   },
+   "universe": 2,
+   "address": 31,
+   "stage": {
+    "angle": 0,
+    "beam": 1,
+    "truss": "tr",
+    "mount": "hang",
+    "y": 0.15,
+    "x": 0.88,
+    "shape": "par"
+   }
+  }
+ ],
+ "scenes": [
+  {
+   "id": "dark",
+   "name": "All dark",
+   "color": "#222222",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "full",
+   "name": "All white",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "u1",
+   "name": "Universe 1 red",
+   "color": "#ff0000",
+   "values": {
+    "u1-par-1": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "u2",
+   "name": "Universe 2 blue",
+   "color": "#0000ff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "both",
+   "name": "Red and blue",
+   "color": "#8000ff",
+   "values": {
+    "u1-par-1": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 255,
+     "1": 255,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 255,
+     "1": 0,
+     "2": 0,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u1-par-1",
+   "name": "Only U1 Par 1",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u1-par-2",
+   "name": "Only U1 Par 2",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u1-par-3",
+   "name": "Only U1 Par 3",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u1-par-4",
+   "name": "Only U1 Par 4",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u2-par-1",
+   "name": "Only U2 Par 1",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u2-par-2",
+   "name": "Only U2 Par 2",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u2-par-3",
+   "name": "Only U2 Par 3",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  },
+  {
+   "id": "only-u2-par-4",
+   "name": "Only U2 Par 4",
+   "color": "#ffffff",
+   "values": {
+    "u1-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u1-par-4": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-1": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-2": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-3": {
+     "0": 0,
+     "1": 0,
+     "2": 0,
+     "3": 0,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    },
+    "u2-par-4": {
+     "0": 255,
+     "1": 255,
+     "2": 255,
+     "3": 255,
+     "4": 0,
+     "5": 0,
+     "6": 0
+    }
+   }
+  }
+ ],
+ "chases": [
+  {
+   "id": "run",
+   "name": "Runner",
+   "color": "#ffffff",
+   "steps": [],
+   "bpm": 120,
+   "beatsPerStep": 1,
+   "fade": 0,
+   "mode": "loop",
+   "useTempo": false,
+   "change": "both",
+   "lights": [
+    {
+     "fx": "u1-par-1"
+    },
+    {
+     "fx": "u1-par-2"
+    },
+    {
+     "fx": "u1-par-3"
+    },
+    {
+     "fx": "u1-par-4"
+    },
+    {
+     "fx": "u2-par-1"
+    },
+    {
+     "fx": "u2-par-2"
+    },
+    {
+     "fx": "u2-par-3"
+    },
+    {
+     "fx": "u2-par-4"
+    }
+   ],
+   "pattern": "each",
+   "colors": [
+    "#ffffff"
+   ],
+   "hi": 1,
+   "lo": 0,
+   "param": "",
+   "dimmerUp": false,
+   "grid": [
+    [
+     "#ffffff",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     "#ffffff",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     "#ffffff",
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     "#ffffff",
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null,
+     "#ffffff",
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "#ffffff",
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "#ffffff",
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     "#ffffff"
+    ]
+   ]
+  }
+ ],
+ "effects": [
+  {
+   "id": "rainbow",
+   "name": "Rainbow",
+   "type": "rainbow",
+   "color": "#9b59b6",
+   "fixtures": [],
+   "bpm": 120,
+   "beats": 8,
+   "useTempo": false,
+   "colors": [
+    "#ff0000",
+    "#0000ff"
+   ],
+   "spread": 1,
+   "depth": 1,
+   "duty": 0.5,
+   "dimmerFull": true
+  }
+ ],
+ "live": {
+  "bpm": 120,
+  "columns": 6,
+  "buttons": [],
+  "touchExclusive": true,
+  "backFade": 2
+ },
+ "settings": {
+  "output": {
+   "type": "none",
+   "serialPath": "",
+   "host": "255.255.255.255",
+   "universe": 0
+  },
+  "moreOutputs": [
+   {
+    "type": "none",
+    "serialPath": "",
+    "host": "255.255.255.255",
+    "universe": 1
+   }
+  ],
+  "audio": {
+   "deviceId": "",
+   "musicCh": 1,
+   "ltcCh": 0,
+   "ltcLevelDb": -10,
+   "ltcRate": "30"
+  },
+  "defaultFade": 0.5,
+  "stopFade": 1,
+  "house": {
+   "mode": "white",
+   "sceneId": "",
+   "level": 70,
+   "fade": 1
+  },
+  "midi": {
+   "map": {},
+   "mscDevice": 127
+  },
+  "chase": {
+   "mode": "lights"
+  }
+ },
+ "stage": {
+  "background": "#0e0e0b",
+  "floor": 0.86,
+  "showLabels": true,
+  "haze": 0.6,
+  "realistic": true,
+  "wall": "#2a2a30",
+  "floorTone": "#3a3833",
+  "ambient": 0.04,
+  "backdrop": "",
+  "size": {
+   "w": 12,
+   "d": 8,
+   "h": 6
+  },
+  "trusses": [
+   {
+    "id": "tr",
+    "type": "box",
+    "x": 0.5,
+    "y": 0.12,
+    "z": 0.3,
+    "len": 11,
+    "rot": 0,
+    "size": 0.3,
+    "h": 4.8
+   }
+  ],
+  "labels": []
+ }
+}

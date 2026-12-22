@@ -10,9 +10,11 @@
     "start": "electron .",
     "test": "node --test test/*.test.*",
     "test:e2e": "electron test/e2e.js",
+    "test:diagnostic": "electron test/diagnostic.js",
     "dist:mac": "electron-builder --mac --x64 --arm64 --publish never",
     "dist:win": "electron-builder --win --x64 --publish never",
-    "build:demo": "node tools/build-demo.mjs"
+    "build:demo": "node tools/build-demo.mjs",
+    "build:diagnostic": "node tools/build-diagnostic.mjs"
   },
   "license": "UNLICENSED",
   "devDependencies": {

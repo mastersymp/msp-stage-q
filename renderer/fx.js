@@ -1,7 +1,7 @@
 // Chases and effects. Everything is computed from elapsed time, so the result is
 // the same whether you play through, seek, or start mid-way (timeline-safe).
 import { dmxIndex, fixtureChannels, sceneLevels, masterChannels } from './engine.js';
-import { isLightChase, applyLightSteps } from './chase-lights.js';
+import { isLightChase, applyLightSteps, leftToRight } from './chase-lights.js';
 
 export const EFFECT_TYPES = {
   strobe: { name: 'Strobe', desc: 'Flashes intensity on and off' },
@@ -122,7 +122,8 @@ function hsv(h, s = 1, v = 1) {
 export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
   const a = Math.max(0, Math.min(1, amount));
   if (a <= 0) return look;
-  const list = effect.fixtures && effect.fixtures.length ? fixtures.filter((f) => effect.fixtures.includes(f.id)) : fixtures;
+  // Runs along the lights as they stand on the stage, like chases do, whatever their Patch order.
+  const list = leftToRight(effect.fixtures && effect.fixtures.length ? fixtures.filter((f) => effect.fixtures.includes(f.id)) : fixtures);
   const n = list.length;
   if (!n) return look;
   const cycle = beatSeconds(tempoOf(effect, bpm, force)) * Math.max(0.0625, Number(effect.beats) || 1);
