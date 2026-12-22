@@ -3060,6 +3060,7 @@ async function renderSettings() {
       <p class="muted small lighting-only">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
       <label><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
       <br class="lighting-only" /><label class="lighting-only" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
+      <br class="lighting-only" /><label class="lighting-only" title="Sends a random ID, the StageQ version and Mac or Windows. No names, no show details."><input type="checkbox" id="pref-usageCount" ${P.usageCount === true ? 'checked' : ''}/> Count this computer as using StageQ (anonymous, about once a day)</label>
       <p><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
       <p><button id="set-report-bug">Report a bug…</button> <button id="set-show-log" class="link lighting-only">Show log file</button></p>
       <p class="muted small lighting-only">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
@@ -4304,14 +4305,15 @@ function refreshKeymapSection() {
 
 function openHelp(sectionId) {
   const h = $('#help');
+  const sections = HELP_SECTIONS.filter((s) => !(IS_WEB && s.computerOnly));
   if (!h.dataset.built) {
-    $('#help-toc').innerHTML = HELP_SECTIONS.map((s) => `<button data-help="${s.id}">${esc(s.title)}</button>`).join('')
+    $('#help-toc').innerHTML = sections.map((s) => `<button data-help="${s.id}">${esc(s.title)}</button>`).join('')
       + `<button data-help="__keys">Keyboard shortcuts</button>`;
     h.dataset.built = '1';
   }
   const keysHtml = `<h2 id="help-__keys">Keyboard shortcuts</h2><p class="muted">Change these in Settings → Keyboard shortcuts.</p>
     <table class="keys">${ACTIONS.map((a) => `<tr><td class="kl">${esc(a.label)}</td><td>${(keymap[a.id] || []).map((k) => `<span class="kbd">${esc(formatCombo(k, IS_MAC))}</span>`).join(' ') || '<span class="muted">none</span>'}</td></tr>`).join('')}</table>`;
-  $('#help-body').innerHTML = HELP_SECTIONS.map((s) => `<h2 id="help-${s.id}">${esc(s.title)}</h2>${s.html}`).join('') + keysHtml;
+  $('#help-body').innerHTML = sections.map((s) => `<h2 id="help-${s.id}">${esc(s.title)}</h2>${s.html}`).join('') + keysHtml;
   h.classList.remove('hidden');
   if (sectionId) $(`#help-${sectionId}`)?.scrollIntoView();
   else $('#help-body').scrollTop = 0;
@@ -5023,6 +5025,7 @@ function wireEvents() {
     else if (t.id === 'remote-port') { prefs.remotePort = Math.max(1024, Math.min(65535, Number(t.value) || 8640)); savePrefs(); if (prefs.remoteOn) { await startRemote(); refreshRemoteSection(); } }
     else if (t.id === 'midi-msc') mutate(() => { midiMap().mscDevice = Math.max(0, Math.min(127, Number(t.value) || 0)); }, { render: false });
     else if (t.id === 'midi-learn-action') { if (midi.learn) { midi.learn = t.value; } }
+    else if (t.id === 'pref-usageCount') setUsageCount(t.checked);
     else if (t.id && t.id.startsWith('pref-')) {
       const k = t.id.slice(5);
       if (k === 'goGuard') prefs.goGuardMs = t.checked ? Math.max(100, Math.round((Number($('#pref-goGuardMs').value) || 0.4) * 1000)) : 0;
@@ -5563,6 +5566,28 @@ function showBanner(id, html, actions) {
   bar.onclick = (e) => { const b = e.target.closest('button[data-i]'); if (!b) return; const a = actions[Number(b.dataset.i)]; bar.classList.add('hidden'); a.run && a.run(); };
 }
 
+// Counting how many computers use StageQ (src/usage-count.js). prefs.usageCount: true = yes,
+// false = turned off, not set = notice not answered yet. Nothing is sent until the person has answered.
+// The notice and the sending both wait while a cue is running, and the notice also waits for Perform mode to end.
+async function usageTick() {
+  if (IS_WEB || prefs.usageCount === false || S.runs.size) return;
+  if (!(await window.msp.usageAvailable())) return;
+  if (prefs.usageCount === true) { await window.msp.usagePing(); return; }
+  const free = $('#notice-bar').classList.contains('hidden') && $('#help').classList.contains('hidden') && !(startScreen && startScreen.isOpen());
+  if (!free || S.performing) return;
+  showBanner('usage', '<b>Usage</b> <span>So we know how many computers use StageQ, it sends a random ID, its version and Mac or Windows about once a day. No names, no show details.</span>', [
+    { label: 'OK', primary: true, run: () => setUsageCount(true) },
+    { label: 'Turn off', run: () => setUsageCount(false) },
+    { label: 'More about this', run: () => openHelp('usage') },
+  ]);
+}
+function setUsageCount(on) {
+  prefs.usageCount = on; savePrefs();
+  const c = $('#pref-usageCount'); if (c) c.checked = on;
+  if ($('#notice-bar').dataset.id === 'usage') $('#notice-bar').classList.add('hidden');
+  if (on) usageTick(); else window.msp.usageOff();
+}
+
 function showRecovery(saved) {
   const when = new Date(saved.time || Date.now()).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   const name = saved.filePath ? basename(saved.filePath) : 'Untitled show';
@@ -6060,6 +6085,7 @@ async function boot() {
   lastBackupJson = JSON.stringify(S.show);
   setInterval(() => { if (S.dirty) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
   if (prefs.checkUpdates !== false) setTimeout(() => checkForUpdates(false), 4000);
+  if (!IS_WEB) setInterval(usageTick, 60 * 1000);
   if (IS_WEB) wireWeb();
   setInterval(lightingTick, 1000 / 60);
   startMidi();
@@ -6161,4 +6187,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, usageTick, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

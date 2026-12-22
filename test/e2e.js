@@ -1281,6 +1281,36 @@ app.whenReady().then(async () => {
     check('a second universe: add it on Patch, patch lights at the same addresses, no clash', !mu.selBefore && mu.size1 === 512 && mu.addr === '1' && JSON.stringify(mu.ups) === '[[2,1],[2,5],[2,9]]' && /Universe 2: 12 of 512/.test(mu.used) && !mu.clash && JSON.stringify(mu.more) === '[["artnet","127.0.0.1",1]]', muText);
     check('each universe goes out on its own, the monitor shows either, blackout covers both', mu.after[0] === 'Connected' && mu.after[1] === 'Connected' && mu.after[2] === 'DMX: 2 universes' && mu.size2 === 1024 && mu.u1[0] === 200 && mu.u1[1] === 100 && JSON.stringify(mu.u2) === '[255,0,0,99]' && JSON.stringify(mu.monitor) === '["255","","","99"]' && mu.black[0] === 0 && mu.menu === 2, muText);
     check('a two-universe show reopens as saved, and an older show goes back to one', JSON.stringify(mu.reopened) === '[1,1024,3]' && JSON.stringify(mu.old) === '[0,512]', muText);
+    // Counting computers: a notice first, nothing sent until it's answered or while a cue runs, then one anonymous message a day.
+    check('no usage notice in a development run', await js(`(async () => { const m = window.__msp; document.querySelector('#notice-bar').classList.add('hidden'); await m.usageTick(); return document.querySelector('#notice-bar').classList.contains('hidden'); })()`));
+    process.env.MSP_USAGE_URL = `${process.env.MSP_BUG_URL}?usage`;
+    const inboxBefore = bugInbox.length;
+    const us1 = await js(`(async () => {
+      const m = window.__msp; const bar = document.querySelector('#notice-bar'); const shown = () => !bar.classList.contains('hidden') && bar.dataset.id === 'usage';
+      m.stopAll(0); for (let i = 0; i < 30 && m.S.runs.size; i++) await new Promise((r) => setTimeout(r, 100));
+      m.S.runs.set('e2e-fake', {}); await m.usageTick(); const whilePlaying = shown(); m.S.runs.delete('e2e-fake');
+      await m.usageTick();
+      return { whilePlaying, shown: shown(), text: bar.textContent };
+    })()`);
+    await sleep(300);
+    fs.writeFileSync('/tmp/msp-e2e/usage-notice.png', (await win.webContents.capturePage()).toPNG());
+    const sentEarly = bugInbox.length - inboxBefore;
+    const us2 = await js(`(async () => {
+      const m = window.__msp; const bar = document.querySelector('#notice-bar');
+      [...bar.querySelectorAll('button')].find((b) => b.textContent === 'OK').click();
+      await new Promise((r) => setTimeout(r, 1000)); await m.usageTick();
+      document.querySelector('#tabs button[data-tab="settings"]').click(); await new Promise((r) => setTimeout(r, 500));
+      const box = document.querySelector('#pref-usageCount'); const on = box.checked; box.scrollIntoView({ block: 'center' });
+      return { hidden: bar.classList.contains('hidden'), on };
+    })()`);
+    await sleep(200);
+    fs.writeFileSync('/tmp/msp-e2e/usage-setting.png', (await win.webContents.capturePage()).toPNG());
+    const sentUse = bugInbox.slice(inboxBefore);
+    const idFile = path.join(app.getPath('userData'), 'usage-count.json'); const hadId = fs.existsSync(idFile);
+    const offPref = await js(`(async () => { document.querySelector('#pref-usageCount').click(); await new Promise((r) => setTimeout(r, 300)); await window.__msp.usageTick(); return window.__msp.prefs.usageCount; })()`);
+    delete process.env.MSP_USAGE_URL;
+    check('usage count: notice first, not while a cue runs, then one anonymous message', !us1.whilePlaying && us1.shown && sentEarly === 0 && us2.hidden && us2.on && sentUse.length === 1 && Object.keys(sentUse[0]).sort().join() === 'id,kind,platform,version', JSON.stringify({ us1, us2, sentEarly, sentUse }));
+    check('usage count: turning it off sends nothing more and deletes the id', offPref === false && hadId && !fs.existsSync(idFile) && bugInbox.length === inboxBefore + 1);
     // In-app update: wired up end to end (a dev run can't install, so it must say so and offer the download page).
     const up = await js(`(async () => {
       const m = window.__msp; const was = m.S.dirty; m.S.dirty = false;
