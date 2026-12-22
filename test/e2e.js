@@ -108,6 +108,9 @@ app.whenReady().then(async () => {
     // The label follows the last known stable version (set here, so the check doesn't depend on GitHub).
     const ch = await js(`(() => { const k = 'msp-stable-version', old = localStorage.getItem(k), t = (v) => { localStorage.setItem(k, v); return window.__msp.isBeta(); };
       const r = [t(window.msp.stableVersion), t('v' + window.msp.version)]; if (old) localStorage.setItem(k, old); else localStorage.removeItem(k); return r; })()`);
+    const bn = await js(`(() => { const o = window.__msp.offerBeta, b = { tag_name: 'v99.0.0', html_url: '' }, bar = document.getElementById('notice-bar');
+      const r = [o(b, false), bar.textContent.includes('v99.0.0'), o(b, false), o({ tag_name: 'v0.1.0' }, true)]; bar.classList.add('hidden'); return r; })()`);
+    check('a new beta is announced once', JSON.stringify(bn) === '[true,true,false,false]', JSON.stringify(bn));
     check('Beta label until this version is stable', ch[0] === (app.getVersion() !== require('../channels.json').stable) && ch[1] === false, JSON.stringify(ch));
     await js(`window.__msp.go()`);
     await sleep(400);
