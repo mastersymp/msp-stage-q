@@ -56,12 +56,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Two Mac builds on different GitHub runner pools. Each one makes BOTH the
+          # Four Mac builds on different GitHub runner pools. Each one makes BOTH the
           # Intel and Apple Silicon .dmg; the release uses whichever finishes, because
           # GitHub's Mac pools often cancel jobs for lack of capacity.
           - os: macos-15-intel
             script: dist:mac
           - os: macos-latest
+            script: dist:mac
+          - os: macos-15
+            script: dist:mac
+          - os: macos-26-intel
             script: dist:mac
           - os: windows-latest
             script: dist:win
@@ -104,16 +108,16 @@ jobs:
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           # Every new version is a beta until channels.json names it as the stable one.
           echo "beta=$(node -p "require('./package.json').version !== require('./channels.json').stable")" >> "$GITHUB_OUTPUT"
-      # Each build's installers go in their own folder. Both Mac builds make files with
+      # Each build's installers go in their own folder. The Mac builds make files with
       # the same names, and merging them into one folder while downloading can mix the
-      # two copies into one broken .dmg (that broke v0.10.1's Intel .dmg).
+      # copies into one broken .dmg (that broke v0.10.1's Intel .dmg).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: Pick one copy of each installer (Intel Mac build first)
         run: |
           mkdir -p out
-          for d in artifacts/installers-macos-15-intel artifacts/installers-macos-latest artifacts/installers-windows-latest; do
+          for d in artifacts/installers-macos-15-intel artifacts/installers-macos-latest artifacts/installers-macos-15 artifacts/installers-macos-26-intel artifacts/installers-windows-latest; do
             [ -d "$d" ] || continue
             for f in "$d"/*; do [ -e "out/$(basename "$f")" ] || cp "$f" out/; done
           done
