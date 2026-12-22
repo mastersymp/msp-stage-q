@@ -6,7 +6,7 @@ import { colourChannels, extraChannels, fromHex, setColour } from '../../rendere
 import { sectionCount } from '../../renderer/chase-lights.js';
 
 const DIM = /^(dimmer|intensity|master)$/i;
-export const byPosition = (fixtures) => [...fixtures].sort((a, b) => (a.stage?.x ?? 0) - (b.stage?.x ?? 0));
+export { leftToRight as byPosition } from '../../renderer/chase-lights.js';
 export const dimmersOf = (fx) => fixtureChannels(fx).map((n, i) => (DIM.test(n) ? i : -1)).filter((i) => i >= 0);
 const strobeChannel = (fx) => fixtureChannels(fx).findIndex((n) => /strobe/i.test(n));
 const strobeRange = (fx) => (channelRanges(fx, strobeChannel(fx)) || []).find((r) => /strobe/i.test(r[2]));
