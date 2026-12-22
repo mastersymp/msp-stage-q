@@ -251,6 +251,14 @@ export const HELP_SECTIONS = [
       <p><b>The log</b> is a small file kept on this computer only. It notes errors, crashes, the window not responding, DMX interfaces connecting and dropping, and updates. It doesn't contain your show. Open it with <b>Help → Show Log File</b>.</p>`,
   },
   {
+    id: 'usage', title: 'Counting computers', computerOnly: true,
+    html: `
+      <p>MasterSym Productions would like to know how many computers use StageQ. StageQ shows a notice about this once, and sends nothing until you've answered it. Turn it on or off any time in Settings → About, <b>Count this computer as using StageQ</b>.</p>
+      <p><b>What is sent, about once a day:</b> a random ID made up for this count, the StageQ version, and whether this is a Mac or Windows computer. It goes to a private Google Sheet belonging to MasterSym Productions, which notes the first and last day it heard from that ID and how many days it was used.</p>
+      <p><b>What isn't sent:</b> your name, your computer's name, your shows, songs, lights or anything about them. The ID isn't the one bug reports use, so the two can't be matched. As with any website, Google can see the internet address the message came from; it isn't written in the sheet.</p>
+      <p>It waits while a cue is running, and without internet it just tries again later. Turning it off also deletes the ID from this computer.</p>`,
+  },
+  {
     id: 'support', title: 'Support StageQ',
     html: `
       <p>MSP StageQ is free. If it helps your shows, you can support its development with a PayPal donation. Any amount is appreciated.</p>

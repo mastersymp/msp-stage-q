@@ -28,6 +28,21 @@ No email address is stored in StageQ. This takes about 5 minutes and is free.
 7. Put that URL in `BUG_REPORT_URL` in `src/bug-report.js` (or send it to Claude). Reports start
    arriving from the next release that includes it.
 
+## Adding the usage count (if the inbox was set up before StageQ counted computers)
+
+The same script also counts the computers StageQ is used on, from an anonymous message each one
+sends about once a day (see [`src/usage-count.js`](../src/usage-count.js)). To add it:
+
+1. Open the **StageQ bug reports** sheet, then **Extensions → Apps Script**.
+2. Select all the old code, paste in all of [`bug-report-apps-script.gs`](bug-report-apps-script.gs)
+   over it, and press **Save**. The script property stays as it is.
+3. **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. Don't make a *New
+   deployment*: that would give a new address, and StageQ uses the old one.
+
+The tabs **Usage summary**, **Usage** and **Usage by day** appear when the first computer is
+counted. Until the script is updated it turns these messages away, and StageQ quietly tries again
+later. It counts computers, not people, and only ones that are online with the count left on.
+
 ## Later
 
 - **Changing the script:** edit it, then **Deploy → Manage deployments → ✏️ → Version: New version →

@@ -10,6 +10,7 @@ const peakCache = require('./src/peak-cache');
 const showFolder = require('./src/show-folder');
 const { Logger } = require('./src/logger');
 const bugReport = require('./src/bug-report');
+const { UsageCount } = require('./src/usage-count');
 const { RemoteServer } = require('./src/remote-server');
 const { RecentShows, checkShow } = require('./src/recent-shows');
 const QRCode = require('qrcode');
@@ -425,6 +426,20 @@ ipcMain.handle('bug:send', async (_e, { what, includeLog, dmx: dmxText, contact 
   return res;
 });
 ipcMain.handle('bug:copy', (_e, report) => { clipboard.writeText(String(report || '')); return true; });
+// ---------- Counting computers that use StageQ (src/usage-count.js) ----------
+// Only the installed app counts. While developing / testing, MSP_USAGE_URL can point at a local test server.
+function usageUrl() {
+  const dev = !app.isPackaged && process.env.MSP_USAGE_URL;
+  const url = app.isPackaged ? bugReport.BUG_REPORT_URL : dev;
+  return bugReport.isAllowedUrl(url, { allowLocal: !!dev }) ? url : '';
+}
+const usage = new UsageCount(path.join(app.getPath('userData'), 'usage-count.json'));
+// No cookies: Google would otherwise be able to recognise the computer by them.
+const fetchNoCookies = (url, opts) => net.fetch(url, { ...opts, credentials: 'omit' });
+ipcMain.handle('usage:available', () => !!usageUrl());
+ipcMain.handle('usage:ping', () => (usageUrl() ? usage.ping({ fetchFn: fetchNoCookies, url: usageUrl(), version: app.getVersion() }) : 'off'));
+ipcMain.handle('usage:off', () => usage.off());
+
 ipcMain.on('dmx:frame', (_e, data) => dmx.setFrame(data));
 
 ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
