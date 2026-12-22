@@ -2,6 +2,7 @@ import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
   channelRanges, rangeAt, rangeValue, parseRanges, formatRanges,
+  MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
 import { loopCount, loopLabel } from './loop.js';
@@ -62,6 +63,8 @@ const SCENE_COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e
 
 // ---------------------------------------------------------------- state
 
+const NEW_OUTPUT = { type: 'none', serialPath: '', host: '255.255.255.255', universe: 0 };
+
 function newShow() {
   return {
     format: 'msp-show', version: 1,
@@ -72,7 +75,8 @@ function newShow() {
     effects: [],
     live: { bpm: 120, columns: 6, buttons: [], touchExclusive: true, backFade: 2 },
     settings: {
-      output: { type: 'none', serialPath: '', host: '255.255.255.255', universe: 0 },
+      output: { ...NEW_OUTPUT }, // universe 1
+      moreOutputs: [], // universe 2, 3...: the same settings for each
       audio: { deviceId: '', musicCh: 1, ltcCh: 0, ltcLevelDb: -10, ltcRate: '30' },
       defaultFade: 1,
       stopFade: 2,
@@ -135,6 +139,12 @@ let stageDual, miniDual, liveDual, fxDual; // 2D / 3D pairs
 
 // ---------------------------------------------------------------- helpers
 
+// Where each DMX universe goes: [universe 1, universe 2, ...]. There are as many universes as outputs.
+const outputs = () => [S.show.settings.output, ...(S.show.settings.moreOutputs || [])];
+// A fixture's address, with its universe when the show has more than one: "2 / 45".
+const addrText = (fx) => (universeCount() > 1 ? `${universeOf(fx)} / ${fx.address}` : `${fx.address}`);
+const universeCount = () => 1 + (S.show.settings.moreOutputs || []).length;
+const anyOutput = () => outputs().some((o) => o.type && o.type !== 'none');
 const cues = () => S.show.cues;
 const cueById = (id) => cues().find((c) => c.id === id);
 const cueIndex = (id) => cues().findIndex((c) => c.id === id);
@@ -241,8 +251,8 @@ function modeValues(label, level = 0.5, fixtures = S.show.fixtures) {
       const rs = channelRanges(fx, i);
       const r = rs && rs.find((x) => modeKey(x[2]) === k);
       if (!r) continue;
-      const a = fx.address - 1 + i;
-      if (a >= 0 && a < 512) vals[a] = Math.round(r[0] + (r[1] - r[0]) * lv);
+      const a = dmxIndex(fx, i);
+      if (a >= 0) vals[a] = Math.round(r[0] + (r[1] - r[0]) * lv);
     }
   }
   return vals;
@@ -765,7 +775,7 @@ function houseFrame(base) {
   const lv = Math.round((Math.max(0, Math.min(100, Number(h.level) || 0)) / 100) * 255);
   for (const fx of S.show.fixtures) {
     const chs = fixtureChannels(fx);
-    const set = (re, v) => chs.forEach((n, i) => { if (re.test(n)) { const a = fx.address - 1 + i; if (a >= 0 && a < 512) out[a] = v; } });
+    const set = (re, v) => chs.forEach((n, i) => { if (re.test(n)) { const a = dmxIndex(fx, i); if (a >= 0) out[a] = v; } });
     const hasW = chs.some((n) => /^(white|warm ?white|cool ?white)$/i.test(n));
     const hasDim = chs.some((n) => /^(dimmer|intensity|master)$/i.test(n));
     set(/^(dimmer|intensity|master)$/i, hasDim ? lv : 255);
@@ -820,7 +830,7 @@ function computeShowLook() {
         const k = src.blend.dur > 0 ? (performance.now() / 1000 - src.blend.start) / src.blend.dur : 1;
         if (k >= 1) src.blend = null;
         else blendK = k;
-        if (k < 1) for (let i = 0; i < 512; i++) S.look[i] = src.blend.from[i] + (S.look[i] - src.blend.from[i]) * k;
+        if (k < 1) for (let i = 0; i < S.look.length; i++) S.look[i] = src.blend.from[i] + (S.look[i] - src.blend.from[i]) * k;
       }
     }
   } else if (src.type === 'chase') {
@@ -842,7 +852,7 @@ function computeShowLook() {
     if (c && t != null && raw) {
       out = applyTimelineLayers(Float32Array.from(raw), c.events || [], t, ctx);
       applyLightAuto(out, c.lightAuto, t, S.show.fixtures);
-      if (blendK < 1) for (let i = 0; i < 512; i++) out[i] = src.blend.from[i] + (out[i] - src.blend.from[i]) * blendK;
+      if (blendK < 1) for (let i = 0; i < out.length; i++) out[i] = src.blend.from[i] + (out[i] - src.blend.from[i]) * blendK;
     } else if (c && t != null) applyTimelineLayers(out, c.events || [], t, ctx);
   }
   // Live buttons on top, in the order they were fired (latest wins).
@@ -870,8 +880,8 @@ function computeLook() {
   if (amt <= 0.001) return frame;
   const hf = houseFrame(S.look);
   if (amt >= 0.999) return hf;
-  const out = new Uint8Array(512);
-  for (let i = 0; i < 512; i++) out[i] = Math.round(frame[i] + (hf[i] - frame[i]) * amt);
+  const out = new Uint8Array(frame.length);
+  for (let i = 0; i < out.length; i++) out[i] = Math.round(frame[i] + (hf[i] - frame[i]) * amt);
   if (S.previewFrame) S.previewFrame = out;
   return out;
 }
@@ -937,7 +947,7 @@ function applyLiveLayers(out, ctx) {
       else if (ref.startsWith('fx:')) { if (item) applyEffect(dst, item, t, amt, ctx.fixtures, ctx.bpm, ctx.followAll); }
       else if (ref.startsWith('mode:')) applyMode(dst, ref.slice(5), b.modeLevel ?? 0.5, amt, ctx.fixtures);
       else if (ref) applyTarget(dst, targetFor(ref, ctx.scenesById, ctx.fixtures), amt);
-      if (fxs) for (const f of fxs) for (let i = 0, n = fixtureFootprint(f); i < n; i++) { const a = f.address - 1 + i; if (a >= 0 && a < 512) out[a] = dst[a]; }
+      if (fxs) for (const f of fxs) for (let i = 0, n = fixtureFootprint(f); i < n; i++) { const a = dmxIndex(f, i); if (a >= 0) out[a] = dst[a]; }
     }
   }
   return out;
@@ -1024,8 +1034,8 @@ function applyLivePositions(out) {
     const fx = S.show.fixtures.find((f) => f.id === id);
     if (!fx) { S.livePos.delete(id); continue; }
     for (const [i, v] of Object.entries(panTiltValues(fx, pt.pan, pt.tilt))) {
-      const a = fx.address - 1 + Number(i);
-      if (a >= 0 && a < 512) out[a] = v;
+      const a = dmxIndex(fx, Number(i));
+      if (a >= 0) out[a] = v;
     }
   }
   return out;
@@ -1040,7 +1050,7 @@ function releaseLivePositions(id) {
 function aimLive(fx, target, phase) {
   if (phase === 'end' || !target) return;
   S.livePos = S.livePos || new Map();
-  const cur = S.livePos.get(fx.id) || readPanTilt(fx, S.lastFrame || new Uint8Array(512));
+  const cur = S.livePos.get(fx.id) || readPanTilt(fx, S.lastFrame);
   const pt = aimAt(fx, target, S.show.stage, cur);
   if (phase === 'start' && !S.livePos.has(fx.id)) markLiveDirty();
   S.livePos.set(fx.id, { pan: pt.pan, tilt: pt.tilt });
@@ -1074,7 +1084,7 @@ function aimScene(fx, target, phase) {
   // every selected mover points at the same spot
   for (const t of sceneMovers(fx)) {
     const cur = scenePanTilt(sc, t);
-    const live = readPanTilt(t, S.previewFrame || S.lastFrame || new Uint8Array(512));
+    const live = readPanTilt(t, S.previewFrame || S.lastFrame);
     const pt = aimAt(t, target, S.show.stage, { pan: cur.pan ?? live.pan ?? 0.5, tilt: cur.tilt ?? live.tilt ?? 0.5 });
     setScenePanTilt(sc, t, pt.pan, pt.tilt);
   }
@@ -1125,12 +1135,31 @@ function setTempo(bpm, { anchor = true } = {}) {
   const inp = $('#live-bpm'); if (inp && document.activeElement !== inp) inp.value = S.show.live.bpm;
 }
 
+// Looks and frames hold 512 channels per universe. When the number of universes changes, make
+// everything the engine is holding on to the new size (what's on stage stays as it is).
+function fitUniverses() {
+  let n = universeCount();
+  for (const fx of S.show.fixtures) n = Math.max(n, universeOf(fx));
+  const size = n * 512;
+  if (S.look.length === size) return;
+  const fit = (x) => (x && x.length !== size ? resizeLevels(x, size) : x);
+  S.look = fit(S.look);
+  S.lastFrame = fit(S.lastFrame);
+  S.previewFrame = fit(S.previewFrame);
+  const src = S.lightSource;
+  if (src.from) src.from = fit(src.from);
+  if (src.base) src.base = fit(src.base);
+  if (src.blend) src.blend.from = fit(src.blend.from);
+  if (S.sandbox) S.sandbox.held = fit(S.sandbox.held);
+}
+
 let lastSent = 0;
 function lightingTick() {
+  fitUniverses();
   chaseTick();
   const frame = computeLook();
   let changed = false;
-  for (let i = 0; i < 512; i++) if (frame[i] !== S.lastFrame[i]) { changed = true; break; }
+  for (let i = 0; i < frame.length; i++) if (frame[i] !== S.lastFrame[i]) { changed = true; break; }
   const now = performance.now();
   if (changed || now - lastSent > 500) {
     // In the sandbox the rig holds the look it had when you went in (unless "Send to rig").
@@ -1542,7 +1571,7 @@ function openLane(target, param, at) {
 function laneStartValue(l) {
   const fx = laneFixtures(l, S.show.fixtures)[0];
   const i = fx ? fixtureChannels(fx).indexOf(l.param) : -1;
-  return i < 0 ? 0 : Math.max(0, Math.min(255, S.look[fx.address - 1 + i] || 0)) / 255;
+  return i < 0 ? 0 : Math.max(0, Math.min(255, S.look[dmxIndex(fx, i)] || 0)) / 255;
 }
 function deleteLane(id) {
   const c = selectedCue(), l = laneById(c, id); if (!l) return;
@@ -1725,7 +1754,7 @@ function setPreview(on) {
   $('#tl-preview').checked = on;
   const c = selectedCue();
   if (on && c && c.type === 'audio' && !S.runs.size) {
-    S.lightSource = { type: 'preview', cueId: c.id, base: new Float32Array(512) };
+    S.lightSource = { type: 'preview', cueId: c.id, base: new Float32Array(S.look.length) };
   } else if (!on && S.lightSource.type === 'preview') {
     S.lightSource = { type: 'static' };
   }
@@ -1985,7 +2014,7 @@ function fixtureCard(fx, sc) {
   return `<div class="fx-card ${sel ? 'sel' : ''}" data-fx="${fx.id}">
     <div class="fx-head">
       <label><input type="checkbox" class="fx-sel" ${sel ? 'checked' : ''}/> <b>${esc(fx.name)}</b></label>
-      <span class="muted">@${fx.address}</span>
+      <span class="muted">@${addrText(fx)}</span>
       ${hasRgb ? `<input type="color" class="fx-color" value="${hex}" title="Set colour" />` : ''}
     </div>
     <div class="faders">
@@ -2487,6 +2516,11 @@ function addLiveButton(at) {
 function renderPatch() {
   const el = $('#patch-panel');
   const conflicts = patchConflicts(S.show.fixtures);
+  const nU = universeCount(), many = nU > 1;
+  const uOpts = (sel) => Array.from({ length: Math.max(nU, sel) }, (_, i) => `<option value="${i + 1}" ${sel === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('');
+  const slot = nextFreeSlot(S.show.fixtures, 4, nU);
+  // Universes with lights on them but nowhere to send them (not worth saying for a show with no DMX at all).
+  const unsent = anyOutput() ? outputs().map((o, i) => (o.type === 'none' && S.show.fixtures.some((f) => universeOf(f) === i + 1) ? i + 1 : 0)).filter(Boolean) : [];
   el.innerHTML = `
     ${window.msp.saveRig ? `<div class="rig-tpl"><span class="muted small">Lighting template: your patch, stage, looks and live page, to reuse in other shows.</span>
       <button id="rig-save">Save as template…</button> <button id="rig-load">Load template…</button></div>` : ''}
@@ -2499,7 +2533,8 @@ function renderPatch() {
       </select></label>
       <label id="fx-custom-wrap" style="display:${patchUi.profile === 'custom' ? '' : 'none'}">Channels (comma separated) <input id="fx-custom" placeholder="Dimmer, Red, Green, Blue, Strobe" size="36" /></label>
       <label>How many <input id="fx-count" type="number" min="1" max="64" value="4" class="num" /></label>
-      <label>Start address <input id="fx-addr" type="number" min="1" max="512" value="${nextFreeAddress(S.show.fixtures, 4)}" class="num" /></label>
+      ${many ? `<label>Universe <select id="fx-univ">${uOpts(slot.universe)}</select></label>` : ''}
+      <label>Start address <input id="fx-addr" type="number" min="1" max="512" value="${slot.address}" class="num" /></label>
       <button id="fx-add" class="primary">Add</button>
     </div>
     <div id="lib-picker" class="${patchUi.profile === 'library' ? '' : 'hidden'}">
@@ -2516,18 +2551,22 @@ function renderPatch() {
       </div>
     </div>
     ${conflicts.length ? `<div class="banner error">Address clash: ${conflicts.map(([a, b]) => `${esc(a)} / ${esc(b)}`).join(', ')}</div>` : ''}
-    <h3>Patch (universe 1)</h3>
+    ${unsent.length ? `<div class="banner error">Universe ${unsent.join(', ')} has fixtures but no DMX output yet. <button class="link" id="patch-dmx">Choose where it goes…</button></div>` : ''}
+    <h3>Patch</h3>
+    <p class="muted small" id="patch-universes">${Array.from({ length: nU }, (_, i) => `Universe ${i + 1}: ${channelsUsed(S.show.fixtures, i + 1)} of 512 channels used`).join(' · ')}
+      ${nU < MAX_UNIVERSES ? '<button class="link" id="patch-add-univ">+ Add a universe</button>' : ''}</p>
     <table class="patch">
-      <thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Uses</th><th>Channels</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Type</th>${many ? '<th>Universe</th>' : ''}<th>Address</th><th>Uses</th><th>Channels</th><th></th></tr></thead>
       <tbody>
       ${S.show.fixtures.map((fx) => `<tr data-fx="${fx.id}">
         <td><input data-pf="name" value="${esc(fx.name)}" /></td>
         <td>${esc(fixtureTypeName(fx))}</td>
+        ${many ? `<td><select data-pf="universe">${uOpts(universeOf(fx))}</select></td>` : ''}
         <td><input data-pf="address" type="number" min="1" max="512" value="${fx.address}" class="num" /></td>
         <td>${fx.address}–${fx.address + fixtureFootprint(fx) - 1}</td>
         <td class="muted">${fixtureChannels(fx).map(esc).join(', ')}</td>
         <td><button data-act="edit-ch" class="link">${fx.ranges && Object.keys(fx.ranges).length ? 'Channels ✓' : 'Channels…'}</button> <button data-act="del-fx" class="link">Remove</button></td>
-      </tr>`).join('') || '<tr><td colspan="6" class="muted">No fixtures patched</td></tr>'}
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">No fixtures patched</td></tr>'}
       </tbody>
     </table>
     ${renderChannelEditor()}`;
@@ -2637,8 +2676,29 @@ function renderLibDetail() {
     <ol class="lib-chs">${m.c.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>
     <span>Check the mode matches the one set on the fixture itself.</span>`;
   if ($('#fx-name') && !$('#fx-name').dataset.touched) $('#fx-name').value = f.n.replace(/\s*\(.*\)$/, '');
-  if ($('#fx-addr') && !$('#fx-addr').dataset.touched) $('#fx-addr').value = nextFreeAddress(S.show.fixtures, m.c.length);
+  if ($('#fx-addr') && !$('#fx-addr').dataset.touched) suggestSlot(m.c.length);
 }
+
+// Channels per fixture for what's chosen in "Add fixtures".
+function newFootprint() {
+  const k = $('#fx-profile').value;
+  if (k === 'library') return selectedLibMode()?.m.c.length || 4;
+  return k === 'custom' ? $('#fx-custom').value.split(',').filter((x) => x.trim()).length || 1 : PROFILES[k].channels.length;
+}
+// Fill in the first free address for a new fixture: in universe `u` if given, else wherever there's room.
+function suggestSlot(footprint, u) {
+  const slot = u ? { universe: u, address: nextFreeAddress(S.show.fixtures, footprint, u) } : nextFreeSlot(S.show.fixtures, footprint, universeCount());
+  if ($('#fx-univ')) $('#fx-univ').value = slot.universe;
+  $('#fx-addr').value = slot.address;
+}
+// Where `count` new fixtures go, from the universe and address typed in. Says so when they don't all fit.
+function slotsForNew(footprint, count) {
+  const start = { universe: Number($('#fx-univ')?.value) || 1, address: Math.max(1, Math.round(Number($('#fx-addr').value)) || 1) };
+  const slots = planAddresses(S.show.fixtures, footprint, count, start, universeCount());
+  if (slots.length < count) toast(`${slots.length ? `Only ${slots.length} of ${count} fit` : 'No room for these'}. Add a universe on this page for more.`, 'error');
+  return slots;
+}
+const addedText = (slots, what) => { const u = [...new Set(slots.map((x) => x.universe))]; return `Added ${what}${universeCount() > 1 ? ` on universe ${u.join(' and ')}` : ''}`; };
 
 function selectedLibMode() {
   const f = fixtureLib && fixtureLib.find((x) => x.k === patchUi.key);
@@ -2649,9 +2709,60 @@ function selectedLibMode() {
 
 // ---------------------------------------------------------------- UI: settings
 
+// Settings for where one universe goes. Universe 1 keeps the plain ids; the others end in -2, -3...
+function outputBlock(o, i, ports) {
+  const id = (n) => `out-${n}${i ? `-${i + 1}` : ''}`;
+  const show = (on) => (on ? '' : 'hidden');
+  const net = o.type === 'artnet' || o.type === 'sacn';
+  const last = i > 0 && i === universeCount() - 1;
+  return `<div class="grid col out-block" data-out="${i}">
+        ${universeCount() > 1 ? `<h3>Universe ${i + 1} <span class="muted small" id="${id('state')}"></span>${last ? ` <button class="link" id="univ-del">Remove universe ${i + 1}</button>` : ''}</h3>` : ''}
+        <label>Interface <select id="${id('type')}">
+          <option value="none" ${o.type === 'none' ? 'selected' : ''}>None</option>
+          <option value="enttec" ${o.type === 'enttec' ? 'selected' : ''}>USB: DMXking ultraDMX / Enttec DMX USB Pro</option>
+          <option value="artnet" ${o.type === 'artnet' ? 'selected' : ''}>Network: Art-Net (DMXking eDMX etc.)</option>
+          <option value="sacn" ${o.type === 'sacn' ? 'selected' : ''}>Network: sACN / E1.31</option>
+        </select></label>
+        <div id="${id('enttec')}" class="${show(o.type === 'enttec')}">
+          <label>USB port <select id="${id('serial')}">
+            <option value="">— choose —</option>
+            ${ports.map((p) => `<option value="${esc(p.path)}" ${p.path === o.serialPath ? 'selected' : ''}>${p.name ? `${esc(p.name)} · ` : ''}${esc(basename(p.path))}${!p.name && p.manufacturer ? ` (${esc(p.manufacturer)})` : ''}${p.likelyEnttec ? ' ★' : ''}</option>`).join('')}
+          </select></label>
+          ${universeCount() > 1 ? `<label title="Output 2 is for DMXking interfaces with two DMX outputs">DMX output <select id="${id('usbport')}"><option value="1" ${Number(o.usbPort) === 2 ? '' : 'selected'}>1</option><option value="2" ${Number(o.usbPort) === 2 ? 'selected' : ''}>2 (two-output DMXking)</option></select></label>` : ''}
+          ${i ? '' : `<button id="out-rescan" class="link">Rescan</button>
+          <p class="muted small">Pick your interface by name. ★ marks FTDI-based devices such as the ultraDMX Micro / Pro and Enttec Pro. You can also click the DMX status at the top of the window to pick, rescan or reconnect.</p>`}
+        </div>
+        <div id="${id('net')}" class="${show(net)}">
+          <label>Destination IP <input id="${id('host')}" value="${esc(o.host || '')}" placeholder="${o.type === 'sacn' ? 'blank = multicast' : '255.255.255.255 or node IP'}" /></label>
+          <label>${universeCount() > 1 ? `${o.type === 'sacn' ? 'sACN' : 'Art-Net'} universe` : 'Universe'} <input id="${id('univ')}" type="number" min="0" max="32767" value="${o.universe}" class="num" /></label>
+          ${i ? '' : '<p class="muted small">Art-Net universes start at 0, sACN at 1. A unicast IP to your node is best.</p>'}
+        </div>
+      </div>`;
+}
+
+// A new universe starts out like the one before it: on a network box, the same address and the next universe.
+function addUniverse() {
+  const n = universeCount();
+  if (n >= MAX_UNIVERSES) return;
+  const prev = outputs()[n - 1];
+  const net = prev.type === 'artnet' || prev.type === 'sacn';
+  mutate(() => {
+    S.show.settings.moreOutputs = [...(S.show.settings.moreOutputs || []), { ...NEW_OUTPUT, ...(net ? { type: prev.type, host: prev.host, universe: (Number(prev.universe) || 0) + 1 } : {}) }];
+  }, { render: false });
+  toast(net ? `Added universe ${n + 1}. Press Connect in Settings → DMX output to start sending it.` : `Added universe ${n + 1}. Choose where it goes in Settings → DMX output.`);
+}
+async function removeLastUniverse() {
+  const n = universeCount();
+  if (n < 2) return;
+  const on = S.show.fixtures.filter((f) => universeOf(f) === n).length;
+  if (on) { toast(`Universe ${n} still has ${on} fixture${on === 1 ? '' : 's'}. Move or remove ${on === 1 ? 'it' : 'them'} on the Patch page first.`, 'error'); return; }
+  mutate(() => { S.show.settings.moreOutputs = S.show.settings.moreOutputs.slice(0, -1); }, { render: false });
+  if (S.dmxStatus) await connectOutput();
+  renderSettings();
+}
+
 async function renderSettings() {
   const el = $('#settings-panel');
-  const o = S.show.settings.output;
   const a = S.show.settings.audio;
   const [ports, devices, chaseHtml] = await Promise.all([window.msp.listSerialPorts(), AudioEngine.listOutputDevices(), renderChaseSection()]);
   settingsPorts = ports;
@@ -2668,30 +2779,14 @@ async function renderSettings() {
     </nav>
     <div class="set-body">
     ${sec('dmx', 'DMX output', `
+      ${outputs().map((x, i) => outputBlock(x, i, ports)).join('')}
+      ${universeCount() < MAX_UNIVERSES ? '<p><button id="univ-add">+ Add a universe</button> <span class="muted small">Another 512 channels, on its own output.</span></p>' : ''}
       <div class="grid col">
-        <label>Interface <select id="out-type">
-          <option value="none" ${o.type === 'none' ? 'selected' : ''}>None</option>
-          <option value="enttec" ${o.type === 'enttec' ? 'selected' : ''}>USB: DMXking ultraDMX / Enttec DMX USB Pro</option>
-          <option value="artnet" ${o.type === 'artnet' ? 'selected' : ''}>Network: Art-Net (DMXking eDMX etc.)</option>
-          <option value="sacn" ${o.type === 'sacn' ? 'selected' : ''}>Network: sACN / E1.31</option>
-        </select></label>
-        <div id="out-enttec" class="${o.type === 'enttec' ? '' : 'hidden'}">
-          <label>USB port <select id="out-serial">
-            <option value="">— choose —</option>
-            ${ports.map((p) => `<option value="${esc(p.path)}" ${p.path === o.serialPath ? 'selected' : ''}>${p.name ? `${esc(p.name)} · ` : ''}${esc(basename(p.path))}${!p.name && p.manufacturer ? ` (${esc(p.manufacturer)})` : ''}${p.likelyEnttec ? ' ★' : ''}</option>`).join('')}
-          </select></label> <button id="out-rescan" class="link">Rescan</button>
-          <p class="muted small">Pick your interface by name. ★ marks FTDI-based devices such as the ultraDMX Micro / Pro and Enttec Pro. You can also click the DMX status at the top of the window to pick, rescan or reconnect.</p>
-        </div>
-        <div id="out-net" class="${o.type === 'artnet' || o.type === 'sacn' ? '' : 'hidden'}">
-          <label>Destination IP <input id="out-host" value="${esc(o.host || '')}" placeholder="${o.type === 'sacn' ? 'blank = multicast' : '255.255.255.255 or node IP'}" /></label>
-          <label>Universe <input id="out-univ" type="number" min="0" max="32767" value="${o.universe}" class="num" /></label>
-          <p class="muted small">Art-Net universes start at 0, sACN at 1. A unicast IP to your node is best.</p>
-        </div>
         <label>Refresh rate <select id="pref-dmxRate">${[25, 30, 40, 44].map((r) => `<option value="${r}" ${P.dmxRate === r ? 'selected' : ''}>${r} Hz</option>`).join('')}</select></label>
         <label><input type="checkbox" id="pref-autoConnect" ${P.autoConnect ? 'checked' : ''}/> Connect automatically when a show opens</label>
         <div><button id="out-connect" class="primary">Connect</button> <span id="out-msg" class="muted"></span></div>
       </div>
-      <h3>DMX monitor</h3>
+      <h3>DMX monitor${universeCount() > 1 ? ` <select id="mon-univ">${outputs().map((_, i) => `<option value="${i + 1}" ${monitorUniverse() === i + 1 ? 'selected' : ''}>Universe ${i + 1}</option>`).join('')}</select>` : ''}</h3>
       <div id="dmx-monitor"></div>`, 'Saved with the show, so each venue file can remember its own interface.')}
     ${sec('audio', IS_WEB ? 'Audio' : 'Audio & timecode', `
       <div class="grid col">
@@ -2788,12 +2883,14 @@ function buildMonitor() {
   m.innerHTML = Array.from({ length: 512 }, (_, i) => `<div class="cell"><span class="a">${i + 1}</span><span class="v"></span></div>`).join('');
 }
 
+const monitorUniverse = () => Math.min(universeCount(), S.monitorUniverse || 1);
 function updateMonitor() {
   const m = $('#dmx-monitor');
   if (!m || !$('#tab-settings').classList.contains('active')) return;
   const cells = m.children;
+  const from = (monitorUniverse() - 1) * 512;
   for (let i = 0; i < 512; i++) {
-    const v = S.lastFrame[i];
+    const v = S.lastFrame[from + i];
     const cell = cells[i];
     const vs = cell.lastChild;
     const txt = v ? String(v) : '';
@@ -2801,41 +2898,55 @@ function updateMonitor() {
   }
 }
 
-async function connectOutput() {
-  const o = S.show.settings.output;
+// Start sending to every universe's output. Universes that are already connected with the same
+// settings carry on without a blink, unless `force` (Reconnect).
+async function connectOutput({ force = false } = {}) {
   $('#out-msg') && ($('#out-msg').textContent = 'Connecting…');
-  const st = await window.msp.configureDmx({ ...o, rateHz: prefs.dmxRate });
+  const st = await window.msp.configureDmx({ outputs: outputs().map((o) => ({ ...o })), rateHz: prefs.dmxRate, force });
   S.dmxStatus = st;
   updateOutStatus();
-  if (st.error === 'Not connected' && o.type === 'enttec') toast(`DMX: ${outName(st)} isn't plugged in. StageQ will connect when it is.`, 'error');
-  else if (st.error) toast(`DMX: ${st.error}`, 'error');
+  if (st.error === 'Not connected' && st.type === 'enttec') toast(`DMX: ${badOutName(st)} isn't plugged in. StageQ will connect when it is.`, 'error');
+  else if (st.error) toast(`DMX: ${universeCount() > 1 ? `${badOutName(st)}: ` : ''}${st.error}`, 'error');
   return st;
 }
 
-function outName(st) {
-  const o = S.show.settings.output;
-  const t = (st && st.type) || o.type;
-  if (t === 'enttec') return (st && st.deviceName) || o.deviceName || 'USB DMX interface';
+// The status of universe i + 1.
+const outStatus = (st, i) => (st && st.outputs ? st.outputs[i] : i ? null : st);
+function outName(st, i = 0) {
+  const o = outputs()[i] || NEW_OUTPUT, x = outStatus(st, i);
+  const t = (x && x.type) || o.type;
+  if (t === 'enttec') return `${(x && x.deviceName) || o.deviceName || 'USB DMX interface'}${Number(o.usbPort) === 2 ? ' output 2' : ''}`;
   if (t === 'artnet') return `Art-Net ${o.host} u${o.universe}`;
   if (t === 'sacn') return `sACN u${o.universe}`;
   return 'No DMX output';
 }
+// The first universe that's set up but not going out (-1 = all fine).
+const badOut = (st) => outputs().findIndex((o, i) => o.type && o.type !== 'none' && !(outStatus(st, i) || {}).connected);
+// What to call the output that has a problem, with its universe when there's more than one.
+function badOutName(st) {
+  const i = Math.max(0, badOut(st));
+  return universeCount() > 1 ? `Universe ${i + 1}, ${outName(st, i)}` : outName(st, i);
+}
+const errText = (x) => ((x && x.error) || 'not connected').replace(/^Not connected$/, 'not connected');
 
 function updateOutStatus() {
   const st = S.dmxStatus;
-  const o = S.show.settings.output;
+  const list = outputs();
   const dot = $('#outstatus .dot');
+  const used = list.map((o, i) => i).filter((i) => list[i].type && list[i].type !== 'none');
   let text = 'No DMX output', cls = '';
-  if (o.type && o.type !== 'none') {
-    const what = outName(st);
-    if (st && st.connected) { text = what; cls = 'ok'; }
-    else if (!st) { text = `${what}: not connected`; cls = 'err'; }
-    else { text = `${what}: ${(st.error || 'not connected').replace(/^Not connected$/, 'not connected')}`; cls = 'err'; }
+  if (used.length) {
+    const bad = badOut(st);
+    if (bad >= 0) { text = `${list.length > 1 ? `Universe ${bad + 1}` : outName(st, bad)}: ${st ? errText(outStatus(st, bad)) : 'not connected'}`; cls = 'err'; }
+    else { text = used.length > 1 ? `DMX: ${used.length} universes` : outName(st, used[0]); cls = 'ok'; }
   }
   dot.className = `dot ${cls}`;
   $('#outstatus-text').textContent = text;
-  $('#outstatus').title = `${o.type === 'enttec' && o.serialPath ? `DMX output: ${outName(st)}, port ${o.serialPath}` : 'DMX output'}. Click to choose or reconnect.`;
-  if ($('#out-msg')) $('#out-msg').textContent = st ? (st.connected ? 'Connected' : (o.type !== 'none' ? (st.error || 'Not connected') : '')) : '';
+  const lines = used.map((i) => `${list.length > 1 ? `Universe ${i + 1}: ` : 'DMX output: '}${outName(st, i)}${list[i].type === 'enttec' && list[i].serialPath ? `, port ${list[i].serialPath}` : ''}`);
+  $('#outstatus').title = `${lines.length ? lines.join('\n') : 'DMX output'}. Click to choose or reconnect.`;
+  const msg = (i) => { const x = outStatus(st, i); return list[i].type === 'none' ? '' : !x ? (list.length > 1 ? 'Not connected' : '') : x.connected ? 'Connected' : x.error || 'Not connected'; };
+  if ($('#out-msg')) $('#out-msg').textContent = list.length > 1 ? '' : msg(0);
+  if (list.length > 1) list.forEach((_, i) => setText($(`#out-state${i ? `-${i + 1}` : ''}`), msg(i)));
   if (!$('#dmx-menu').classList.contains('hidden')) renderDmxMenu();
 }
 
@@ -2848,8 +2959,12 @@ async function rescanDmxPorts() {
   renderDmxMenu();
 }
 function renderDmxMenu() {
-  const o = S.show.settings.output, st = S.dmxStatus;
-  const on = !!(st && st.connected);
+  const st = S.dmxStatus, all = outputs(), many = all.length > 1;
+  const ui = Math.min(all.length - 1, S.dmxMenuOut || 0); // the universe a USB interface is being picked for
+  const o = all[ui], x = outStatus(st, ui);
+  const on = !!(x && x.connected), anyOn = all.some((_, i) => (outStatus(st, i) || {}).connected);
+  const now = (i) => { const a = all[i], y = outStatus(st, i), ok = !!(y && y.connected), none = a.type === 'none';
+    return `<span class="dot ${none ? '' : ok ? 'ok' : 'err'}"></span>${many ? `<b>Universe ${i + 1}</b> ` : ''}${esc(none ? 'No DMX output' : outName(st, i))}${!none && !ok ? ` <span class="muted">(${esc(errText(y))})</span>` : ''}`; };
   const list = dmxPorts == null ? '<div class="muted small">Looking for USB interfaces…</div>'
     : !dmxPorts.length ? '<div class="muted small">No USB interfaces found. Plug one in and press Rescan.</div>'
     : dmxPorts.map((p) => {
@@ -2857,21 +2972,21 @@ function renderDmxMenu() {
       return `<button class="dm-port ${cur ? 'cur' : ''}" data-port="${esc(p.path)}" title="${esc(p.path)}"><b>${esc(p.name || 'USB serial device')}</b><span class="muted small">${esc(basename(p.path))}${p.likelyEnttec ? ' ★' : ''}</span>${cur ? `<span class="dm-tag ${on ? 'ok' : 'err'}">${on ? 'Connected' : 'Chosen'}</span>` : ''}</button>`;
     }).join('');
   $('#dmx-menu').innerHTML = `<div class="pm-title">DMX output</div>
-    <div class="dm-now"><span class="dot ${o.type === 'none' ? '' : on ? 'ok' : 'err'}"></span>${esc(o.type === 'none' ? 'No DMX output' : outName(st))}${o.type !== 'none' && !on ? ` <span class="muted">(${esc(((st && st.error) || 'not connected').replace(/^Not connected$/, 'not connected'))})</span>` : ''}</div>
-    <div class="pm-title">USB interfaces</div>
+    ${many ? all.map((_, i) => `<button class="dm-now dm-univ ${i === ui ? 'cur' : ''}" data-u="${i}" title="Pick the USB interface for universe ${i + 1}">${now(i)}</button>`).join('') : `<div class="dm-now">${now(0)}</div>`}
+    <div class="pm-title">USB interfaces${many ? ` for universe ${ui + 1}` : ''}</div>
     <div class="dm-ports">${list}</div>
     <div class="dm-acts">
       <button data-act="rescan">Rescan</button>
-      ${o.type !== 'none' ? `<button data-act="reconnect" class="primary">${on ? 'Reconnect' : 'Connect'}</button>` : ''}
-      ${on ? '<button data-act="disconnect">Disconnect</button>' : ''}
+      ${anyOutput() ? `<button data-act="reconnect" class="primary">${badOut(st) < 0 ? 'Reconnect' : 'Connect'}</button>` : ''}
+      ${anyOn ? '<button data-act="disconnect">Disconnect</button>' : ''}
       <button class="link" data-act="settings">DMX settings…</button>
     </div>
-    ${o.type === 'enttec' ? '<div class="muted small">Unplugged? StageQ reconnects by itself when the interface comes back.</div>' : ''}`;
+    ${all.some((a) => a.type === 'enttec') ? '<div class="muted small">Unplugged? StageQ reconnects by itself when the interface comes back.</div>' : ''}`;
 }
 async function chooseDmxPort(path) {
   const p = (dmxPorts || []).find((x) => x.path === path);
   mutate(() => {
-    const o = S.show.settings.output;
+    const o = outputs()[Math.min(universeCount() - 1, S.dmxMenuOut || 0)];
     o.type = 'enttec'; o.serialPath = path;
     o.deviceName = (p && p.name) || ''; o.serialNumber = (p && p.serialNumber) || '';
   }, { render: false });
@@ -2893,18 +3008,23 @@ function wireDmxMenu() {
     e.stopPropagation();
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.port) return chooseDmxPort(b.dataset.port);
+    if (b.dataset.u) { S.dmxMenuOut = Number(b.dataset.u); renderDmxMenu(); return; }
     const act = b.dataset.act;
     if (act === 'rescan') rescanDmxPorts();
-    else if (act === 'reconnect') { await connectOutput(); rescanDmxPorts(); }
+    else if (act === 'reconnect') { await connectOutput({ force: badOut(S.dmxStatus) < 0 }); rescanDmxPorts(); }
     else if (act === 'disconnect') { S.dmxStatus = await window.msp.dmxDisconnect(); updateOutStatus(); }
     else if (act === 'settings') { menu.classList.add('hidden'); openSettingsSection('dmx'); }
   });
   document.addEventListener('click', () => menu.classList.add('hidden'));
   if (window.msp.onDmxStatus) window.msp.onDmxStatus((st) => {
-    const was = S.dmxStatus && S.dmxStatus.connected;
+    const before = S.dmxStatus;
     S.dmxStatus = st; updateOutStatus();
-    if (st.connected && !was) toast(`DMX: ${outName(st)} connected`);
-    else if (!st.connected && was) toast(`DMX: ${outName(st)} ${st.error === 'Device disconnected' ? 'unplugged' : 'lost'}. It will reconnect when it's back.`, 'error');
+    outputs().forEach((_, i) => {
+      const x = outStatus(st, i) || {}, was = !!(outStatus(before, i) || {}).connected;
+      const name = `${universeCount() > 1 ? `Universe ${i + 1}, ` : ''}${outName(st, i)}`;
+      if (x.connected && !was) toast(`DMX: ${name} connected`);
+      else if (!x.connected && was) toast(`DMX: ${name} ${x.error === 'Device disconnected' ? 'unplugged' : 'lost'}. It will reconnect when it's back.`, 'error');
+    });
   });
 }
 
@@ -3496,7 +3616,7 @@ async function refreshDeviceLists() {
     if ($('#out-serial') && window.msp.listSerialPorts) {
       const ports = await window.msp.listSerialPorts();
       settingsPorts = ports;
-      fillSelect($('#out-serial'), [['', '— choose —']], ports.map((p) => [p.path, portLabel(p)]), S.show.settings.output.serialPath);
+      outputs().forEach((o, i) => fillSelect($(`#out-serial${i ? `-${i + 1}` : ''}`), [['', '— choose —']], ports.map((p) => [p.path, portLabel(p)]), o.serialPath));
     }
   } finally { deviceListsBusy = false; }
 }
@@ -3567,11 +3687,14 @@ function uiLoop() {
 
 // ---------------------------------------------------------------- file ops
 
+// Universe 2 and up from a show file (older shows have none).
+const moreOutputsFrom = (settings) => (Array.isArray(settings?.moreOutputs) ? settings.moreOutputs : []).slice(0, MAX_UNIVERSES - 1).map((o) => ({ ...NEW_OUTPUT, ...o }));
+
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
   stopAll(0);
   const base = newShow();
-  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [], labels: Array.isArray(data.stage?.labels) ? data.stage.labels : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
+  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [], labels: Array.isArray(data.stage?.labels) ? data.stage.labels : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
   // Shows from before the button grid: every button touched its neighbours, so don't make them take turns.
   if (data.live && data.live.touchExclusive === undefined && (data.live.buttons || []).length > 1) S.show.live.touchExclusive = false;
   layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
@@ -3590,7 +3713,7 @@ function loadShowData(data, filePath) {
   audio.applySettings(S.show.settings.audio);
   renderAll();
   loadCachedWaveforms();
-  if (S.show.settings.output.type !== 'none' && prefs.autoConnect) connectOutput();
+  if (anyOutput() && prefs.autoConnect) connectOutput();
   else { S.dmxStatus = null; updateOutStatus(); }
   if (startScreen) startScreen.hide();
 }
@@ -3757,7 +3880,7 @@ async function loadLightingTemplate(intoNewShow = false) {
     S.layers.clear();
   }, { noUndo: intoNewShow });
   if (intoNewShow) { S.undo = []; S.redo = []; }
-  if (r.data.settings?.output && S.show.settings.output.type !== 'none' && prefs.autoConnect) connectOutput();
+  if (r.data.settings?.output && anyOutput() && prefs.autoConnect) connectOutput();
   toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
   return true;
 }
@@ -4470,13 +4593,13 @@ function wireEvents() {
     if (t.id === 'lib-results') { patchUi.key = t.value; patchUi.mode = 0; renderLibDetail(); return; }
     if (t.id === 'lib-mode') { patchUi.mode = Number(t.value); renderLibDetail(); return; }
     if (t.id === 'fx-name' || t.id === 'fx-addr') { t.dataset.touched = '1'; return; }
+    if (t.id === 'fx-univ') { suggestSlot(newFootprint(), Number(t.value)); return; }
     if (t.id === 'fx-profile') {
       patchUi.profile = t.value;
       $('#lib-picker').classList.toggle('hidden', t.value !== 'library');
       $('#fx-custom-wrap').style.display = t.value === 'custom' ? '' : 'none';
       if (t.value === 'library') { renderLibResults(); return; }
-      const fp = t.value === 'custom' ? ($('#fx-custom').value.split(',').filter((s) => s.trim()).length || 1) : PROFILES[t.value].channels.length;
-      $('#fx-addr').value = nextFreeAddress(S.show.fixtures, fp);
+      suggestSlot(newFootprint());
       $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover', custom: 'Fixture' }[t.value] || 'Par';
       return;
     }
@@ -4485,6 +4608,12 @@ function wireEvents() {
     if (t.dataset.pf === 'address') {
       const v = Math.max(1, Math.min(512, Math.round(Number(t.value) || 1)));
       mutate(() => { fx.address = v; }, { render: false });
+    } else if (t.dataset.pf === 'universe') {
+      const u = Number(t.value);
+      // keep its address if that's free over there, else the first gap
+      const others = S.show.fixtures.filter((f) => f !== fx);
+      const clash = patchConflicts([...others.filter((f) => universeOf(f) === u), { ...fx, universe: u }]).some((c) => c[1] === fx.name || c[0] === fx.name);
+      mutate(() => { fx.universe = u; if (clash) fx.address = nextFreeAddress(others, fixtureFootprint(fx), u); }, { render: false });
     } else if (t.dataset.pf === 'name') mutate(() => { fx.name = t.value; }, { render: false });
     renderPatch();
   });
@@ -4496,6 +4625,8 @@ function wireEvents() {
   pp.addEventListener('click', (e) => {
     const t = e.target;
     if (t.id === 'rig-save') { saveLightingTemplate(); return; }
+    if (t.id === 'patch-dmx') { openSettingsSection('dmx'); return; }
+    if (t.id === 'patch-add-univ') { addUniverse(); renderPatch(); return; }
     if (t.id === 'rig-load') { loadLightingTemplate(false); return; }
     if (t.id === 'fx-add') {
       const profile = $('#fx-profile').value;
@@ -4503,43 +4634,43 @@ function wireEvents() {
         const pick = selectedLibMode();
         if (!pick) { toast('Pick a fixture from the list first', 'error'); return; }
         const count = Math.max(1, Math.min(64, Number($('#fx-count').value) || 1));
-        let addr = Math.max(1, Number($('#fx-addr').value) || 1);
+        const slots = slotsForNew(pick.m.c.length, count);
+        if (!slots.length) return;
         const prefix = $('#fx-name').value.trim() || pick.f.n;
         mutate(() => {
           const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
-          for (let i = 0; i < count; i++) {
-            const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile: 'library', universe: 1, address: addr, channels: [...pick.m.c],
+          for (const [i, at] of slots.entries()) {
+            const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile: 'library', ...at, channels: [...pick.m.c],
               model: { manufacturer: pick.f.m, name: pick.f.n, mode: pick.m.s || pick.m.n, key: pick.f.k, ...(pick.f.cat ? { cat: [...pick.f.cat] } : {}) } };
             if (pick.m.d) fx.defaults = { ...pick.m.d };
             if (pick.m.r && pick.f.rt) fx.ranges = libRanges(pick.f, pick.m);
             if (pick.f.pt) fx.pt = [...pick.f.pt];
             if (pick.f.ba) fx.beamDeg = pick.f.ba;
             S.show.fixtures.push(fx);
-            addr += pick.m.c.length;
           }
           defaultPlacementAppend();
         }, { render: false });
         renderPatch();
-        toast(`Added ${count} × ${pick.f.m} ${pick.f.n}`);
+        if (slots.length === count) toast(addedText(slots, `${count} × ${pick.f.m} ${pick.f.n}`));
         return;
       }
       const custom = $('#fx-custom').value.split(',').map((s) => s.trim()).filter(Boolean);
       if (profile === 'custom' && !custom.length) { toast('List the channels, e.g. Dimmer, Red, Green, Blue', 'error'); return; }
       const count = Math.max(1, Math.min(64, Number($('#fx-count').value) || 1));
-      let addr = Math.max(1, Number($('#fx-addr').value) || 1);
+      const slots = slotsForNew(newFootprint(), count);
+      if (!slots.length) return;
       const prefix = $('#fx-name').value.trim() || 'Fixture';
       mutate(() => {
         const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
-        for (let i = 0; i < count; i++) {
-          const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile, universe: 1, address: addr };
+        for (const [i, at] of slots.entries()) {
+          const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile, ...at };
           if (profile === 'custom') fx.channels = custom;
           S.show.fixtures.push(fx);
-          addr += fixtureFootprint(fx);
         }
         defaultPlacementAppend();
       }, { render: false });
       renderPatch();
-      toast(`Added ${count} fixture${count > 1 ? 's' : ''}`);
+      if (slots.length === count) toast(addedText(slots, `${count} fixture${count > 1 ? 's' : ''}`));
     } else if (t.id === 'lib-import') { $('#lib-import-file').click();
     } else if (t.dataset.act === 'edit-ch') {
       patchUi.edit = t.closest('tr').dataset.fx; renderPatch();
@@ -4563,18 +4694,24 @@ function wireEvents() {
   const sp = $('#settings-panel');
   sp.addEventListener('change', async (e) => {
     const t = e.target;
-    const o = S.show.settings.output, a = S.show.settings.audio;
-    if (t.id === 'out-type') {
-      mutate(() => { o.type = t.value; if (t.value === 'sacn' && !o.universe) o.universe = 1; if (t.value === 'sacn' && o.host === '255.255.255.255') o.host = ''; if (t.value === 'artnet' && !o.host) o.host = '255.255.255.255'; }, { render: false });
-      if (t.value === 'none') await connectOutput();
-      renderSettings();
-    } else if (t.id === 'out-serial') {
-      const p = (settingsPorts || []).find((x) => x.path === t.value);
-      mutate(() => { o.serialPath = t.value; o.deviceName = (p && p.name) || ''; o.serialNumber = (p && p.serialNumber) || ''; }, { render: false });
-      if (t.value) connectOutput();
+    const a = S.show.settings.audio;
+    const out = /^out-(type|serial|usbport|host|univ)(?:-(\d+))?$/.exec(t.id); // which universe's settings
+    if (out) {
+      const o = outputs()[out[2] ? Number(out[2]) - 1 : 0], what = out[1];
+      if (!o) return;
+      if (what === 'type') {
+        mutate(() => { o.type = t.value; if (t.value === 'sacn' && !o.universe) o.universe = 1; if (t.value === 'sacn' && o.host === '255.255.255.255') o.host = ''; if (t.value === 'artnet' && !o.host) o.host = '255.255.255.255'; }, { render: false });
+        if (t.value === 'none') await connectOutput();
+        renderSettings();
+      } else if (what === 'serial') {
+        const p = (settingsPorts || []).find((x) => x.path === t.value);
+        mutate(() => { o.serialPath = t.value; o.deviceName = (p && p.name) || ''; o.serialNumber = (p && p.serialNumber) || ''; }, { render: false });
+        if (t.value) connectOutput();
+      } else if (what === 'usbport') { mutate(() => { o.usbPort = Number(t.value); }, { render: false }); if (o.serialPath) connectOutput(); }
+      else if (what === 'host') mutate(() => { o.host = t.value.trim(); }, { render: false });
+      else mutate(() => { o.universe = Math.max(0, Number(t.value) || 0); }, { render: false });
     }
-    else if (t.id === 'out-host') mutate(() => { o.host = t.value.trim(); }, { render: false });
-    else if (t.id === 'out-univ') mutate(() => { o.universe = Math.max(0, Number(t.value) || 0); }, { render: false });
+    else if (t.id === 'mon-univ') { S.monitorUniverse = Number(t.value); updateMonitor(); }
     else if (t.id === 'au-device') { mutate(() => { a.deviceId = t.value; }, { render: false }); await audio.applySettings({ deviceId: t.value }); renderSettings(); }
     else if (t.id === 'au-music') { mutate(() => { a.musicCh = Number(t.value); }, { render: false }); audio.applySettings({ musicCh: a.musicCh }); }
     else if (t.id === 'au-ltc') { mutate(() => { a.ltcCh = Number(t.value); }, { render: false }); audio.applySettings({ ltcCh: a.ltcCh }); toast('LTC routing applies to cues started from now on'); }
@@ -4603,7 +4740,7 @@ function wireEvents() {
       const k = t.id.slice(5);
       if (k === 'goGuard') prefs.goGuardMs = t.checked ? Math.max(100, Math.round((Number($('#pref-goGuardMs').value) || 0.4) * 1000)) : 0;
       else if (k === 'goGuardMs') { if ($('#pref-goGuard').checked) prefs.goGuardMs = Math.max(100, Math.round((Number(t.value) || 0.4) * 1000)); }
-      else if (k === 'dmxRate') { prefs.dmxRate = Number(t.value); if (S.show.settings.output.type !== 'none') connectOutput(); }
+      else if (k === 'dmxRate') { prefs.dmxRate = Number(t.value); if (anyOutput()) connectOutput(); }
       else prefs[k] = t.checked;
       savePrefs();
       if (k === 'showStage') applyShowStage();
@@ -4616,7 +4753,9 @@ function wireEvents() {
   sp.addEventListener('input', (e) => { if (e.target.id === 'house-level') e.target.nextElementSibling.textContent = `${e.target.value}%`; });
   sp.addEventListener('click', async (e) => {
     const t = e.target;
-    if (t.id === 'out-connect') connectOutput();
+    if (t.id === 'out-connect') connectOutput({ force: badOut(S.dmxStatus) < 0 });
+    if (t.id === 'univ-add') { addUniverse(); renderSettings(); }
+    if (t.id === 'univ-del') removeLastUniverse();
     if (t.id === 'pref-resetLayout') { prefs.hiddenPanels = []; prefs.showStage = !IS_WEB; prefs.panelSizes = {}; savePrefs(); applyPanels(); toast('Panels are back to their usual layout'); }
     if (t.id === 'midi-learn') { midi.learn = midi.learn ? null : $('#midi-learn-action').value; if (midi.learn) startMidi(); refreshMidiSection(); if (midi.learn) $('#midi-learn-action').value = midi.learn; }
     if (t.dataset.midiDel) { const k = t.dataset.midiDel; mutate(() => { delete midiMap().map[k]; }, { render: false }); refreshMidiSection(); }
@@ -4771,7 +4910,7 @@ function renderStageProps() {
   const mount = s.mount || '';
   el.innerHTML = `
     <h3 style="margin-top:0">${esc(fx.name)}</h3>
-    <div class="muted small">DMX ${fx.address}, ${esc(PROFILES[fx.profile]?.name || fx.profile)}${fx.model ? ` · ${esc(fx.model.name)}` : ''}</div>
+    <div class="muted small">DMX ${addrText(fx)}, ${esc(PROFILES[fx.profile]?.name || fx.profile)}${fx.model ? ` · ${esc(fx.model.name)}` : ''}</div>
     <div class="grid col">
       <label title="What kind of light it is. Each type looks like itself on the stage: washes soft, beams tight, gobos show their pattern…">Type <select data-sp="shape">${Object.entries(SHAPES).map(([k, n]) => `<option value="${k}" ${s.shape === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>Mounted <select data-sp="mount">
@@ -5433,9 +5572,12 @@ function setUiTheme(v) {
 // ---------------------------------------------------------------- report a bug
 
 function bugDmxText() {
-  const o = S.show.settings.output, st = S.dmxStatus;
-  if (!o.type || o.type === 'none') return 'off';
-  return `${outName(st)}${st && st.connected ? ' (connected)' : ` (not connected${st && st.error ? `: ${st.error}` : ''})`}`;
+  if (!anyOutput()) return 'off';
+  return outputs().map((o, i) => {
+    const x = outStatus(S.dmxStatus, i);
+    const text = !o.type || o.type === 'none' ? 'off' : `${outName(S.dmxStatus, i)}${x && x.connected ? ' (connected)' : ` (not connected${x && x.error ? `: ${x.error}` : ''})`}`;
+    return universeCount() > 1 ? `universe ${i + 1}: ${text}` : text;
+  }).join(', ');
 }
 const bugOpts = () => ({ what: $('#bug-what').value, contact: $('#bug-contact').value, includeLog: $('#bug-log').checked, dmx: bugDmxText() });
 async function refreshBugPreview() {
@@ -5554,7 +5696,7 @@ async function boot() {
   setInterval(pushRemoteState, 125);
   setInterval(pushRemoteStage, 66);
   setInterval(() => { if ($('#tab-settings').classList.contains('active')) refreshChaseStatus(); }, 250);
-  setInterval(async () => { if (S.show.settings.output.type !== 'none') { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
+  setInterval(async () => { if (anyOutput()) { S.dmxStatus = await window.msp.dmxStatus(); updateOutStatus(); } }, 2000);
   requestAnimationFrame(uiLoop);
   // Splash: a moment on screen (shorter in StageQ GO), click or tap to skip.
   const splashMs = prefs.splash ? (IS_WEB ? 2400 : 3000) : 0;
@@ -5639,4 +5781,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

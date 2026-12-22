@@ -13,6 +13,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 - **DMX output:**
   - USB: **DMXking ultraDMX Micro / ultraDMX Pro**, Enttec DMX USB Pro, or any interface that speaks the Enttec Pro protocol
   - Network: **Art-Net** (DMXking eDMX nodes) and **sACN / E1.31**
+  - Up to 16 universes, each on its own output (USB and network can be mixed)
   - A constant 40 Hz refresh, plus a 512-channel monitor
 - **SMPTE LTC out.** Pick any output on your audio interface and a frame rate (24, 25, 29.97 DF or 30). Each cue has its own start timecode, and the LTC is rendered sample-locked to the song.
 - **Grand master and blackout.** Both only touch intensity and colour channels, so movers don't drop.
@@ -46,6 +47,7 @@ Every push to `main` builds both installers in GitHub Actions and publishes them
 
 - `main.js`: Electron main process (menus, files, DMX output)
 - `src/dmx-output.js`: Enttec Pro, Art-Net and sACN drivers
+- `src/dmx-rig.js`: which output each DMX universe goes to
 - `src/remote-server.js`: remote control server (web page + WebSocket, pairing code)
 - `remote/`: the remote page that tablets and phones open
 - `renderer/engine.js`: lighting maths (looks, timelines, fades, grand master)

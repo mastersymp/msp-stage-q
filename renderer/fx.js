@@ -1,6 +1,6 @@
 // Chases and effects. Everything is computed from elapsed time, so the result is
 // the same whether you play through, seek, or start mid-way (timeline-safe).
-import { fixtureChannels, sceneLevels, masterChannels } from './engine.js';
+import { dmxIndex, fixtureChannels, sceneLevels, masterChannels } from './engine.js';
 
 export const EFFECT_TYPES = {
   strobe: { name: 'Strobe', desc: 'Flashes intensity on and off' },
@@ -86,10 +86,10 @@ export function applyChase(look, chase, t, amount, scenesById, fixtures, bpm, fo
     const touched = new Set(levels.map(([addr]) => addr));
     for (const fx of fixtures) {
       const chs = fixtureChannels(fx);
-      if (!chs.some((n, ci) => touched.has(fx.address - 1 + ci))) continue;
+      if (!chs.some((n, ci) => touched.has(dmxIndex(fx, ci)))) continue;
       chs.forEach((n, ci) => {
-        const addr = fx.address - 1 + ci;
-        if (/^(dimmer|intensity|master)$/i.test(n) && !touched.has(addr) && addr >= 0 && addr < 512 && look[addr] < 1) look[addr] += (255 - look[addr]) * a;
+        const addr = dmxIndex(fx, ci);
+        if (/^(dimmer|intensity|master)$/i.test(n) && !touched.has(addr) && addr >= 0 && look[addr] < 1) look[addr] += (255 - look[addr]) * a;
       });
     }
   }
@@ -120,12 +120,12 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
   const phase = ((Math.max(0, t) * speedOf(effect)) / cycle) % 1;
   const depth = Math.max(0, Math.min(1, effect.depth ?? 1));
   const spread = Number(effect.spread ?? 1);
-  const set1 = (fx, ci, v) => { if (ci < 0) return; const addr = fx.address - 1 + ci; if (addr >= 0 && addr < 512) look[addr] += (v - look[addr]) * a; };
+  const set1 = (fx, ci, v) => { if (ci < 0) return; const addr = dmxIndex(fx, ci); if (addr >= 0) look[addr] += (v - look[addr]) * a; };
   const set = (fx, re, v) => fixtureChannels(fx).forEach((n, ci) => { if (re.test(n)) set1(fx, ci, v); });
   const scale = (fx, k) => {
     for (const ci of masterChannels(fx)) {
-      const addr = fx.address - 1 + ci;
-      if (addr >= 0 && addr < 512) look[addr] += (look[addr] * k - look[addr]) * a;
+      const addr = dmxIndex(fx, ci);
+      if (addr >= 0) look[addr] += (look[addr] * k - look[addr]) * a;
     }
   };
   const setColour = (fx, rgb) => {
@@ -133,7 +133,7 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
     set(fx, /^(white|warm ?white|cool ?white|amber|uv|lime)$/i, 0);
     // A colour effect only controls colour. If the fixture's dimmer is off (nothing under it sets
     // it), "Bring dimmers up" opens it so the effect can be seen; a dimmer that's set stays as it is.
-    if (effect.dimmerFull !== false) fixtureChannels(fx).forEach((n, ci) => { if (/^(dimmer|intensity)$/i.test(n)) { const addr = fx.address - 1 + ci; if (addr >= 0 && addr < 512 && look[addr] < 1) set1(fx, ci, 255); } });
+    if (effect.dimmerFull !== false) fixtureChannels(fx).forEach((n, ci) => { if (/^(dimmer|intensity)$/i.test(n)) { const addr = dmxIndex(fx, ci); if (addr >= 0 && look[addr] < 1) set1(fx, ci, 255); } });
   };
   list.forEach((fx, i) => {
     const off = n > 1 ? (i / n) * spread : 0;

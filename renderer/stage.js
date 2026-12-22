@@ -1,6 +1,6 @@
 // 2D virtual stage: draws every patched fixture with the colour and intensity
 // it is receiving in the live DMX frame, as a front view with beams falling to the floor.
-import { fixtureChannels, channelRanges } from './engine.js';
+import { dmxIndex, fixtureChannels, channelRanges } from './engine.js';
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
 
@@ -23,7 +23,7 @@ const mkCanvas = () => document.createElement('canvas');
 // Colour + intensity a fixture is outputting, from its DMX channels.
 export function fixtureLight(fx, frame) {
   const chs = fixtureChannels(fx);
-  const get = (re) => { const i = chs.findIndex((n) => re.test(n)); return i < 0 ? null : frame[fx.address - 1 + i] ?? 0; };
+  const get = (re) => { const i = chs.findIndex((n) => re.test(n)); return i < 0 ? null : frame[dmxIndex(fx, i)] ?? 0; };
   let r = get(/^red( ?1)?$/i), g = get(/^green( ?1)?$/i), b = get(/^blue( ?1)?$/i);
   const w = get(/^(white|warm ?white|cool ?white)$/i), a = get(/^amber$/i), uv = get(/^uv$/i);
   const dim = get(/^(dimmer|intensity|master)$/i);
@@ -43,7 +43,7 @@ export function fixtureLight(fx, frame) {
       const fog = get(/fog|haze|smoke|output|pump|volume/i);
       const skip = /^(pan|tilt)|speed|reset|fan|focus|zoom|(^|\s)fine$/i;
       let hi = 0;
-      chs.forEach((n, i) => { if (!skip.test(n)) hi = Math.max(hi, frame[fx.address - 1 + i] ?? 0); });
+      chs.forEach((n, i) => { if (!skip.test(n)) hi = Math.max(hi, frame[dmxIndex(fx, i)] ?? 0); });
       level = fog !== null ? fog / 255 : chs.length === 1 ? hi / 255 : hi > 0 ? 1 : 0;
     }
   }
@@ -51,7 +51,7 @@ export function fixtureLight(fx, frame) {
   const rs = idx(/^red( ?\d+)?$/i), gs = idx(/^green( ?\d+)?$/i), bs = idx(/^blue( ?\d+)?$/i);
   let cells = null;
   if (rs.length > 1) {
-    const at = (i) => (i == null ? 0 : frame[fx.address - 1 + i] ?? 0);
+    const at = (i) => (i == null ? 0 : frame[dmxIndex(fx, i)] ?? 0);
     const ws = idx(/^white( ?\d+)?$/i);
     const hasW = ws.length === rs.length; // RGBW sections: each has its own white
     cells = rs.map((ri, k) => {
@@ -77,7 +77,7 @@ export function fixtureLight(fx, frame) {
   }
   // gobo in, its spin, a prism, and the colour of each cell on pixel bars
   const gi = chs.findIndex((n) => /^gobo( ?wheel)?( ?1)?$/i.test(String(n).trim()));
-  const gobo = gi < 0 ? 0 : goboIndex(frame[fx.address - 1 + gi] ?? 0, channelRanges(fx, gi));
+  const gobo = gi < 0 ? 0 : goboIndex(frame[dmxIndex(fx, gi)] ?? 0, channelRanges(fx, gi));
   const gobRot = get(/^gobo ?(1 ?)?rot/i);
   const prism = get(/^prism$/i);
   return {

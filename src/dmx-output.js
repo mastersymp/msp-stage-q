@@ -8,12 +8,14 @@ const { friendlyPortName, macUsbInfo, matchUsb, portKey } = require('./usb-names
 
 // ---------- Packet builders (pure, unit-tested) ----------
 
-// Enttec DMX USB Pro "Output Only Send DMX Packet Request" (label 6).
-function buildEnttecProPacket(frame) {
+// Enttec DMX USB Pro "Output Only Send DMX Packet Request" (label 6). DMXking interfaces with more
+// than one output also take label 100 for output 1, 101 for output 2.
+const DMXKING_PORT1 = 100;
+function buildEnttecProPacket(frame, label = 6) {
   const dataLen = 513; // start code + 512 slots
   const buf = Buffer.alloc(dataLen + 5);
   buf[0] = 0x7e;
-  buf[1] = 6;
+  buf[1] = label;
   buf[2] = dataLen & 0xff;
   buf[3] = (dataLen >> 8) & 0xff;
   buf[4] = 0x00; // DMX start code
@@ -75,8 +77,10 @@ function sacnMulticastAddress(universe) {
 // ---------- Drivers ----------
 
 class EnttecProDriver {
-  constructor(path) {
+  // ports: which of the interface's outputs to send, e.g. [1], or [1, 2] on a two-output DMXking.
+  constructor(path, ports = [1]) {
     this.path = path;
+    this.ports = ports;
     this.port = null;
     this.busy = false;
     this.error = null;
@@ -90,16 +94,24 @@ class EnttecProDriver {
     this.port.on('error', (e) => { this.error = e.message; });
     this.port.on('close', () => { this.error = this.error || 'Device disconnected'; });
   }
-  send(frame) {
-    if (!this.port || !this.port.isOpen || this.busy) return;
+  packet(frames) {
+    // Only output 1 in use: the standard message, which every Pro-compatible interface understands.
+    if (this.ports.length === 1 && this.ports[0] === 1) return buildEnttecProPacket(frames[0]);
+    return Buffer.concat(this.ports.map((n) => buildEnttecProPacket(frames[n - 1], DMXKING_PORT1 + n - 1)));
+  }
+  send(...frames) {
+    const port = this.port;
+    if (!port || !port.isOpen || this.busy) return;
     this.busy = true;
-    this.port.write(buildEnttecProPacket(frame), () => {
-      this.port.drain(() => { this.busy = false; });
+    port.write(this.packet(frames), () => {
+      port.drain(() => { this.busy = false; });
     });
   }
   close() {
-    if (this.port && this.port.isOpen) this.port.close();
+    const port = this.port;
     this.port = null;
+    if (!port || !port.isOpen) return Promise.resolve();
+    return new Promise((r) => port.close(() => r()));
   }
 }
 
@@ -126,12 +138,15 @@ class ArtNetDriver {
   close() { if (this.sock) this.sock.close(); this.sock = null; }
 }
 
+// One source id for every universe, so receivers see StageQ as a single source.
+const SACN_CID = crypto.randomBytes(16);
+
 class SacnDriver {
   constructor(universe, host) {
     this.universe = Math.max(1, universe || 1);
     this.host = host || sacnMulticastAddress(this.universe);
     this.seq = 0;
-    this.cid = crypto.randomBytes(16);
+    this.cid = SACN_CID;
     this.sock = null;
     this.error = null;
   }
@@ -150,11 +165,12 @@ class SacnDriver {
   close() { if (this.sock) this.sock.close(); this.sock = null; }
 }
 
-// ---------- Output manager: owns the driver and a fixed-rate refresh loop ----------
+// ---------- Output manager (one interface or network universe): owns the driver and a fixed-rate refresh loop ----------
 
 class DmxOutputManager {
   constructor() {
-    this.frame = new Uint8Array(512);
+    this.frames = [new Uint8Array(512), new Uint8Array(512)]; // the interface's output 1 and 2
+    this.reserved = () => []; // USB ports other universes are set to use (see DmxRig)
     this.driver = null;
     this.config = { type: 'none' };
     this.rateHz = 40;
@@ -185,7 +201,7 @@ class DmxOutputManager {
   }
 
   async configure(config) {
-    this.stopDriver();
+    await this.stopDriver(); // wait: the same USB port can't be opened again until it's closed
     this.config = { ...config };
     this.manualOff = false;
     this.lastError = null;
@@ -198,11 +214,11 @@ class DmxOutputManager {
         // look for the same device (serial number / name) if its old port has gone.
         const ports = await DmxOutputManager.listSerialPorts();
         let p = ports.find((x) => x.path === config.serialPath);
-        if (!p) p = DmxOutputManager.findSameDevice(ports, config);
+        if (!p) p = DmxOutputManager.findSameDevice(ports, config, this.reserved());
         if (!p) throw new Error('Not connected');
         this.config.serialPath = p.path;
         if (p.name) this.deviceName = p.name;
-        this.driver = new EnttecProDriver(p.path);
+        this.driver = new EnttecProDriver(p.path, config.ports);
       }
       else if (type === 'artnet') this.driver = new ArtNetDriver(config.host, Number(config.universe) || 0);
       else if (type === 'sacn') this.driver = new SacnDriver(Number(config.universe) || 1, config.host || undefined);
@@ -220,34 +236,48 @@ class DmxOutputManager {
     return this.status();
   }
 
-  setFrame(data) {
+  setFrame(data, port = 1) {
+    const f = this.frames[port - 1];
     const n = Math.min(512, data.length);
-    for (let i = 0; i < n; i++) this.frame[i] = data[i];
+    for (let i = 0; i < n; i++) f[i] = data[i];
+    if (n < 512) f.fill(0, n);
   }
 
   tick() {
     if (!this.driver) return;
-    this.driver.send(this.frame);
+    this.driver.send(...this.frames);
     this.framesSent++;
   }
 
+  // Resolves once the interface has been let go.
   stopDriver() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (this.driver) {
-      // Send one blackout frame on the way out so lights don't stick.
-      try { this.driver.send(new Uint8Array(512)); } catch { /* ignore */ }
-      const d = this.driver;
-      setTimeout(() => { try { d.close(); } catch { /* ignore */ } }, 50);
-    }
+    const d = this.driver;
     this.driver = null;
+    if (!d) return this.closing || Promise.resolve();
+    // Send one blackout frame on the way out so lights don't stick.
+    try { d.send(...this.frames.map(() => new Uint8Array(512))); } catch { /* ignore */ }
+    this.closing = new Promise((resolve) => {
+      setTimeout(async () => {
+        // an interface that was pulled out may never finish closing
+        const giveUp = setTimeout(resolve, 500);
+        try { await d.close(); } catch { /* ignore */ }
+        clearTimeout(giveUp); resolve();
+      }, 50);
+    });
+    return this.closing;
   }
 
   // Same physical interface on a different port: match serial number, else the only port with its name.
-  static findSameDevice(ports, config) {
+  // Ports in `reserved` belong to other universes: with two of the same interface, one that's
+  // missing must not take over the other one's port.
+  static findSameDevice(allPorts, config, reserved = []) {
     const key = portKey(config.serialPath);
-    const bySerial = config.serialNumber && ports.find((x) => x.serialNumber && x.serialNumber === config.serialNumber);
+    const bySerial = config.serialNumber && allPorts.find((x) => x.serialNumber && x.serialNumber === config.serialNumber);
     if (bySerial) return bySerial;
+    const taken = new Set(reserved.map(portKey));
+    const ports = allPorts.filter((x) => !taken.has(portKey(x.path)));
     const byKey = key && ports.find((x) => portKey(x.path) === key);
     if (byKey) return byKey;
     const named = config.deviceName ? ports.filter((x) => x.name === config.deviceName) : [];
@@ -269,11 +299,11 @@ class DmxOutputManager {
     this.watchTimer = setInterval(() => this.watchOnce(onChange).catch(() => {}), everyMs);
   }
   stopWatch() { if (this.watchTimer) clearInterval(this.watchTimer); this.watchTimer = null; }
-  async watchOnce(onChange) {
+  async watchOnce(onChange, listPorts = () => DmxOutputManager.listSerialPorts({ names: false })) {
     if (this.config.type !== 'enttec' || this.reconnecting) return;
     const st = this.status();
     if (st.connected) {
-      const ports = await DmxOutputManager.listSerialPorts({ names: false });
+      const ports = await listPorts();
       if (!ports.some((x) => x.path === this.config.serialPath) && this.driver) {
         this.driver.error = 'Device disconnected';
         if (onChange) onChange(this.status());
@@ -281,8 +311,8 @@ class DmxOutputManager {
       return;
     }
     if (this.manualOff || !this.config.serialPath) return;
-    const ports = await DmxOutputManager.listSerialPorts({ names: false });
-    if (!ports.some((x) => x.path === this.config.serialPath) && !DmxOutputManager.findSameDevice(ports, this.config)) return;
+    const ports = await listPorts();
+    if (!ports.some((x) => x.path === this.config.serialPath) && !DmxOutputManager.findSameDevice(ports, this.config, this.reserved())) return;
     this.reconnecting = true;
     try {
       const res = await this.configure(this.config);
@@ -306,6 +336,7 @@ class DmxOutputManager {
 
 module.exports = {
   DmxOutputManager,
+  EnttecProDriver,
   buildEnttecProPacket,
   buildArtDmxPacket,
   buildSacnPacket,

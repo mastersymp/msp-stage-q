@@ -2,6 +2,7 @@
 //   node_modules/.bin/electron tools/perf-profile.js            (all scenarios, ~4 min)
 //   PERF_AUTO=1 ...   (every song also has heavy automation: 60 volume points and 10 lighting lines)
 //   PERF_LONG=600 node_modules/.bin/electron tools/perf-profile.js   (longer leak run, seconds)
+//   PERF_UNIVERSES=4 ...   (the same 24 fixtures again on each of 4 universes)
 // Prints one line per scenario: CPU % (100 = one full core) per process kind, and memory.
 // On a headless Linux box the GPU work runs on the CPU (SwiftShader), so the absolute
 // numbers there are higher than on a Mac; compare runs on the same machine.
@@ -83,11 +84,15 @@ app.whenReady().then(async () => {
   await js(`(async () => {
     const m = window.__msp, S = m.S;
     m.mutate(() => {
+      const nU = ${Math.max(1, Math.min(16, Number(process.env.PERF_UNIVERSES) || 1))}; // PERF_UNIVERSES=4: the same 24 fixtures on each of 4 universes
       let a = 1;
       for (let i = 0; i < 12; i++) { S.show.fixtures.push({ id: 'p' + i, name: 'Par ' + (i + 1), profile: 'czgor7', address: a }); a += 7; }
       for (let i = 0; i < 6; i++) { S.show.fixtures.push({ id: 'b' + i, name: 'Bar ' + (i + 1), profile: 'rgbw', address: a }); a += 4; }
       for (let i = 0; i < 6; i++) { S.show.fixtures.push({ id: 'm' + i, name: 'Mover ' + (i + 1), profile: 'mover', address: a }); a += 12; }
-      const vals = (r, g, b) => { const v = {}; for (let i = 0; i < 12; i++) v['p' + i] = { 0: 255, 1: r, 2: g, 3: b }; for (let i = 0; i < 6; i++) v['b' + i] = { 0: r, 1: g, 2: b }; for (let i = 0; i < 6; i++) v['m' + i] = { 0: 40 + i * 30, 2: 120, 4: 255, 5: 200 }; return v; };
+      const first = [...S.show.fixtures];
+      for (let u = 2; u <= nU; u++) for (const f of first) S.show.fixtures.push({ ...f, id: f.id + 'u' + u, name: f.name + ' U' + u, universe: u });
+      S.show.settings.moreOutputs = Array.from({ length: nU - 1 }, (_, i) => ({ type: 'artnet', host: '127.0.0.1', universe: i + 1 }));
+      const vals = (r, g, b) => { const v = {}; for (let i = 0; i < 12; i++) v['p' + i] = { 0: 255, 1: r, 2: g, 3: b }; for (let i = 0; i < 6; i++) v['b' + i] = { 0: r, 1: g, 2: b }; for (let i = 0; i < 6; i++) v['m' + i] = { 0: 40 + i * 30, 2: 120, 4: 255, 5: 200 }; for (let u = 2; u <= nU; u++) for (const f of first) v[f.id + 'u' + u] = v[f.id]; return v; };
       S.show.scenes.push({ id: 'red', name: 'Red', color: '#ff0000', values: vals(255, 0, 0) });
       S.show.scenes.push({ id: 'blue', name: 'Blue', color: '#0000ff', values: vals(0, 0, 255) });
       S.show.scenes.push({ id: 'amber', name: 'Amber', color: '#ffaa00', values: vals(255, 160, 0) });
@@ -115,7 +120,7 @@ app.whenReady().then(async () => {
   const mode = (key, m) => js(`(() => { const d = window.__msp[${JSON.stringify(key)}]; if (d) d.set(${JSON.stringify(m)}); })()`);
   await mode('stageDual', '2d');
 
-  say(`MSP StageQ ${require('../package.json').version} perf profile, ${os.cpus().length} cores, ${songs.length} songs x ${SONG_SEC}s, 24 fixtures${process.env.PERF_AUTO ? ', heavy automation on every song' : ''}`);
+  say(`MSP StageQ ${require('../package.json').version} perf profile, ${os.cpus().length} cores, ${songs.length} songs x ${SONG_SEC}s, ${24 * (Number(process.env.PERF_UNIVERSES) || 1)} fixtures${Number(process.env.PERF_UNIVERSES) > 1 ? ` on ${process.env.PERF_UNIVERSES} universes` : ''}${process.env.PERF_AUTO ? ', heavy automation on every song' : ''}`);
   await tab('show'); await sleep(1500);
   await measure('Idle, Show page (mini stage)');
   await tab('settings'); await sleep(1500);
