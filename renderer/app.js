@@ -39,7 +39,7 @@ const IS_WEB = !!(window.msp && window.msp.web);
 
 // ---------------------------------------------------------------- per-computer preferences
 
-const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'swap', showStage: true, panicLights: true, checkUpdates: true, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
+const DEFAULT_PREFS = { goGuardMs: 400, confirmQuit: true, followPlayhead: true, splash: true, dmxRate: 40, autoConnect: true, seenHelp: false, inspectorPos: 'swap', showStage: true, panicLights: true, checkUpdates: true, betaUpdates: false, backupMinutes: 3, midiIn: '', ltcInEnabled: false, ltcInDevice: '', ltcInCh: 1, ltcFreewheel: 1, remoteOn: false, remotePort: 8640, remotePin: '', startScreen: true };
 let prefs = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem('msp-prefs') || '{}') };
 // Before 1.4.1 StageQ GO turned the splash off and saved that with any other setting, so
 // turn it back on once; after that, Settings → "Show the splash screen" is theirs to change.
@@ -3053,10 +3053,11 @@ async function renderSettings() {
       </div>`, 'Saved on this computer.')}
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
     ${sec('about', 'About', `
-      <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')} by MasterSym Productions</p>
+      <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')}<span id="about-beta">${betaTag()}</span> by MasterSym Productions</p>
       <p class="muted small">${IS_WEB ? 'Audio cue playback for tablets, and a Remote for StageQ on your computer.' : 'Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC.'} <button class="link" id="open-help">Open the How to Use guide</button></p>
       <p class="muted small lighting-only">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
       <label><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
+      <br class="lighting-only" /><label class="lighting-only" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
       <p><button id="check-updates">Check for updates now</button> <span id="update-msg" class="muted small"></span></p>
       <p><button id="set-report-bug">Report a bug…</button> <button id="set-show-log" class="link lighting-only">Show log file</button></p>
       <p class="muted small lighting-only">When an update is available, <b>Install update</b> downloads it inside StageQ and restarts on the new version, so there's no Terminal or Open Anyway step on a Mac.</p>
@@ -5026,6 +5027,7 @@ function wireEvents() {
       else prefs[k] = t.checked;
       savePrefs();
       if (k === 'showStage') applyShowStage();
+      if (k === 'betaUpdates') checkForUpdates(true);
       if (k === 'ltcInEnabled') { if (t.checked) startChase(); else stopChase(); refreshChaseStatus(); }
       if (k === 'followPlayhead') timeline.follow = timeline.followPref = prefs.followPlayhead;
       if (k === 'dimmerRaw' && S.looksMode === 'scenes') renderSceneEditor();
@@ -5572,6 +5574,21 @@ function showRecovery(saved) {
 
 const verParts = (v) => String(v || '').replace(/^v/, '').split(/[.-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0);
 function isNewer(a, b) { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; } return false; }
+// Every new version starts as a beta and is later marked stable without a new build, so
+// this compares with the newest stable version we know of: the one from when this was
+// built, or the one the last update check found.
+function isBeta() {
+  const cur = window.msp.version;
+  if (IS_WEB || !cur || !window.msp.stableVersion) return false;
+  return isNewer(cur, window.msp.stableVersion) && isNewer(cur, localStorage.getItem('msp-stable-version') || window.msp.stableVersion);
+}
+const betaTag = () => (isBeta() ? '<span class="beta-tag">Beta</span>' : '');
+function showVersion() {
+  if (!window.msp.version) return;
+  if ($('#sp-ver')) $('#sp-ver').textContent = `Version ${window.msp.version}${isBeta() ? ' beta' : ''}`;
+  if ($('#hdr-ver')) $('#hdr-ver').innerHTML = `v${esc(window.msp.version)}${betaTag()}`;
+  if ($('#about-beta')) $('#about-beta').innerHTML = betaTag();
+}
 const DOWNLOAD_PAGE = 'https://mastersymp.github.io/msp-stage-q/';
 
 // Install update: the app downloads the new version itself (so a Mac doesn't need the
@@ -5583,7 +5600,7 @@ async function installUpdate() {
   bar.innerHTML = '<b>Update</b> <span id="upd-text">Getting ready…</span><div class="upd-prog"><div id="upd-fill"></div></div>';
   bar.onclick = null;
   bar.classList.remove('hidden');
-  const r = await window.msp.installUpdate();
+  const r = await window.msp.installUpdate(!!prefs.betaUpdates);
   if (r && r.ok) { $('#upd-text').textContent = `Installed ${r.version}. Restarting…`; return; }
   const err = (r && r.error) || 'Something went wrong.';
   showBanner('update', `<b>Update</b> <span>${esc(err)}</span>`, [
@@ -5621,13 +5638,15 @@ async function checkForUpdates(manual) {
   }
   msg('Checking…');
   try {
-    const rel = await window.msp.latestRelease();
+    const rel = await window.msp.latestRelease(!!prefs.betaUpdates);
     if (!rel || rel.error) throw new Error(rel ? rel.error : 'no answer');
     const cur = window.msp.version || '0.0.0';
+    if (rel.stable) { localStorage.setItem('msp-stable-version', rel.stable); showVersion(); }
+    const kind = rel.prerelease ? ' beta' : '';
     if (isNewer(rel.tag_name, cur)) {
-      msg(`${rel.tag_name} is available.`);
+      msg(`${rel.tag_name}${kind} is available.`);
       if (!manual && localStorage.getItem('msp-update-skip') === rel.tag_name) return rel;
-      showBanner('update', `<b>Update</b> <span>MSP StageQ ${esc(rel.tag_name)} is available (you have v${esc(cur)}).</span>`, [
+      showBanner('update', `<b>Update</b> <span>MSP StageQ ${esc(rel.tag_name)}${kind} is available (you have v${esc(cur)}).</span>`, [
         { label: 'Install update', primary: true, run: () => installUpdate() },
         { label: 'Download page', run: () => window.msp.openExternal(DOWNLOAD_PAGE) },
         { label: "What's new", run: () => window.msp.openExternal(rel.html_url) },
@@ -5635,8 +5654,9 @@ async function checkForUpdates(manual) {
         { label: 'Skip this version', run: () => localStorage.setItem('msp-update-skip', rel.tag_name) },
       ]);
     } else {
-      msg(`You're up to date (v${cur}).`);
-      if (manual) toast(`You're up to date (v${cur})`);
+      const t = isBeta() && !prefs.betaUpdates ? `You have a beta (v${cur}). The stable version is ${rel.stable}` : `You're up to date (v${cur}${isBeta() ? ' beta' : ''})`;
+      msg(`${t}.`);
+      if (manual) toast(t);
     }
     return rel;
   } catch (e) {
@@ -5966,8 +5986,7 @@ function wireBugReport() {
 // ---------------------------------------------------------------- boot
 
 async function boot() {
-  if ($('#sp-ver') && window.msp.version) $('#sp-ver').textContent = `Version ${window.msp.version}`;
-  if ($('#hdr-ver') && window.msp.version) $('#hdr-ver').textContent = `v${window.msp.version}`;
+  showVersion();
   setUiTheme(uiTheme());
   audio = new AudioEngine();
   wireEvents();
@@ -6118,4 +6137,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, isBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

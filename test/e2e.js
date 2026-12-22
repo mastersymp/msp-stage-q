@@ -104,7 +104,11 @@ app.whenReady().then(async () => {
       m.S.selectedCueId = c.id; m.renderAll(); })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/before.png', img.toPNG()));
     const hv = await js(`document.getElementById('hdr-ver').textContent`);
-    check('version shown under the header logo', hv === `v${app.getVersion()}`, hv);
+    check('version shown under the header logo', hv.replace('Beta', '') === `v${app.getVersion()}`, hv);
+    // The label follows the last known stable version (set here, so the check doesn't depend on GitHub).
+    const ch = await js(`(() => { const k = 'msp-stable-version', old = localStorage.getItem(k), t = (v) => { localStorage.setItem(k, v); return window.__msp.isBeta(); };
+      const r = [t(window.msp.stableVersion), t('v' + window.msp.version)]; if (old) localStorage.setItem(k, old); else localStorage.removeItem(k); return r; })()`);
+    check('Beta label until this version is stable', ch[0] === (app.getVersion() !== require('../channels.json').stable) && ch[1] === false, JSON.stringify(ch));
     await js(`window.__msp.go()`);
     await sleep(400);
     check('before first event lights are off', last && last[1] === 0, last && `[${last[0]},${last[1]},${last[3]}]`);

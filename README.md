@@ -45,6 +45,8 @@ npm run dist:win   # build .exe installer (on Windows)
 
 Every push to `main` builds both installers in GitHub Actions and publishes them as a GitHub Release named after the `version` in `package.json`. Bump the version to cut a new release.
 
+**Stable and beta.** Every new release is published as a beta (a GitHub pre-release). `channels.json` names the stable version. To make a beta stable, change `stable` to its version and merge to `main`: the same installers become the "latest" release, with no rebuild (`tools/sync-channels.js`).
+
 ## Layout
 
 - `main.js`: Electron main process (menus, files, DMX output)

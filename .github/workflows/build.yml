@@ -90,7 +90,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: ver
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          # Every new version is a beta until channels.json names it as the stable one.
+          echo "beta=$(node -p "require('./package.json').version !== require('./channels.json').stable")" >> "$GITHUB_OUTPUT"
       # Each build's installers go in their own folder. Both Mac builds make files with
       # the same names, and merging them into one folder while downloading can mix the
       # two copies into one broken .dmg (that broke v0.10.1's Intel .dmg).
@@ -116,6 +119,8 @@ jobs:
           files: out/*
           generate_release_notes: true
           overwrite_files: true
+          prerelease: ${{ steps.ver.outputs.beta == 'true' }}
+          make_latest: ${{ steps.ver.outputs.beta != 'true' }}
       # StageQ GO (the iPad / Android home-screen web app) goes on the download
       # site at /app/, together with each release, so it never runs ahead of the Mac build.
       - name: Publish StageQ GO to the download site
@@ -153,3 +158,15 @@ jobs:
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "StageQ GO v$gv"
           git push origin HEAD:gh-pages
+
+  # Marks the releases as stable or beta to match channels.json. Making a beta stable is just
+  # a change to that file: the same installers become the "latest" release, with no rebuild.
+  channels:
+    if: always() && needs.test.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, plan, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tools/sync-channels.js
+        env:
+          GH_TOKEN: ${{ github.token }}
