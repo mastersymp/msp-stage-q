@@ -78,7 +78,7 @@ function lanAddresses() {
 }
 
 // StageQ's own stage drawing code, served to the remote so its stage view matches StageQ exactly.
-const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js']);
+const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js', 'set-front.js', 'stage-set.js']);
 
 const randomPin = () => String(crypto.randomInt(10000000, 100000000)); // 8 numbers
 
@@ -177,7 +177,7 @@ class RemoteServer {
     if (p.includes('\0')) { res.writeHead(400); res.end(); return; }
     if (p === '/' || p === '') p = '/index.html';
     let file;
-    const m = /^\/stage\/([a-z0-9]+\.js)$/.exec(p);
+    const m = /^\/stage\/([a-z0-9-]+\.js)$/.exec(p);
     if (m) {
       if (!this.stageDir || !STAGE_FILES.has(m[1]) || req.method !== 'GET') { res.writeHead(404); res.end(); return; }
       file = path.join(this.stageDir, m[1]);

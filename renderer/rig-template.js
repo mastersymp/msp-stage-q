@@ -38,6 +38,7 @@ export function makeTemplate(show, { name = '', appVersion = '' } = {}) {
 // Is this parsed file a lighting template? Returns an error message, or '' when it is fine.
 export function checkTemplate(data) {
   if (!data || typeof data !== 'object') return 'This file is not a lighting template.';
+  if (Array.isArray(data.items) && data.stage && data.venue) return 'This is a StageM plot file. In StageM, use Export → StageQ file… and open that one here.';
   if (data.format === 'msp-show') return 'This is a show file, not a lighting template. Open it with File → Open Show.';
   if (data.format !== TEMPLATE_FORMAT) return 'This file is not a MSP StageQ lighting template.';
   if (!Array.isArray(data.fixtures)) return 'This lighting template is damaged (no fixture list).';

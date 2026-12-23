@@ -3,6 +3,7 @@
 import { dmxIndex, fixtureChannels, channelRanges } from './engine.js';
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
+import { drawFront } from './set-front.js';
 
 import { SHAPES, guessType, lookKind, drawGobo, goboIndex, rayAngles, DERBY_COLOURS, LASER_COLOURS } from './looks.js';
 export { SHAPES };
@@ -467,6 +468,8 @@ export class StageView {
       if (L.intensity > 0.01) lights.push(geo);
     }
     if (realistic) this.lightSet(g, lights, stage, W, H, floorY, unit);
+    drawFront(g, stage, W, H, floorY, this.setLayers || (this.setLayers = []), realistic ? this._lm : null);
+    this.drawStands(g, fixtures, stage, W, H, floorY);
     this.drawTrusses(g, stage);
 
     // beams, haze, glows (additive)
@@ -531,7 +534,7 @@ function beamGeometry(fx, L, W, H, floorY, stage) {
   const hit = beamHit(pos, dir, stage);
   const E = hit.point;
   let ex = (E[0] / S.w + 0.5) * W, ey;
-  if (hit.surface === 'floor' || hit.surface === 'audience') ey = floorY + Math.min(1.08, E[2] / S.d) * (H - floorY);
+  if (hit.surface === 'floor' || hit.surface === 'audience') ey = floorY + Math.max(0, Math.min(1.08, E[2] / S.d)) * (H - floorY);
   else if (hit.surface === 'wall') ey = floorY * (1 - E[1] / S.h);
   else { ex = x + ((E[0] - pos[0]) / S.w) * W; ey = y - ((E[1] - pos[1]) / S.h) * floorY + ((E[2] - pos[2]) / S.d) * (H - floorY); }
   let dx = ex - x, dy = ey - y;
@@ -942,6 +945,17 @@ function lattice(g, a, b, th, type, col) {
   }
   g.stroke();
 }
+
+// The stands of lights that stand on one (StageM's "Stand" mount).
+StageView.prototype.drawStands = function drawStands(g, fixtures, stage, W, H, floorY) {
+  g.save(); g.strokeStyle = '#6d7583'; g.lineWidth = 2;
+  for (const fx of fixtures) {
+    if (!fx.stage || !fx.stage.stand) continue;
+    const S = stageSize(stage), p = fixturePos(fx, stage), x = fx.stage.x * W, y = fx.stage.y * H, foot = Math.min(H - 2, y + (p[1] / S.h) * floorY), r = (0.4 / S.w) * W;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x, foot); g.moveTo(x - r, foot); g.lineTo(x, foot - r); g.lineTo(x + r, foot); g.stroke();
+  }
+  g.restore();
+};
 
 StageView.prototype.drawTrusses = function drawTrusses(g, stage) {
   const list = stage.trusses || [];

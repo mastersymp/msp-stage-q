@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
+const fs = require('fs');
 const http = require('http');
 const WebSocket = require('ws');
 const { RemoteServer, cleanCommand } = require('../src/remote-server');
@@ -136,6 +137,16 @@ test('serves StageQ stage drawing files to the remote, and nothing else from the
   assert.strictEqual(ok.code, 200);
   assert.match(ok.type, /javascript/);
   assert.match(ok.body, /export class StageView/);
+  // Everything the drawing code imports is served too, or the remote's stage stays blank.
+  const todo = ['stage.js'], seen = new Set();
+  while (todo.length) {
+    const f = todo.pop(); if (seen.has(f)) continue;
+    seen.add(f);
+    assert.strictEqual((await get(`/stage/${f}`)).code, 200, `${f} is not served to the remote`);
+    const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
+    for (const m of src.matchAll(/^(?:import|export)[^;]*?from '\.\/([^']+)'/gm)) todo.push(m[1]);
+  }
+  assert.ok(seen.size > 5);
   assert.strictEqual((await get('/stage/app.js')).code, 404);
   assert.strictEqual((await get('/stage/..%2Fmain.js')).code, 404);
   await srv.stop();

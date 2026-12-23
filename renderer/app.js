@@ -29,6 +29,8 @@ import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
+import { isPlot, applyPlot, describeLights, describePlot } from './stage-plot.js';
+import { tidySet, describeSet } from './stage-set.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
@@ -369,7 +371,7 @@ function redo() {
 function updateTitle() {
   const name = S.filePath ? stripExt(basename(S.filePath)) : (S.show.name || 'Untitled show');
   // e.g. "test (edited) — MSP StageQ 0.13.1"
-  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
+  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : window.msp.test ? 'MSP StageQ Test' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
   $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
 }
 
@@ -4073,7 +4075,7 @@ function loadShowData(data, filePath) {
   data = tidyShow(data);
   stopAll(0);
   const base = newShow();
-  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [], labels: Array.isArray(data.stage?.labels) ? data.stage.labels : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
+  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: cleanStage(data.stage), settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
   // Shows from before the button grid: every button touched its neighbours, so don't make them take turns.
   if (data.live && data.live.touchExclusive === undefined && (data.live.buttons || []).length > 1) S.show.live.touchExclusive = false;
   layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
@@ -4281,23 +4283,56 @@ async function saveLightingTemplate() {
   toast(`Saved lighting template ${basename(r.path)} (${describeTemplate({ fixtures: tpl.fixtures.length, scenes: tpl.scenes.length, chases: tpl.chases.length, effects: tpl.effects.length, buttons: (tpl.live.buttons || []).length })})`);
 }
 
-async function loadLightingTemplate(intoNewShow = false) {
+// The stage of a show or template as the views want it.
+const cleanStage = (stage) => ({
+  ...DEFAULT_STAGE, ...(stage || {}),
+  trusses: Array.isArray(stage?.trusses) ? stage.trusses : [], labels: Array.isArray(stage?.labels) ? stage.labels : [],
+  ...(stage?.set ? { set: tidySet(stage.set) } : {}),
+});
+
+// A whole StageM plot: the gear and room, and where the lights are. Unlike a template it keeps
+// the show's own lights (see stage-plot.js), so cues, looks and automation go on working.
+async function openPlot(data, name, intoNewShow) {
+  const title = String(data.plot.name || name).slice(0, 80);
+  const plan = applyPlot(intoNewShow ? newShow() : S.show, data);
+  if (!plan.show.stage.set) { toast('This StageM plot is damaged (no stage in it).', 'error'); return false; }
+  if (!intoNewShow && (hasLighting(S.show) || S.show.stage.set)) {
+    const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.", '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
+    if (!(await window.msp.confirmRigReplace(title, '', detail))) return false;
+  }
+  if (intoNewShow) loadShowData(newShow(), null);
+  const was = JSON.stringify(S.show.stage.set ? S.show.stage.size : 0);
+  const { show, counts } = applyPlot(S.show, data);
+  if (JSON.stringify(show.stage.size) !== was) for (const d of [stageDual, miniDual, fxDual, liveDual]) if (d) d.refit(); // another stage: look at all of it
+  mutate(() => {
+    S.show = { ...show, stage: cleanStage(show.stage) };
+    stageSelected = null;
+    S.layers.clear();
+  }, { noUndo: intoNewShow });
+  if (intoNewShow) { S.undo = []; S.redo = []; }
+  $('#tabs button[data-tab="stage"]').click();
+  toast(`Opened ${title}: ${describePlot(S.show, counts)}`);
+  return true;
+}
+
+async function loadLightingTemplate(intoNewShow = false, plotWanted = false) {
   if (!window.msp.openRig) return;
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
   if (intoNewShow && !(await confirmDiscard())) return false;
-  const r = await window.msp.openRig();
+  const r = await window.msp.openRig(plotWanted);
   if (!r) return false;
-  const bad = checkTemplate(r.data);
+  const bad = r.error || checkTemplate(r.data);
   if (bad) { toast(bad, 'error'); return false; }
   r.data = tidyShow(r.data);
   const name = stripExt(basename(r.path));
+  if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow);
   const preview = applyTemplate(newShow(), r.data).counts;
   if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
   if (intoNewShow) loadShowData(newShow(), null);
   const { show, counts } = applyTemplate(S.show, r.data);
   mutate(() => {
     const base = newShow();
-    S.show = { ...show, live: { ...base.live, ...show.live }, stage: { ...DEFAULT_STAGE, ...show.stage, trusses: Array.isArray(show.stage.trusses) ? show.stage.trusses : [], labels: Array.isArray(show.stage.labels) ? show.stage.labels : [] } };
+    S.show = { ...show, live: { ...base.live, ...show.live }, stage: cleanStage(show.stage) };
     layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
     S.selectedFixtures.clear();
     if (!S.show.scenes.some((x) => x.id === S.selectedSceneId)) S.selectedSceneId = S.show.scenes[0]?.id || null;
@@ -4329,6 +4364,7 @@ async function onMenu(cmd) {
   else if (cmd === 'save-as') saveShow(true);
   else if (cmd === 'save-rig') saveLightingTemplate();
   else if (cmd === 'load-rig') loadLightingTemplate(false);
+  else if (cmd === 'open-plot') loadLightingTemplate(false, true);
   else if (cmd === 'new-from-rig') loadLightingTemplate(true);
   else if (cmd === 'add-audio') addAudioFiles(await window.msp.openAudioDialog());
   else if (cmd === 'panic') panic();
@@ -5350,6 +5386,8 @@ function renderStage() {
   $('#stage-floortone').value = st.floorTone || DEFAULT_STAGE.floorTone;
   $('#stage-wall').disabled = !!st.backdrop;
   $('#stage-backdrop-clear').classList.toggle('hidden', !st.backdrop);
+  $('#stage-set-wrap').classList.toggle('hidden', !st.set);
+  $('#stage-set').checked = st.showSet !== false;
   $('#stage-backdrop').textContent = st.backdrop ? 'Change image…' : 'Backdrop image…';
   renderStageProps();
 }
@@ -5422,6 +5460,7 @@ function renderStageProps() {
   const size = stageSize(st);
   if (!fx) {
     el.innerHTML = `<div class="muted">Click a fixture to set its type, aim and beam width.</div>
+      ${st.set ? `<h3>From StageM</h3><p class="muted small"><b>${esc(st.set.name || 'Stage plot')}</b>: ${esc(describeSet(st.set))}. To change it, edit the plot in StageM and open it here again.</p><button data-set="remove">Remove the stage set</button>` : ''}
       <h3>Stage size</h3>
       <div class="grid col">
         <label>Width <span><input data-ss="w" type="number" min="2" max="60" step="0.5" value="${size.w}" class="num" /> m</span></label>
@@ -5526,6 +5565,7 @@ function makeStageDual(v2, key, opts3d) {
     v2, key, wrap,
     get v3() { return v3; },
     mode: localStorage.getItem(`msp-stage-mode-${key}`) === '3d' ? '3d' : '2d',
+    refit() { localStorage.removeItem(`msp-3d-cam-${key}`); if (v3) v3.cam = null; }, // back to the audience view, for whatever stage is drawn next
     view() { return this.mode === '3d' && v3 && !v3.failed ? v3 : v2; },
     set(mode) {
       this.mode = mode;
@@ -5646,6 +5686,7 @@ function wireStage() {
   });
   tb.addEventListener('change', (e) => {
     if (e.target.id === 'stage-labels') { S.show.stage.showLabels = e.target.checked; markDirty(); }
+    if (e.target.id === 'stage-set') { S.show.stage.showSet = e.target.checked; markDirty(); }
     if (e.target.id === 'stage-real') { S.show.stage.realistic = e.target.checked; markDirty(); }
     if (e.target.id === 'stage-backdrop-file') {
       const f = e.target.files && e.target.files[0]; e.target.value = '';
@@ -5699,6 +5740,7 @@ function wireStage() {
     selectTruss(add[add.length - 1].id);
   });
   $('#stage-props').addEventListener('click', (e) => {
+    if (e.target.closest('button[data-set]')) { mutate(() => { delete S.show.stage.set; }, { render: false }); renderStage(); return; }
     const lb = e.target.closest('button[data-label]');
     if (lb) {
       const l = selectedLabel(); if (!l) return;
@@ -5843,10 +5885,10 @@ function isBeta() {
   if (IS_WEB || !cur || !window.msp.stableVersion) return false;
   return isNewer(cur, window.msp.stableVersion) && isNewer(cur, localStorage.getItem('msp-stable-version') || window.msp.stableVersion);
 }
-const betaTag = () => (isBeta() ? '<span class="beta-tag">Beta</span>' : '');
+const betaTag = () => (window.msp.test ? '<span class="beta-tag">Test</span>' : isBeta() ? '<span class="beta-tag">Beta</span>' : '');
 function showVersion() {
   if (!window.msp.version) return;
-  if ($('#sp-ver')) $('#sp-ver').textContent = `Version ${window.msp.version}${isBeta() ? ' beta' : ''}`;
+  if ($('#sp-ver')) $('#sp-ver').textContent = `Version ${window.msp.version}${window.msp.test ? ' test' : isBeta() ? ' beta' : ''}`;
   if ($('#hdr-ver')) $('#hdr-ver').innerHTML = `v${esc(window.msp.version)}${betaTag()}`;
   if ($('#about-beta')) $('#about-beta').innerHTML = betaTag();
 }
@@ -5904,6 +5946,7 @@ function offerBeta(b, manual) {
 async function checkForUpdates(manual) {
   if (IS_STORE) return null;
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
+  if (window.msp.test) { msg('This is a test version. It does not update.'); return null; }
   if (IS_WEB) {
     // StageQ GO: ask the download site which version is newest.
     msg('Checking…');

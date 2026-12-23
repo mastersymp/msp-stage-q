@@ -1684,6 +1684,35 @@ app.whenReady().then(async () => {
         && (await js(`window.__msp.S.show.cues.filter((c) => c.type === 'audio').every((c) => c.file.includes('My Demo'))`)), JSON.stringify({ suggested, copied }));
       dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
     }
+    // A whole StageM plot opens in a show: its lights and looks keep working, and the gear is there in 2D and 3D.
+    {
+      const realOpen = dialog.showOpenDialog, realBox = dialog.showMessageBox;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, 'fixtures', 'stagem-church.stageqlights')] });
+      let asked = '';
+      dialog.showMessageBox = async (_w, o) => { asked = `${o.message} ${o.detail}`; return { response: 0 }; };
+      await js(`(() => { const m = window.__msp; m.loadShowData({ format: 'msp-show', version: 1, cues: [], settings: {},
+        fixtures: [{ id: 'mine', name: 'Front 1', profile: 'custom', channels: ['Dimmer', 'Red', 'Green', 'Blue'], address: 401, stage: { x: 0.5, y: 0.2, shape: 'par' } }, { id: 'other', name: 'House wash', channels: ['Dimmer'], address: 410, stage: { x: 0.1, y: 0.2, shape: 'par' } }],
+        scenes: [{ id: 's', name: 'Red', values: { mine: { 0: 200, 1: 255 }, other: { 0: 90 } } }], live: { buttons: [{ id: 'b', ref: 's', label: 'Red', mode: 'latch', pos: 0 }] } }, null); })()`);
+      const out = `(async () => { const m = window.__msp; m.pressLive('b'); await new Promise((r) => setTimeout(r, 2500)); const f = [...m.computeLook()].slice(0, 512); m.releaseAllLive(); return f; })()`;
+      await js(`if (window.__msp.S.blackout) document.querySelector('#blackout-btn').click()`); // left on by the panic check
+      const before = await js(out);
+      await js(`window.__msp.onMenu('open-plot').then(() => 0)`);
+      for (let i = 0; i < 50 && !(await js(`!!window.__msp.S.show.stage.set`)); i++) await sleep(100);
+      const plot = await js(`(() => { const s = window.__msp.S.show; return { ids: s.fixtures.slice(0, 2).map((f) => [f.id, f.address]), n: s.fixtures.length, items: s.stage.set.items.length, x: s.fixtures[0].stage.x, tick: !document.querySelector('#stage-set-wrap').classList.contains('hidden') }; })()`);
+      const after = await js(out);
+      check('a StageM plot opens in the show, after asking', /Test church/.test(asked) && plot.items === 29 && plot.n === 21 && plot.x !== 0.5 && plot.tick, JSON.stringify(plot));
+      check('the show’s own lights keep their looks and DMX channels', before[400] > 0 && before[401] > 0 && JSON.stringify(before) === JSON.stringify(after) && JSON.stringify(plot.ids) === '[["mine",401],["other",410]]', JSON.stringify({ ids: plot.ids, before: before.slice(400, 410), after: after.slice(400, 410) }));
+      const d3 = await js(`(async () => { const m = window.__msp, tick = document.querySelector('#stage-set'); document.querySelector('#stage-canvas-wrap [data-m="3d"]').click();
+        const v = m.stageDual.v3, points = () => (v.setGroup ? v.setGroup.children.reduce((n, o) => n + (o.geometry ? o.geometry.attributes.position.count : 0), 0) : 0);
+        const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 100)); return points(); };
+        const on = await wait(() => points() > 5000); tick.click(); const off = await wait(() => points() < 1000); tick.click();
+        document.querySelector('#stage-canvas-wrap [data-m="2d"]').click(); return { failed: v.failed, on, off }; })()`);
+      check('the gear and room are in the 3D view, and can be hidden', !d3.failed && d3.on > 5000 && d3.off < 1000, JSON.stringify(d3));
+      await js(`(() => { const m = window.__msp; for (let i = 0; i < 5 && m.S.show.stage.set; i++) m.undo(); })()`);
+      check('undo takes the plot out again', await js(`(() => { const s = window.__msp.S.show; return s.fixtures.length === 2 && !s.stage.set && s.fixtures[0].stage.x === 0.5; })()`));
+      dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
+      await js(`window.__msp.S.dirty = false`);
+    }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
   } catch (e) {
     check('exception', false, e.stack || String(e));

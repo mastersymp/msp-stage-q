@@ -21,6 +21,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 - **Grand master and blackout.** Both only touch intensity and colour channels, so movers don't drop.
 - **Tablet / phone remote.** Settings → Remote control serves a remote page over WiFi or LAN. Scan the QR code on an iPad, Android tablet or phone to get the cue list, GO, stop, pause, panic and the Live buttons. An 8-number pairing code keeps others out.
 - **Show files** (`.stageq`, JSON; older `.mspshow` files still open) with undo/redo, plus autosave if the app closes unexpectedly.
+- **Stage plots from MSP StageM.** File → Open StageM Plot… brings in a whole stage (drums, risers, speakers, LED walls, the room, trusses and where the lights are) and shows it in the 2D and 3D views. The show's own lights are matched and moved, so cues and looks keep working.
 - **Demo show.** Open Demo Show (start screen or File menu) opens a short show with songs, a one-universe rig with moving heads and light bars, and lighting already cued, to try StageQ out. It's built by `node tools/build-demo.mjs` from `demo/`. Demo songs by Omar Symister Music, produced by MasterSym Productions (see `demo/README.md`).
 - **Test StageQ.** Help → Test StageQ opens the diagnostic show: one short cue per feature, on on-screen lights or made for the lights in the open show (`renderer/diagnostic/`). `npm run test:diagnostic` runs every cue and checks the DMX and sound; `npm run test:open-diagnostic` checks the menu.
 
@@ -46,6 +47,8 @@ npm run dist:win   # build .exe installer (on Windows)
 
 Every push to `main` builds both installers in GitHub Actions and publishes them as a GitHub Release named after the `version` in `package.json`. Bump the version to cut a new release.
 
+**Test version.** `npm run dist:test` builds "MSP StageQ Test", a separate app that installs beside StageQ, with its own settings and no updates (`tools/test-version.js`). Give a pull request the label `test version` and GitHub builds it for Mac and Windows, without releasing anything.
+
 **Stable and beta.** Every new release is published as a beta (a GitHub pre-release). `channels.json` names the stable version. To make a beta stable, change `stable` to its version and merge to `main`: the same installers become the "latest" release, with no rebuild (`tools/sync-channels.js`).
 
 ## Layout
@@ -62,4 +65,6 @@ Every push to `main` builds both installers in GitHub Actions and publishes them
 - `renderer/colorwheel.js`: which channels make a fixture's colour, and what the colour wheel sends them
 - `renderer/perform.js`: Edit / Perform (what works while the show is locked, and the Perform panel)
 - `renderer/timeline.js`: waveform and lighting timeline canvas
+- `renderer/stage-plot.js`: opens a StageM plot in a show (matches its lights to the show's own)
+- `renderer/stage-set.js`, `renderer/set-front.js`, `renderer/set-mesh.js`: the gear and room of a plot, in the 2D view and the 3D view
 - `renderer/app.js`: UI
