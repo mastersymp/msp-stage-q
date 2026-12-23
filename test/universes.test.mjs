@@ -62,7 +62,7 @@ test('changing the number of universes keeps what is on stage', () => {
 test('a lighting template carries every universe', () => {
   const show = { fixtures: [par('b', 2, 1)], settings: { output: { type: 'artnet', universe: 0 }, moreOutputs: [{ type: 'artnet', universe: 1 }] } };
   assert.deepEqual(applyTemplate({ settings: {} }, makeTemplate(show)).show.settings.moreOutputs, [{ type: 'artnet', universe: 1 }]);
-  const old = makeTemplate({ fixtures: [], settings: { output: { type: 'none' } } }); delete old.settings.moreOutputs;
+  const old = makeTemplate({ fixtures: [], settings: { output: { type: 'artnet', universe: 4 } } }); delete old.settings.moreOutputs;
   assert.deepEqual(applyTemplate(show, old).show.settings.moreOutputs, []);
 });
 

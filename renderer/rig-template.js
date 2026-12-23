@@ -35,6 +35,12 @@ export function makeTemplate(show, { name = '', appVersion = '' } = {}) {
   };
 }
 
+// Does the template say where its DMX goes?
+export function hasOutput(tpl) {
+  const s = (tpl && tpl.settings) || {};
+  return [s.output, ...(s.moreOutputs || [])].some((o) => o && o.type && o.type !== 'none');
+}
+
 // Is this parsed file a lighting template? Returns an error message, or '' when it is fine.
 export function checkTemplate(data) {
   if (!data || typeof data !== 'object') return 'This file is not a lighting template.';
@@ -72,9 +78,13 @@ export function applyTemplate(show, tpl) {
   if ((t.live?.buttons || []).length) out.live = { ...(out.live || {}), ...t.live };
   out.settings = { ...(out.settings || {}) };
   const ts = t.settings || {};
-  if (ts.output) {
+  if (hasOutput(t)) {
     out.settings.output = { ...(out.settings.output || {}), ...ts.output };
     out.settings.moreOutputs = ts.moreOutputs || []; // universe 2 and up belong to the rig too
+  } else if (ts.moreOutputs) {
+    // Saved with no DMX output: the show keeps its own, plus any universes only the template's lights use.
+    const own = out.settings.moreOutputs || [];
+    out.settings.moreOutputs = [...own, ...ts.moreOutputs.slice(own.length)];
   }
   if (ts.house) out.settings.house = { ...(out.settings.house || {}), ...ts.house };
   if (ts.defaultFade !== undefined) out.settings.defaultFade = ts.defaultFade;

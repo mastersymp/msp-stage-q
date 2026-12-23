@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('msp', {
   openRig: (plot) => ipcRenderer.invoke('rig:open', !!plot),
   confirmRigReplace: (name, what, plotDetail) => ipcRenderer.invoke('rig:confirm-replace', { name, what, plotDetail }),
   confirmDiscard: () => ipcRenderer.invoke('show:confirm-discard'),
+  confirmRealLights: (what) => ipcRenderer.invoke('show:confirm-real-lights', what),
   confirmStop: () => ipcRenderer.invoke('show:confirm-stop'),
   forceClose: () => ipcRenderer.send('app:force-close'),
   listSerialPorts: () => ipcRenderer.invoke('dmx:list-ports'),
