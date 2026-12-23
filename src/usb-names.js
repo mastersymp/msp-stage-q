@@ -106,6 +106,9 @@ async function windowsUsbInfo(ports, ask = askWindows, names = windowsNames) {
 // "/dev/tty.usbmodem123" and "/dev/cu.usbmodem123" are the same device.
 const portKey = (path) => String(path || '').replace(/^.*\//, '').replace(/^(tty|cu)\./, '');
 
+// A wireless link to a phone, headset and so on (Windows makes several), never a DMX interface.
+const isBluetooth = (p) => /^BTH/i.test(p.pnpId || '') || /Bluetooth-Incoming-Port/i.test(p.path || '');
+
 // Match a serial port to the USB device it belongs to.
 function matchUsb(p, devs) {
   const vid = hex(p.vendorId), pid = hex(p.productId);
@@ -118,4 +121,4 @@ function matchUsb(p, devs) {
     || {};
 }
 
-module.exports = { friendlyPortName, systemPortName, askWindows, windowsUsbInfo, windowsNames, macUsbInfo, parseIoreg, matchUsb, portKey };
+module.exports = { isBluetooth, friendlyPortName, systemPortName, askWindows, windowsUsbInfo, windowsNames, macUsbInfo, parseIoreg, matchUsb, portKey };

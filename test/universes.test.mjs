@@ -154,6 +154,17 @@ test('an interface name that comes in after connecting is shown, without reconne
   } finally { await rig.disconnect(); await rig.stopDriver(); DmxOutputManager.listSerialPorts = list; Object.assign(proto, { open, close, send }); }
 });
 
+test('Bluetooth links are left out of the list, except one that is saved or in use', () => {
+  const rig = new DmxRig();
+  const ports = [{ path: 'COM3', bluetooth: true }, { path: 'COM5', bluetooth: true }, { path: 'COM6', bluetooth: true }, { path: 'COM7', bluetooth: false }];
+  const shown = () => rig.portsToShow(ports).map((p) => p.path);
+  assert.deepEqual(shown(), ['COM7']);
+  rig.outputs = [{ type: 'none' }, { type: 'none', serialPath: 'COM5' }]; // saved, even while switched off
+  assert.deepEqual(shown(), ['COM5', 'COM7']);
+  rig.links.set('usb COM5', { mgr: { config: { serialPath: 'COM6' } } }); // found again on another port
+  assert.deepEqual(shown(), ['COM5', 'COM6', 'COM7']);
+});
+
 test('quitting waits for the last frame, the USB port and any look at the ports', async () => {
   const mgr = new DmxOutputManager(), log = [];
   const later = (ms, what, cb) => setTimeout(() => { log.push(what); cb(); }, ms);

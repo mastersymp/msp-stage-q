@@ -83,12 +83,12 @@ main.stale { opacity: 0.45; pointer-events: none; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.show { opacity: 1; }
 
-/* Phones and portrait tablets: controls on top, list below. */
-@media (orientation: portrait), (max-width: 720px) {
-  main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .ctl-pane { order: -1; border-bottom: 1px solid var(--line); overflow: visible; }
-  .list-pane { border-right: none; }
-  .go { min-height: 90px; flex: none; font-size: 40px; }
+/* Tablets held upright: controls on top, list below. (Phones are always sideways, see the end.) */
+@media (orientation: portrait) {
+  html:not(.phone) main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  html:not(.phone) .ctl-pane { order: -1; border-bottom: 1px solid var(--line); overflow: visible; }
+  html:not(.phone) .list-pane { border-right: none; }
+  html:not(.phone) .go { min-height: 90px; flex: none; font-size: 40px; }
 }
 @media (max-width: 520px) { .brand .muted, .conn #conn-text { display: none; } }
 
@@ -113,3 +113,39 @@ main.stale { opacity: 0.45; pointer-events: none; }
 .tap.hit { background: var(--gold); color: #151510; transform: scale(.97); }
 .bpm { font-size: 20px; min-width: 110px; }
 .small { font-size: 12px; }
+
+/* Phones: always sideways, list on the left and controls on the right. Buttons are lower than on a
+   tablet so everything fits. Last in the file so it wins over the rules above. */
+html.phone .strip { height: 3px; }
+html.phone header { padding: 3px 12px; gap: 12px; }
+html.phone main { grid-template-columns: minmax(0, 1fr) minmax(270px, 42%); }
+html.phone .ctl-pane { gap: 6px; padding: 6px; }
+html.phone .playing { display: flex; flex-direction: column; gap: 4px; }
+html.phone .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; padding: 3px 10px; }
+html.phone .now .t { gap: 8px; font-size: 16px; padding: 2px 0; }
+html.phone .standby { padding: 3px 4px 3px 10px; align-items: center; }
+html.phone .standby .lbl { font-size: 11px; }
+html.phone .standby .sb-name { font-size: 16px; }
+html.phone .standby .sb-note { font-size: 13px; max-height: 1.4em; margin-top: 0; }
+html.phone .standby .sb-move button { width: 44px; height: 40px; padding: 0; }
+html.phone .go:not(.small) { flex: 1 0 48px; min-height: 48px; font-size: 32px; padding: 0; }
+html.phone .row3 { gap: 6px; }
+html.phone .row3 button, html.phone .panic { min-height: 38px; padding: 2px 4px; font-size: 14px; flex: none; white-space: nowrap; }
+html.phone .panic { position: sticky; bottom: 0; background: var(--bg); } /* always in reach, even if the controls have to scroll */
+html.phone .tabs { padding: 6px 8px; }
+html.phone .tabs button { flex: 1; min-height: 38px; padding: 2px 12px; }
+html.phone .cue { grid-template-columns: 16px 34px minmax(0, 1fr) auto; min-height: 46px; padding: 3px 10px; gap: 6px; }
+html.phone .tap { min-height: 44px; }
+html.phone .tapbar { margin-bottom: 8px; }
+html.phone .tapbar .small { display: none; }
+/* Up to 8 columns or so: small enough for a word to fit, and a longer one breaks instead of being cut off. */
+html.phone .lb { min-height: 64px; padding: 18px 1px 5px 3px; font-size: 10px; letter-spacing: -.02em; line-height: 1.15; overflow-wrap: anywhere; }
+html.phone .lb small { left: 3px; font-size: 8px; }
+
+/* Held upright: the page itself is turned a quarter turn, so it's sideways whatever the phone's
+   auto-rotate setting. The notch paddings turn with it. */
+html.turned body {
+  position: fixed; top: 0; left: 0; width: 100vh; width: 100dvh; height: 100vw;
+  transform-origin: 0 0; transform: translateX(100vw) rotate(90deg);
+  padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top);
+}
