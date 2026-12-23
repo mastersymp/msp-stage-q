@@ -138,8 +138,9 @@ html.phone .cue { grid-template-columns: 16px 34px minmax(0, 1fr) auto; min-heig
 html.phone .tap { min-height: 44px; }
 html.phone .tapbar { margin-bottom: 8px; }
 html.phone .tapbar .small { display: none; }
-html.phone .lb { min-height: 64px; padding: 20px 8px 6px; font-size: 14px; line-height: 1.15; }
-html.phone .lb small { left: 8px; }
+/* Up to 8 columns or so: small enough for a word to fit, and a longer one breaks instead of being cut off. */
+html.phone .lb { min-height: 64px; padding: 18px 1px 5px 3px; font-size: 10px; letter-spacing: -.02em; line-height: 1.15; overflow-wrap: anywhere; }
+html.phone .lb small { left: 3px; font-size: 8px; }
 
 /* Held upright: the page itself is turned a quarter turn, so it's sideways whatever the phone's
    auto-rotate setting. The notch paddings turn with it. */
