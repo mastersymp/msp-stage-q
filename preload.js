@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('msp', {
   openRig: () => ipcRenderer.invoke('rig:open'),
   confirmRigReplace: (name, what) => ipcRenderer.invoke('rig:confirm-replace', { name, what }),
   confirmDiscard: () => ipcRenderer.invoke('show:confirm-discard'),
+  confirmStop: () => ipcRenderer.invoke('show:confirm-stop'),
   forceClose: () => ipcRenderer.send('app:force-close'),
   listSerialPorts: () => ipcRenderer.invoke('dmx:list-ports'),
   configureDmx: (cfg) => ipcRenderer.invoke('dmx:configure', cfg),
