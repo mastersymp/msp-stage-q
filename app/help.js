@@ -254,6 +254,50 @@ export const HELP_SECTIONS = [
       </ul>`,
   },
   {
+    id: 'test', title: 'Test StageQ', computerOnly: true,
+    html: `
+      <p><b>Help → Test StageQ…</b> opens a test show with one short cue for each feature. Read the note at the top, press <b>GO</b> and check that you see and hear what it says. Write down the numbers of the cues that fail, then send them with <b>Help → Report a Bug…</b>. A number means the same test on every computer.</p>
+      <p><button class="primary" data-act="test-stageq">Test StageQ…</button></p>
+      <ul>
+        <li><b>On-screen lights:</b> nothing to connect. Watch the stage view. DMX is turned off while you test, so real lights stay out of it.</li>
+        <li><b>My lights:</b> open the show with your lights first. StageQ makes the tests for what those lights can do, at their own addresses, and sends them to your DMX output. Tests your lights can't do are left out: count them as not tested, not as a fail. Moving heads will move. Fog machines, fans and lasers are left out.</li>
+        <li><b>Two DMX universes:</b> a short extra test for shows with more than one universe.</li>
+      </ul>
+      <p>Group 400 has flashing lights, so skip it if anyone near could be affected. The test show opens as an untitled show and never changes yours.</p>
+      <h3>Checks to do by hand</h3>
+      <p>The test show can't do these by itself. Use a saved copy of it, never a show you need. Skip any you don't have the gear for.</p>
+      <p><b>Your show files</b></p>
+      <ol start="1">
+        <li><b>Save As.</b> Save the show under a new name and choose Copy Audio to Folder. You get a folder with the show and its Audio folder inside.</li>
+        <li><b>Close and open again.</b> Close StageQ and open the saved show from the start screen. The cues, lights and sound are all there.</li>
+        <li><b>Move the folder.</b> Close StageQ, move the show's folder somewhere else, then open the show from there. Every sound still plays.</li>
+        <li><b>Crash recovery.</b> Rename a cue, wait 10 seconds and don't save. Force StageQ to quit (Mac: Option + Command + Esc. Windows: Task Manager). Open it again: a green bar offers your unsaved change back.</li>
+        <li><b>Backups.</b> Choose File → Restore from Backup and open an older copy. It opens with its cues.</li>
+      </ol>
+      <p><b>Working safely</b></p>
+      <ol start="6">
+        <li><b>Perform.</b> Click Perform at the top right, then try to rename, drag and delete a cue. Nothing changes. GO, Pause, Panic and Blackout still work.</li>
+        <li><b>Sandbox, throw away.</b> Back in Edit, press S, change a cue, then click Throw away. The show is exactly as it was.</li>
+        <li><b>Sandbox, keep.</b> Press S, change a cue, then click Keep changes. The change stays.</li>
+        <li><b>Closing.</b> Play a cue with sound and lights, then quit StageQ. The sound stops and the app closes with no error message.</li>
+      </ol>
+      <p><b>Tablet, phone and StageQ GO</b></p>
+      <ol start="10">
+        <li><b>Connect.</b> In Settings → Remote control, tick the box and scan the QR code. Type the pairing code if it asks. The cue list appears on the tablet or phone.</li>
+        <li><b>Run the show from it.</b> Press GO, Pause, Stop one, Fade all and PANIC there. The computer follows each one straight away.</li>
+        <li><b>Live tab.</b> Press a Live button on the remote. The lights change on the computer's stage view.</li>
+        <li><b>Lost connection.</b> Turn the device's WiFi off for 10 seconds, then on again. The show keeps running, and the remote connects again.</li>
+        <li><b>StageQ GO.</b> Open the saved show in StageQ GO, picking the show file and its audio files together. Cues 101 to 118 sound right.</li>
+      </ol>
+      <p><b>Extra gear and updates</b></p>
+      <ol start="15">
+        <li><b>DMX unplugged.</b> With lights on, unplug the DMX box. The DMX status at the top turns red. Plug it back in: the status turns green and the lights come back by themselves.</li>
+        <li><b>MIDI.</b> Connect a MIDI controller and choose it in Settings → MIDI. Learn a button for GO, then press it. The next cue fires.</li>
+        <li><b>MIDI on a Live button.</b> Select a Live button, click Learn next to MIDI and press a pad. The pad now works that button.</li>
+        <li><b>Updating.</b> When StageQ offers an update, click Install update. It downloads, restarts on the new version, and your show still opens.</li>
+      </ol>`,
+  },
+  {
     id: 'bugs', title: 'Report a bug',
     html: `
       <p>Something went wrong? Use <b>Help → Report a Bug…</b> (or the button below). Describe what happened and what you were doing, and StageQ adds the version, your computer type, the DMX status and the recent log. You see exactly what will be sent, and nothing goes until you press <b>Send report</b>. Add your email or phone only if you'd like a reply. It needs an internet connection.</p>
