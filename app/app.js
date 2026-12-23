@@ -3177,7 +3177,7 @@ async function renderSettings() {
       ${chaseHtml}
       </div>`)}
     ${sec('midi', 'MIDI', `<div class="midi-body">${renderMidiSection()}</div>`, 'Notes, CCs and program changes can fire GO, cues, live buttons and more. MIDI Show Control (MSC) GO / STOP / RESUME works with no setup. The input choice is saved on this computer; mappings are saved with the show.')}
-    ${sec('remote', IS_WEB ? 'StageQ Remote' : 'Remote control', `<div class="remote-body">${renderRemoteSection()}</div>`, IS_WEB ? 'Use this tablet as a remote for StageQ on a Mac or PC.' : 'Run the show from a tablet or phone over WiFi or LAN. Saved on this computer.')}
+    ${sec('remote', IS_WEB ? 'StageQ Remote' : 'Remote control', `<div class="remote-body">${renderRemoteSection()}</div>`, IS_WEB ? 'Use this phone or tablet as a remote for StageQ on a Mac or PC.' : 'Run the show from a tablet or phone over WiFi or LAN. Saved on this computer.')}
     ${sec('show', 'Show defaults', `
       <div class="grid col">
         <label class="lighting-only">New look fade <input id="def-fade" type="number" min="0" step="0.1" value="${S.show.settings.defaultFade}" class="num" /> s</label>
@@ -3227,7 +3227,7 @@ async function renderSettings() {
     ${sec('keys', 'Keyboard shortcuts', renderKeymapTable(), 'Click a shortcut to remove it, or <b>+</b> to add a new key. Saved on this computer. While ● Rec is armed, keys 1-9 always drop scenes 1-9.')}
     ${sec('about', 'About', `
       <p><b>${IS_WEB ? 'MSP StageQ GO' : 'MSP StageQ'}</b> ${esc(window.msp.version || '')}<span id="about-beta">${betaTag()}</span> by MasterSym Productions</p>
-      <p class="muted small">${IS_WEB ? 'Audio cue playback for tablets, and a Remote for StageQ on your computer.' : 'Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC.'} <button class="link" id="open-help">Open the How to Use guide</button></p>
+      <p class="muted small">${IS_WEB ? 'Audio cue playback for tablets and phones, and a Remote for StageQ on your computer.' : 'Audio cue playback, DMX lighting synced to the playhead, and SMPTE LTC.'} <button class="link" id="open-help">Open the How to Use guide</button></p>
       <p class="muted small lighting-only">The fixture library comes from the Open Fixture Library, open-fixture-library.org (MIT licence).</p>
       <label class="not-store"><input type="checkbox" id="pref-checkUpdates" ${P.checkUpdates !== false ? 'checked' : ''}/> Tell me when a new version is available</label>
       <br class="lighting-only not-store" /><label class="lighting-only not-store" title="Betas have the newest features but haven't been through a full show yet. Turn this off to be offered stable versions only."><input type="checkbox" id="pref-betaUpdates" ${P.betaUpdates ? 'checked' : ''}/> Get beta updates (newest features, not yet proven in a show)</label>
@@ -3689,13 +3689,13 @@ function renderWebRemoteSection() {
   const list = remoteComputers();
   return `
     <div class="grid col">
-      <p>Run StageQ on a Mac or PC from this tablet. On the computer, turn on <b>Settings → Remote control</b>, then scan the QR code it shows, or type its address and pairing code.</p>
+      <p>Run StageQ on a Mac or PC from here. On the computer, turn on <b>Settings → Remote control</b>, then scan the QR code it shows, or type its address and pairing code.</p>
       ${canScanQr() ? '<p><button id="rc-scan" class="primary">Scan QR code</button></p>' : ''}
       <label>Computer address <input id="rc-addr" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="192.168.1.20:8640" value="${esc(list[0]?.addr || '')}" /></label>
       <label>Pairing code <input id="rc-pin" type="text" inputmode="numeric" maxlength="9" class="num" value="${esc(list[0]?.pin || '')}" /></label>
       <p><button id="rc-connect" class="${canScanQr() ? '' : 'primary'}">Connect</button></p>
       ${list.length > 1 ? `<p class="small">Recent: ${list.map((c, i) => `<button class="link" data-rc="${i}">${esc(c.addr)}</button>`).join(' ')}</p>` : ''}
-      <p class="muted small">The tablet and the computer must be on the same network. Anything playing on this tablet stops when you switch. To come back, open StageQ from the home screen again.</p>
+      <p class="muted small">This device and the computer must be on the same network. Anything playing here stops when you switch. To come back, open StageQ from the home screen again.</p>
       <p class="muted small">Bluetooth MIDI: on Android, pair a MIDI device and it shows up under MIDI above. iPad web apps can't use MIDI.</p>
     </div>`;
 }

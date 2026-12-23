@@ -704,6 +704,35 @@ html.phone #notice-bar b { font-size: 11px; }
 html.phone header { padding: 6px 8px; gap: 8px; flex-wrap: wrap; }
 html.phone #go-btn, html.phone #topbar > #go-btn { width: 96px; height: 56px; font-size: 24px; }
 html.phone .tab { padding: 6px; gap: 6px; }
+/* Settings and Help on a phone: the section you're in is marked (renderer/phone.js). */
+html.phone .set-nav button.on, html.phone #help-toc button.on { background: var(--sel); color: var(--text); }
+html.phone .set-nav { overflow-y: auto; }
+html.phone .set-nav button { flex: none; }
+/* Upright, the section names are a strip along the top that slides sideways, and the page gets the full width. */
+@media (max-width: 640px) {
+  html.phone:not(.perform) .p-title { visibility: hidden; } /* no room for it here; the show's name is in the ☰ menu */
+  html.phone .settings-layout, html.phone .help-main { flex-direction: column; min-width: 0; }
+  html.phone .set-nav, html.phone #help-toc { width: auto; flex-direction: row; gap: 6px; padding: 8px 10px; overflow: auto hidden; border-right: none; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  html.phone .set-nav button, html.phone #help-toc button { flex: none; white-space: nowrap; min-height: 40px; padding: 6px 14px; border-radius: 20px; }
+  html.phone .set-body { min-height: 0; padding: 4px 16px 32px; }
+  html.phone .set-body .grid.col { flex-wrap: nowrap; align-items: stretch; gap: 14px; }
+  html.phone .set-body .grid.col > label { min-width: 0; }
+  html.phone .set-body .grid.col p { margin: 0; }
+  html.phone .set-body select, html.phone .set-body input[type=text] { min-width: 88px; max-width: 100%; }
+  html.phone .set-body p > button:not(.link) { margin: 4px 4px 4px 0; }
+  html.phone .p-brand { white-space: nowrap; }
+  html.phone .set-body select, html.phone .set-body input[type=text], html.phone .set-body input[type=number], html.phone .set-body button:not(.link):not(.kbd) { min-height: 44px; }
+  html.phone .set-body label:has(> #rc-addr), html.phone .set-body label:has(> #rc-pin) { display: block; }
+  html.phone .set-body #rc-addr, html.phone .set-body #rc-pin { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; font-size: 16px; }
+  html.phone .set-body #rc-scan, html.phone .set-body #rc-connect { width: 100%; min-height: 48px; }
+  html.phone table.keys { width: 100%; }
+  html.phone table.keys td.kl { width: auto; }
+  html.phone #phone-bar { gap: clamp(4px, 2.5vw, 10px); }
+  html.phone #help { padding: 0; }
+  html.phone .help-card { width: 100%; height: 100%; border: none; border-radius: 0; }
+  html.phone .help-head { padding: calc(8px + env(safe-area-inset-top)) 14px 8px; }
+  html.phone #help-body { padding: 4px 16px 32px; font-size: 15px; }
+}
 
 /* Sidebar */
 html.phone #phone-drawer { display: block; position: fixed; inset: 0; z-index: 9000; pointer-events: none; }
@@ -761,6 +790,19 @@ html.phone #tab-perform.active { display: grid; grid-template-columns: 1fr; grid
 .p-cue .stop { padding: 4px 10px; min-height: 34px; color: var(--danger); border-radius: 8px; }
 .p-cue .pausecue { padding: 4px 10px; min-height: 34px; border-radius: 8px; }
 .p-cue .endloop { padding: 4px 8px; min-height: 34px; border-radius: 8px; }
+/* Upright phone: low buttons (still a full fingertip tall) and one-line timers, so most of the screen is the cue list. */
+@media (orientation: portrait) {
+  html.phone #tab-perform.active, html.phone .p-ctl, html.phone .p-bottom { gap: 6px; }
+  html.phone .p-playing .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; padding: 4px 12px 2px; }
+  html.phone .p-playing .p-seek { grid-row: 2; grid-column: 1 / -1; margin: 0; }
+  html.phone .p-playing .t { grid-row: 1; grid-column: 2; gap: 10px; font-size: 17px; }
+  html.phone .p-standby { padding: 4px 6px 4px 12px; }
+  html.phone .p-standby .sb-name { font-size: 17px; }
+  html.phone .p-go { min-height: 64px; font-size: 32px; padding: 0; }
+  html.phone .p-row3 { gap: 6px; }
+  html.phone .p-row3 button, html.phone .p-panic { min-height: 42px; padding: 4px 6px; font-size: 15px; }
+  html.phone .p-cue { min-height: 46px; padding: 2px 10px; }
+}
 /* Phone on its side: list on the left, controls on the right (like the Remote on a tablet). */
 @media (orientation: landscape) {
   html.phone #tab-perform.active { grid-template-columns: minmax(0, 1fr) minmax(250px, 42%); grid-template-rows: minmax(0, 1fr); }
