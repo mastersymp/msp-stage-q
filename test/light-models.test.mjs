@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { findModels, suggest, libraryLight, modelsToPick, briefing } from '../renderer/light-models.js';
-import { applyPlot } from '../renderer/stage-plot.js';
+import { applyPlot, overlapMoves } from '../renderer/stage-plot.js';
 import { patchConflicts, fixtureChannels } from '../renderer/engine.js';
 
 const lib = JSON.parse(readFileSync(new URL('../renderer/fixtures/library.json', import.meta.url))).fixtures;
@@ -84,6 +84,15 @@ test('the briefing says what did not come in, by comparing the show with the fil
   assert.match(b.bad[2].text, /^1 light, 1 piece of gear, 1 truss\./);
   assert.deepEqual(b.check.map((c) => c.title), ['1 light has no address in StageM', 'Addresses differ from the plot']);
   assert.match(b.check[1].text, /C \(1\.90 here, 1\.40 on the plot\)/);
+});
+
+test('the briefing lists the addresses that were moved', () => {
+  const p = plot([plain('a', 'A', 1, 14), plain('b', 'B', 15, 14)], {}), big = libraryLight(aura, aura.modes[1]), r = applyPlot(show(), p, new Map([['a', big], ['b', big]])), moves = overlapMoves(r.show, r.added);
+  assert.deepEqual(moves.map((m) => [m.id, m.from, m.to]), [['b', [1, 15], [1, 26]]]);
+  r.show.fixtures[1].address = 26;
+  const b = briefing(r.show, p, lib, undefined, moves), c = b.check.find((x) => /moved/.test(x.title));
+  assert.match(c.text, /^B \(1\.15 to 1\.26\)\. Set it on the real light, and in StageM\./);
+  assert.ok(!b.check.some((x) => x.title === 'Addresses differ from the plot') && !b.bad.some((x) => x.title === 'Lights share DMX channels'));
 });
 
 test('damaged or hostile model lists are ignored', () => {

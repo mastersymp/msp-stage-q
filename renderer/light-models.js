@@ -111,13 +111,13 @@ export const contentsOf = (data) => ({
 });
 
 // What the person should know once a plot is open. `show` is the show with the plot in it, `sent` is contentsOf the file.
-// Everything here is worked out by comparing the two, not from what opening it was meant to do. Returns
+// `moves` are the new lights that were given another address (see overlapMoves). Everything here is worked out by comparing the two, not from what opening it was meant to do. Returns
 // { ok: [text], check: [{ title, text }], bad: [{ title, text }], lights: [{ type, n, names, channels, at }] }.
-export function briefing(show, data, lib, sent = contentsOf(data)) {
+export function briefing(show, data, lib, sent = contentsOf(data), moves = []) {
   const list = (Array.isArray(data.fixtures) ? data.fixtures : []).filter((f) => f && typeof f === 'object');
   const plot = new Map(list.map((f) => [String(f.id), f])), ids = (k) => new Set((Array.isArray(data.plot?.[k]) ? data.plot[k] : []).map(String)), away = ids('notHere'), auto = ids('autoAddress');
   const groups = new Map(), byKey = new Map(lib.map((f) => [f.k, f])), ok = [], check = [], bad = [];
-  const differ = [], moved = [], readdressed = [], free = [], seen = new Set();
+  const differ = [], moved = [], readdressed = [], free = [], seen = new Set(), shifted = new Map(moves.map((m) => [m.id, m]));
   const add = (to, title, text) => to.push({ title, text });
   for (const f of show.fixtures) {
     const id = [f.plotId, f.id].map(String).find((x) => plot.has(x));
@@ -128,7 +128,7 @@ export function briefing(show, data, lib, sent = contentsOf(data)) {
     const g = groups.get(key); g.n++; g.names.push(String(f.name)); g.at.push(`${universeOf(f)}.${f.address}`);
     if (['x', 'y', 'z'].some((k) => p.stage?.[k] !== undefined && !(Math.abs(Number(p.stage[k]) - Number(f.stage?.[k])) < 0.002))) moved.push(String(f.name));
     if (auto.has(id)) free.push(`${f.name} (${f.address})`);
-    else if (universeOf(f) !== universeOf(p) || Number(f.address) !== Number(p.address)) readdressed.push(`${f.name} (${universeOf(f)}.${f.address} here, ${universeOf(p)}.${p.address} on the plot)`);
+    else if (!shifted.has(String(f.id)) && (universeOf(f) !== universeOf(p) || Number(f.address) !== Number(p.address))) readdressed.push(`${f.name} (${universeOf(f)}.${f.address} here, ${universeOf(p)}.${p.address} on the plot)`);
     if (f.profile === 'library' && fixtureChannels(p).length !== n && p.profile !== 'library') differ.push(`${f.name} (${n} here, ${fixtureChannels(p).length} on the plot)`);
   }
   const lights = [...groups.values()], bare = lights.filter((g) => g.type === 'No model'), count = (gs) => gs.reduce((n, g) => n + g.n, 0);
@@ -148,6 +148,7 @@ export function briefing(show, data, lib, sent = contentsOf(data)) {
     add(check, `${g.fx.model.manufacturer} ${g.fx.model.name}: is it in the ${g.channels}-channel mode?`, `${some(g.names)} ${g.n === 1 ? 'is' : 'are'} patched as ${now} with ${chs(g.channels)}. This model can also be set to ${either(others.length > 6 ? [...others.slice(0, 6), 'others'] : others)}. The menu on the light must match.`);
   }
   if (free.length) add(check, `${free.length} light${free.length === 1 ? ' has' : 's have'} no address in StageM`, `StageQ gave ${free.length === 1 ? 'it a free one' : 'them free ones'}: ${some(free)}. Set the same on the ${free.length === 1 ? 'light' : 'lights'}, or change them on the Patch page.`);
+  if (moves.length) add(check, `${moves.length} new light${moves.length === 1 ? '' : 's'} moved to ${moves.length === 1 ? 'a free address' : 'free addresses'}`, `${some(moves.map((m) => `${m.name} (${m.from.join('.')} to ${m.to.join('.')})`), 60)}. Set ${moves.length === 1 ? 'it on the real light' : 'them on the real lights'}, and in StageM.`);
   if (readdressed.length) add(check, 'Addresses differ from the plot', `${some(readdressed)}. StageQ kept your show's.`);
   if (differ.length) add(check, 'Channel counts differ from the plot', `${some(differ)}. StageQ uses the number here.`);
 

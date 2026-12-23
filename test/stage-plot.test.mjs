@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyPlot, isPlot, matchLights } from '../renderer/stage-plot.js';
+import { applyPlot, isPlot, matchLights, overlapMoves } from '../renderer/stage-plot.js';
 import { tidySet, setOf, backWallZ, houseFloor, describeSet } from '../renderer/stage-set.js';
 import { buildSet, deckTop, triangles, cutOut } from '../renderer/set-mesh.js';
 import { frontLayout } from '../renderer/set-front.js';
@@ -48,6 +48,30 @@ test('opening the plot again after editing it finds the same lights', () => {
   assert.equal(s.fixtures.length, 20);
   assert.equal(counts.added, 0);
   assert.deepEqual([s.fixtures[0].id, s.fixtures[0].stage.x], ['mine', 0.123]);
+});
+
+test('an address changed in Patch is still there after opening the plot again', () => {
+  for (const own of [[light('mine', 'Front 1', 401)], []]) { // a light matched by name, and one that came from the plot
+    const s = applyPlot(show(...own), plot()).show, f = s.fixtures.find((x) => x.name === 'Front 1'), again = plot();
+    f.universe = 2; f.address = 77;
+    again.fixtures.find((x) => x.name === 'Front 1').address = 300;
+    const g = applyPlot(s, again).show.fixtures.find((x) => x.id === f.id);
+    assert.deepEqual([g.universe, g.address, g.channels], [2, 77, f.channels]);
+  }
+});
+
+test('only new lights that overlap are offered a free address, and moving them leaves no clash', () => {
+  const light = (id, name, address) => ({ id, name, universe: 1, address, profile: 'custom', channels: ['Dimmer', 'Red', 'Green', 'Blue'], stage: { x: 0.5, y: 0.3 } });
+  const own = [light('mine', 'Mine', 10), light('clash', 'Mine too', 12)], p = { ...plot(), plot: {}, fixtures: [light('a', 'A', 1), light('b', 'B', 3), light('c', 'C', 11), light('d', 'D', 510), light('t1', 'Twin 1', 13), light('t2', 'Twin 2', 13), light('e', 'E', 100)] };
+  const r = applyPlot(show(...own), p), moves = overlapMoves(r.show, r.added);
+  assert.deepEqual(r.added, ['a', 'b', 'c', 'd', 't1', 't2', 'e'].filter((x) => r.added.includes(x)));
+  assert.ok(!moves.some((m) => ['mine', 'clash', 'a', 'e'].includes(m.id)));
+  assert.deepEqual(moves.map((m) => m.id), ['b', 'c', 't1', 't2', 'd']);
+  assert.deepEqual(moves[2].to, moves[3].to, 'lights that share an address on purpose move together');
+  const all = r.show.fixtures.map((f) => { const m = moves.find((x) => x.id === f.id); return m ? { ...f, universe: m.to[0], address: m.to[1] } : f; }), fresh = all.filter((f) => r.added.includes(f.id) && f.id !== 't2');
+  const s = spans([...fresh, own[0], own[1]].filter((f) => f.id !== 'clash'));
+  for (let i = 1; i < s.length; i++) assert.ok(s[i][0] > s[i - 1][1], JSON.stringify(s));
+  assert.deepEqual(all.slice(0, 2).map((f) => f.address), [10, 12]);
 });
 
 test('lights not on the plot stay, at the same place in metres', () => {

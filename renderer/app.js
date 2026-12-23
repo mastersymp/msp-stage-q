@@ -29,7 +29,7 @@ import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
-import { isPlot, applyPlot, describeLights, describePlot } from './stage-plot.js';
+import { isPlot, applyPlot, overlapMoves, describeLights, describePlot } from './stage-plot.js';
 import { modelsToPick, libraryLight, briefing, contentsOf } from './light-models.js';
 import { tidySet, describeSet } from './stage-set.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
@@ -4308,9 +4308,12 @@ async function openPlot(data, name, intoNewShow, sent) {
     const models = await pickModels(title, intoNewShow ? newShow() : S.show, data, lib);
     if (!models) return false;
     await bar.step('Placing the lights');
+    const trial = applyPlot(intoNewShow ? newShow() : S.show, data, models), moves = await pickMoves(overlapMoves(trial.show, trial.added));
+    if (!moves) return false;
     if (intoNewShow) loadShowData(newShow(), null);
     const was = JSON.stringify(S.show.stage.set ? S.show.stage.size : 0);
-    const { show, counts } = applyPlot(S.show, data, models);
+    const { show, counts } = applyPlot(S.show, data, models), to = new Map(moves.map((m) => [m.id, m.to]));
+    for (const f of show.fixtures) if (to.has(String(f.id))) [f.universe, f.address] = to.get(String(f.id));
     if (JSON.stringify(show.stage.size) !== was) for (const d of [stageDual, miniDual, fxDual, liveDual]) if (d) d.refit(); // another stage: look at all of it
     mutate(() => {
       S.show = { ...show, stage: cleanStage(show.stage) };
@@ -4322,11 +4325,33 @@ async function openPlot(data, name, intoNewShow, sent) {
     $('#tabs button[data-tab="stage"]').click();
     stageDual.draw(S.show.fixtures, S.lastFrame, S.show.stage);
     await bar.step('Checking what came in');
-    const brief = briefing(S.show, data, lib, sent);
+    const brief = briefing(S.show, data, lib, sent, moves);
     await bar.done();
     showBriefing(title, counts, brief);
     return true;
   } finally { bar.close(); }
+}
+
+// New lights that run into another light's channels, often because the mode picked is longer than the plot allowed.
+// Returns the moves to make (none, if the person keeps the plot's addresses), or null to stop opening.
+async function pickMoves(moves) {
+  if (!moves.length) return [];
+  const one = moves.length === 1, dlg = document.createElement('dialog');
+  dlg.id = 'plot-moves';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'plot-moves-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="plot-moves-title">${one ? 'A new light runs' : `${moves.length} new lights run`} into other DMX channels</h3>
+    <p class="muted small">StageQ can move ${one ? 'it to a free address' : 'them to free addresses'}. Then set the new ${one ? 'address on the real light' : 'addresses on the real lights'}, and in StageM. Lights that were already in your show don't change.</p>
+    <div class="model-rows"><table class="patch"><thead><tr><th>New light</th><th>Channels</th><th>On the plot</th><th>Free address</th></tr></thead><tbody>${moves.slice(0, 500).map((m) => `<tr><td>${esc(m.name)}</td><td>${m.channels}</td><td>${m.from.join('.')}</td><td><b>${m.to.join('.')}</b></td></tr>`).join('')}</tbody></table>
+      <p class="muted small">Addresses are written as universe.channel.${moves.length > 500 ? ` ${moves.length - 500} more are not listed.` : ''}</p></div>
+    <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="keep">Keep the plot's</button> <button type="submit" value="move" class="primary">Move to free addresses</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const pick = await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue), { once: true }));
+  dlg.remove();
+  return pick === 'move' ? moves : pick === 'keep' ? [] : null;
 }
 
 // The bar shown while a plot opens. It moves when a step has really finished, so a small plot goes by in a moment.
@@ -4364,7 +4389,7 @@ async function pickModels(title, show, data, lib) {
     <p class="muted small">${esc(title)} names these lights' models. Check each model, and pick the mode set on the light itself. The wrong one sends the wrong DMX. Lights you leave out get plain numbered channels.</p>
     <div class="model-rows">${rows.map((g, i) => `<fieldset data-row="${i}">
       <legend>${esc(g.text)}</legend>
-      <p class="muted small">${g.ids.length} light${g.ids.length === 1 ? '' : 's'} with ${g.channels} channel${g.channels === 1 ? '' : 's'}: ${esc(g.names.slice(0, 4).join(', '))}${g.names.length > 4 ? '…' : ''}${g.inShow ? '. Already in your show with plain channels. Looks you made for them stay on the same channel numbers.' : ''}</p>
+      <p class="muted small">${g.ids.length} light${g.ids.length === 1 ? '' : 's'} with ${g.channels} channel${g.channels === 1 ? '' : 's'}: ${esc(g.names.slice(0, 4).join(', '))}${g.names.length > 4 ? '…' : ''}${g.inShow ? '. Already in your show with plain channels. Looks you made for them stay on the same channel numbers.' : ''}${g.ids.length > 1 ? `<br><b>Your choice applies to all ${g.ids.length}.</b> If they need different modes, give them different DMX channel counts in StageM.` : ''}</p>
       <label>Model <select data-pick="model" ${i ? '' : 'autofocus'}><option value="">Leave as plain channels</option>
         ${g.found.length ? `<optgroup label="Closest">${g.found.map((x) => option(x.f, g)).join('')}</optgroup>` : ''}
         <optgroup label="All fixtures" data-all></optgroup></select></label>
@@ -4378,7 +4403,7 @@ async function pickModels(title, show, data, lib) {
     const f = byKey.get($('[data-pick="model"]', el).value), mode = $('[data-pick="mode"]', el).value, n = f && mode !== '' ? f.modes[mode].c.length : 0;
     $('.model-note', el).textContent = !f ? (g.found.length ? 'The closest matches are at the top of the list.' : 'Not found in the fixture library. Pick it from the list, or leave it.')
       : mode === '' ? 'Pick the mode, or these lights get plain channels.'
-        : n > g.channels ? `This mode uses ${n} channels and the plot allows ${g.channels}. Check the addresses on the Patch page afterwards.`
+        : n > g.channels ? `This mode uses ${n} channels and the plot allows ${g.channels}. If that makes lights overlap, StageQ offers free addresses next.`
           : n < g.channels ? `This mode uses ${n} channels and the plot has ${g.channels}.` : '';
   };
   const modes = (el, g, chosen) => {

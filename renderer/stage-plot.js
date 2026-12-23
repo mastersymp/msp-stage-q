@@ -3,8 +3,8 @@
 //
 // A template replaces the show's lights. A plot must not: scenes, chases, effects and automation
 // all point at the show's own lights. So the plot's lights are matched to the show's, and a
-// matched light keeps its id, model, channels and settings, and only moves to where the plot has it.
-import { fixtureChannels, MAX_UNIVERSES } from './engine.js';
+// matched light keeps its id, model, channels, DMX address and settings, and only moves to where the plot has it.
+import { fixtureChannels, fixtureTypeName, MAX_UNIVERSES } from './engine.js';
 import { fixturePos, stageSize, mountOf, isMover } from './aim.js';
 import { tidySet, describeSet } from './stage-set.js';
 
@@ -76,17 +76,41 @@ function replace(fx, from, to) {
 const PLACE = ['x', 'y', 'z', 'mount', 'truss', 'stand']; // where a light is
 const AIM = ['angle', 'pitch']; // which way a fixed one points (movers aim with DMX)
 
+// The first run of `n` free channels in universe `u`, else in the ones already in use, else in a new one.
 function freeAddress(taken, u, n) {
-  for (; u <= MAX_UNIVERSES; u++) {
-    let a = 1;
-    for (;;) {
-      if (a + n - 1 > 512) break;
-      const hit = taken.find((t) => t[0] === u && a <= t[2] && a + n - 1 >= t[1]);
-      if (!hit) return [u, a];
+  const last = Math.min(MAX_UNIVERSES, taken.reduce((m, t) => Math.max(m, t[0]), u)), order = new Set([u]);
+  for (let v = 1; v <= MAX_UNIVERSES; v++) if (v <= last || v > u) order.add(v);
+  for (const v of order) {
+    for (let a = 1; a + n - 1 <= 512;) {
+      const hit = taken.find((t) => t[0] === v && a <= t[2] && a + n - 1 >= t[1]);
+      if (!hit) return [v, a];
       a = hit[2] + 1;
     }
   }
   return null;
+}
+
+// New lights from a plot whose channels run into another light's, or past 512, and a free address for each:
+// [{ id, name, channels, from: [universe, address], to }]. Lights that were in the show before are never on the list.
+// New lights of one type at exactly the same address are meant to run together, so they stay together.
+export function overlapMoves(show, added) {
+  const fresh = new Set(added), span = (f) => [uni(f), Number(f.address), Number(f.address) + fixtureChannels(f).length - 1];
+  const hits = (s, list) => s[2] > 512 || list.some((t) => t[0] === s[0] && s[1] <= t[2] && s[2] >= t[1]);
+  const taken = show.fixtures.filter((f) => !fresh.has(String(f.id))).map(span), units = new Map();
+  for (const f of show.fixtures) {
+    if (!fresh.has(String(f.id))) continue;
+    const s = span(f), key = JSON.stringify([s, fixtureTypeName(f)]);
+    if (!units.has(key)) units.set(key, { s, list: [] });
+    units.get(key).list.push(f);
+  }
+  const stuck = [];
+  for (const u of [...units.values()].sort((a, b) => a.s[0] - b.s[0] || a.s[1] - b.s[1])) { if (hits(u.s, taken)) stuck.push(u); else taken.push(u.s); }
+  return stuck.flatMap(({ s, list }) => {
+    const n = s[2] - s[1] + 1, to = freeAddress(taken, s[0], n);
+    if (!to) return [];
+    taken.push([to[0], to[1], to[1] + n - 1]);
+    return list.map((f) => ({ id: String(f.id), name: String(f.name), channels: n, from: [s[0], s[1]], to }));
+  });
 }
 
 // Open a plot in a show: returns a new show (the one passed in is left alone) and what happened.
@@ -102,7 +126,7 @@ export function applyPlot(show, data, models = new Map()) {
   out.stage = stage;
 
   const notHere = new Set(p.plot.notHere); // lights StageM was given but that aren't on the plot
-  const placed = new Map(), added = [], counts = { matched: 0, added: 0, kept: 0, readdressed: 0, pieces: set ? set.items.length : 0 };
+  const placed = new Map(), added = [], counts = { matched: 0, added: 0, kept: 0, pieces: set ? set.items.length : 0 };
   for (const pf of p.fixtures) {
     const hit = pairs.get(pf);
     const model = models.get(String(pf.id));
@@ -117,10 +141,7 @@ export function applyPlot(show, data, models = new Map()) {
     const o = { ...f, ...copy(model || {}), stage: s };
     if (isMover(o) && !isMover(f)) for (const k of AIM) delete s[k];
     if (String(pf.id) !== String(f.id)) o.plotId = String(pf.id);
-    if (hit.by === 'id' && !auto.has(String(pf.id))) {
-      if (pf.name) o.name = pf.name;
-      if (Number(pf.address) > 0 && at(pf) !== at(f)) { o.universe = uni(pf); o.address = Number(pf.address); counts.readdressed++; }
-    }
+    if (hit.by === 'id' && !auto.has(String(pf.id)) && pf.name) o.name = pf.name;
     placed.set(f, o); counts.matched++;
   }
   const keep = new Set(left);
@@ -142,7 +163,7 @@ export function applyPlot(show, data, models = new Map()) {
     }
     out.fixtures.push(f); counts.added++;
   }
-  return { show: out, counts };
+  return { show: out, counts, added: added.map((f) => String(f.id)) };
 }
 
 const lights = (n) => `${n} light${n === 1 ? '' : 's'}`;
@@ -150,7 +171,6 @@ const lights = (n) => `${n} light${n === 1 ? '' : 's'}`;
 export function describeLights(c) {
   return [
     c.matched ? `${lights(c.matched)} already in your show move${c.matched === 1 ? 's' : ''} to where the plot has ${c.matched === 1 ? 'it' : 'them'}.` : '',
-    c.readdressed ? `${lights(c.readdressed)} get${c.readdressed === 1 ? 's' : ''} the DMX address from the plot.` : '',
     c.added ? `${lights(c.added)} ${c.added === 1 ? 'is' : 'are'} new.` : '',
     c.kept ? `${lights(c.kept)} not on the plot stay${c.kept === 1 ? 's' : ''} in your show.` : '',
   ].filter(Boolean);
