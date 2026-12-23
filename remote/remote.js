@@ -1,5 +1,6 @@
 // StageQ Remote: shows the cue list and sends GO / stop / panic to StageQ over the network.
-import { fmt, livePos, liveLoop, loopText, pinFrom, retryDelay, inkOn } from './core.js';
+import { fmt, livePos, liveLoop, loopText, pinFrom, retryDelay, inkOn, isPhoneSize } from './core.js';
+import { createLivePress } from './livepress.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +46,19 @@ function toast(msg) {
   toast.t = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
+// Phones always show the remote sideways: the cue list or Live buttons on the left, GO on the right.
+// Browsers can't lock the screen's direction on a page like this one, so while the phone is held
+// upright the page is turned instead (remote.css). If the phone turns its own screen, this stops.
+// Pairing stays upright, to match the phone's keyboard.
+function layout() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const phone = isPhoneSize(w, h) && navigator.maxTouchPoints > 0;
+  const root = document.documentElement.classList;
+  root.toggle('phone', phone);
+  root.toggle('turned', phone && h > w && !$('#main').classList.contains('hidden'));
+  stageDirty = true;
+}
+
 function setConn(ok, text) {
   connected = ok;
   $('#conn').classList.toggle('ok', ok);
@@ -55,6 +69,7 @@ function setConn(ok, text) {
 function showPair(err = '') {
   $('#pair').classList.remove('hidden');
   $('#main').classList.add('hidden');
+  layout();
   $('#pair-err').textContent = err;
   $('#pair-name').value = deviceName();
   $('#pair-pin').value = '';
@@ -78,6 +93,7 @@ function connect() {
       localStorage.setItem(PIN_KEY, pin);
       $('#pair').classList.add('hidden');
       $('#main').classList.remove('hidden');
+      layout();
       setConn(true, 'Connected');
     } else if (m.t === 'denied') {
       denied = true;
@@ -198,10 +214,15 @@ function render() {
 
 function renderLive() {
   const L = state.live || { buttons: [] };
-  const key = JSON.stringify(L);
-  if (key === liveKey) return;
-  liveKey = key;
+  // Rebuilt only when the buttons themselves change; on / off just changes how they look, so a
+  // button isn't replaced under the finger that's holding it.
+  const key = JSON.stringify([L.columns, L.buttons.map((b) => ({ ...b, on: 0 }))]);
   const grid = $('#live-grid');
+  if (key === liveKey) {
+    L.buttons.forEach((b, i) => grid.children[i].classList.toggle('on', !!b.on));
+    return;
+  }
+  liveKey = key;
   grid.style.gridTemplateColumns = `repeat(${L.columns || 6}, minmax(0, 1fr))`;
   $('#live-empty').classList.toggle('hidden', L.buttons.length > 0);
   grid.innerHTML = L.buttons.map((b) => `<button class="lb ${b.on ? 'on' : ''}" data-lb="${esc(b.id)}" data-flash="${b.flash ? 1 : ''}"
@@ -289,19 +310,24 @@ document.addEventListener('click', (e) => {
   if (t.classList.contains('cue')) send('standby', t.dataset.id);
 });
 
-// Live buttons: flash buttons are on while held.
+// Live buttons: a tap presses, scrolling over them doesn't, and flash buttons are on while held.
+const livePress = createLivePress({ press: (id) => send('livePress', id), release: (id) => send('liveRelease', id) });
+let tapUndo = null; // the taps before this touch, in case it turns into a scroll
 document.addEventListener('pointerdown', (e) => {
   const tb = e.target.closest('#tap');
-  if (tb) { e.preventDefault(); onTap(tb); return; }
+  if (tb) { e.preventDefault(); tapUndo = { pointer: e.pointerId, taps }; onTap(tb); return; }
   const b = e.target.closest('.lb');
-  if (!b) return;
-  send('livePress', b.dataset.lb);
-  if (b.dataset.flash) {
-    const up = () => { send('liveRelease', b.dataset.lb); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-  }
+  if (!b || e.button > 0) return;
+  livePress.down({ pointerId: e.pointerId, id: b.dataset.lb, flash: !!b.dataset.flash, touch: e.pointerType !== 'mouse', x: e.clientX, y: e.clientY, now: performance.now() });
 });
+window.addEventListener('pointermove', (e) => livePress.move({ pointerId: e.pointerId, x: e.clientX, y: e.clientY }));
+window.addEventListener('pointerup', (e) => { if (tapUndo && tapUndo.pointer === e.pointerId) tapUndo = null; livePress.up({ pointerId: e.pointerId }); });
+window.addEventListener('pointercancel', (e) => {
+  if (tapUndo && tapUndo.pointer === e.pointerId) { taps = tapUndo.taps; tapUndo = null; }
+  livePress.cancel({ pointerId: e.pointerId });
+});
+$('#pane-live').addEventListener('scroll', () => livePress.scrolled(performance.now()), { passive: true });
+$('#live-grid').addEventListener('touchmove', (e) => { if (livePress.holding() && e.cancelable) e.preventDefault(); }, { passive: false });
 
 $('#pair-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -321,4 +347,5 @@ document.addEventListener('visibilitychange', () => {
 
 connect();
 requestAnimationFrame(tick);
-window.addEventListener('resize', () => { stageDirty = true; });
+window.addEventListener('resize', layout);
+layout();

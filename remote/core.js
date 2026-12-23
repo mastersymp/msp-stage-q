@@ -51,3 +51,6 @@ export function inkOn(hex) {
   const l = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
   return l > 0.55 ? '#151510' : '#ffffff';
 }
+
+// Phones (either way up), not tablets: the short side of the page tells them apart.
+export const isPhoneSize = (w, h) => Math.min(w, h) <= 520;
