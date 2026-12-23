@@ -29,7 +29,7 @@ import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
-import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
 import { PERFORM_ACTIONS, PERFORM_BLOCKED_MENU, PERFORM_TABS, PerformPanel, wireHold } from './perform.js';
@@ -4138,15 +4138,37 @@ async function openShowDialog() {
   openedShow(r);
   return true;
 }
+// The demo and a new show have no DMX setup of their own, so what is connected now would carry on and get
+// their lighting. Ask first. Returns false (cancelled), or the DMX setup to keep: null when nothing is connected.
+async function askRealLights(demo) {
+  if (IS_WEB) return null;
+  const list = (await window.msp.dmxStatus()).outputs || [];
+  // An unplugged USB interface counts too: StageQ reconnects it by itself.
+  const live = list.filter((x) => x.type && x.type !== 'none' && !x.manualOff && (x.connected || x.type === 'enttec'));
+  if (!live.length) return null;
+  const first = live[0], name = first.type === 'enttec' ? first.deviceName || 'USB DMX interface' : first.type === 'artnet' ? 'Art-Net' : 'sACN';
+  const output = live.length > 1 ? `${live.length} universes` : name;
+  return (await window.msp.confirmRealLights({ demo, output })) && list.map((x) => ({ ...NEW_OUTPUT, ...x.config }));
+}
+// The show keeps that DMX setup, so the status at the top is true and Disconnect works.
+const withOutputs = (show, keep) => (keep ? { ...show, settings: { ...show.settings, output: keep[0], moreOutputs: keep.slice(1) } } : show);
+async function startNewShow() {
+  const keep = await askRealLights(false);
+  if (keep === false || !(await confirmDiscard())) return false;
+  loadShowData(withOutputs(newShow(), keep), null);
+  return true;
+}
 // The demo show that comes with StageQ. It opens untitled, so Save asks where to keep your own copy.
 async function openDemoShow() {
-  if (!window.msp.openDemo || !(await confirmDiscard())) return false;
+  if (!window.msp.openDemo) return false;
+  const keep = await askRealLights(true);
+  if (keep === false || !(await confirmDiscard())) return false;
   let r;
   try { r = await window.msp.openDemo(); } catch (e) {
     toast(`Could not open the demo show: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
     return false;
   }
-  loadShowData({ ...r.data, name: r.data.name || 'Demo Show' }, null);
+  loadShowData(withOutputs({ ...r.data, name: r.data.name || 'Demo Show' }, keep), null);
   toast('Demo show opened. Press GO (Space) to run each cue. Save to keep your own copy.');
   return true;
 }
@@ -4209,7 +4231,7 @@ function wireStartScreen() {
     version: window.msp.version,
     prefs: { get: () => prefs.startScreen !== false, set: (on) => { prefs.startScreen = on; savePrefs(); const c = $('#pref-startScreen'); if (c) c.checked = on; } },
     actions: {
-      newShow: async () => { if (!(await confirmDiscard())) return false; loadShowData(newShow(), null); return true; },
+      newShow: startNewShow,
       openShow: openShowDialog,
       newFromTemplate: () => loadLightingTemplate(true),
       openDemo: openDemoShow,
@@ -4284,7 +4306,8 @@ async function saveLightingTemplate() {
 async function loadLightingTemplate(intoNewShow = false) {
   if (!window.msp.openRig) return;
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
-  if (intoNewShow && !(await confirmDiscard())) return false;
+  const keep = intoNewShow ? await askRealLights(false) : null;
+  if (keep === false || (intoNewShow && !(await confirmDiscard()))) return false;
   const r = await window.msp.openRig();
   if (!r) return false;
   const bad = checkTemplate(r.data);
@@ -4293,7 +4316,7 @@ async function loadLightingTemplate(intoNewShow = false) {
   const name = stripExt(basename(r.path));
   const preview = applyTemplate(newShow(), r.data).counts;
   if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
-  if (intoNewShow) loadShowData(newShow(), null);
+  if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
   const { show, counts } = applyTemplate(S.show, r.data);
   mutate(() => {
     const base = newShow();
@@ -4307,7 +4330,7 @@ async function loadLightingTemplate(intoNewShow = false) {
     S.layers.clear();
   }, { noUndo: intoNewShow });
   if (intoNewShow) { S.undo = []; S.redo = []; }
-  if (r.data.settings?.output && anyOutput() && prefs.autoConnect) connectOutput();
+  if (hasOutput(r.data) && prefs.autoConnect) connectOutput();
   toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
   return true;
 }
@@ -4321,7 +4344,7 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
-  if (cmd === 'new') { if (await confirmDiscard()) { loadShowData(newShow(), null); } }
+  if (cmd === 'new') startNewShow();
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
   else if (cmd === 'open-demo') openDemoShow();
