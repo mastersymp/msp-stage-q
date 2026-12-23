@@ -87,6 +87,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Double-clicking a show while StageQ is open: only Windows starts the app a second time.
+      - if: runner.os == 'Windows'
+        run: npx electron test/second-open.js
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
