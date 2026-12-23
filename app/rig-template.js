@@ -2,7 +2,7 @@
 // saved on its own so it can be loaded into other shows. No audio cues or timelines.
 
 export const TEMPLATE_FORMAT = 'stageq-lighting';
-export const TEMPLATE_EXT = 'stageqlights';
+export const TEMPLATE_EXT = 'stageqlx';
 
 const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
