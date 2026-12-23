@@ -392,6 +392,17 @@ ipcMain.handle('show:confirm-stop', async () => {
   });
   return r.response === 0;
 });
+// The demo or a new show while DMX is going out: it would reach the real lights.
+ipcMain.handle('show:confirm-real-lights', async (_e, { demo, output }) => {
+  const r = await dialog.showMessageBox(win, {
+    type: 'warning', buttons: [demo ? 'Open Demo Show' : 'Make New Show', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: demo ? 'The demo will play on your real lights. Open it?' : 'Your real lights will follow the new show. Make one?',
+    detail: `DMX is connected (${output}) and stays connected.\n\n`
+      + (demo ? 'The demo is made for other lights, so yours may flash, change colour or move.' : 'They can stay lit as they are now, and they follow whatever you add to the new show.')
+      + '\n\nTo leave your lights out of it, choose Cancel, click the DMX status at the top of the window and choose Disconnect.',
+  });
+  return r.response === 0;
+});
 ipcMain.handle('show:confirm-discard', async () => {
   const r = await dialog.showMessageBox(win, {
     type: 'warning',
