@@ -140,6 +140,20 @@ test('an interface that was standing in for a missing one is given up when anoth
   } finally { await rig.disconnect(); await rig.stopDriver(); DmxOutputManager.listSerialPorts = list; Object.assign(proto, { open, close, send }); }
 });
 
+test('an interface name that comes in after connecting is shown, without reconnecting', async () => {
+  const list = DmxOutputManager.listSerialPorts, proto = EnttecProDriver.prototype, { open, close, send } = proto;
+  let name = 'USB Serial Device', opened = 0;
+  DmxOutputManager.listSerialPorts = async () => [{ path: 'COM8', name, serialNumber: '' }];
+  proto.open = async () => { opened++; }; proto.close = async () => {}; proto.send = () => {};
+  const rig = new DmxRig();
+  try {
+    assert.equal((await rig.configure({ outputs: [{ type: 'enttec', serialPath: 'COM8' }], rateHz: 40 })).deviceName, 'USB Serial Device');
+    name = 'DMXking ultraDMX Micro';
+    const st = await rig.updateNames();
+    assert.equal(st.deviceName, name); assert.equal(st.connected, true); assert.equal(opened, 1);
+  } finally { await rig.disconnect(); await rig.stopDriver(); DmxOutputManager.listSerialPorts = list; Object.assign(proto, { open, close, send }); }
+});
+
 test('quitting waits for the last frame, the USB port and any look at the ports', async () => {
   const mgr = new DmxOutputManager(), log = [];
   const later = (ms, what, cb) => setTimeout(() => { log.push(what); cb(); }, ms);
