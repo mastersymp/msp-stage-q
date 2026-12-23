@@ -277,6 +277,22 @@
       <p id="bug-msg" class="muted small"></p>
     </div>
   </div>
+  <div id="test-dlg" class="hidden">
+    <div class="bug-card">
+      <h2>Test StageQ</h2>
+      <p>This opens a test show with one short cue for each feature. The note at the top says what you should see and hear. Write down the numbers of the cues that fail.</p>
+      <label class="test-opt"><input type="radio" name="test-rig" value="screen" checked /><span><b>On-screen lights</b><small>Nothing to connect. Watch the stage view. DMX is turned off while you test.</small></span></label>
+      <label class="test-opt"><input type="radio" name="test-rig" value="mine" /><span><b>My lights</b><small id="test-mine"></small></span></label>
+      <label class="test-opt"><input type="radio" name="test-rig" value="universes" /><span><b>Two DMX universes</b><small>A short extra test for shows with more than one universe. It uses eight on-screen lights, and you can connect real ones.</small></span></label>
+      <p class="muted small">Group 400 has flashing lights. You can skip any group.</p>
+      <div class="bug-acts">
+        <button id="test-open" class="primary">Open the test show</button>
+        <button id="test-byhand" class="link">Checks to do by hand</button>
+        <div class="spacer"></div>
+        <button id="test-close">Cancel</button>
+      </div>
+    </div>
+  </div>
   <div id="help" class="hidden">
     <div class="help-card">
       <div class="help-head">

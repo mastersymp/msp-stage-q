@@ -1,7 +1,7 @@
 {
   "name": "msp-stageq",
   "productName": "MSP StageQ",
-  "version": "1.12.3",
+  "version": "1.13.0",
   "goVersion": "1.9.2",
   "description": "Audio cue playback with DMX lighting synced to the audio playhead",
   "main": "main.js",
@@ -11,6 +11,7 @@
     "test": "node --test test/*.test.*",
     "test:e2e": "electron test/e2e.js",
     "test:diagnostic": "electron test/diagnostic.js",
+    "test:open-diagnostic": "electron test/open-diagnostic.js",
     "dist:mac": "electron-builder --mac --x64 --arm64 --publish never",
     "dist:win": "electron-builder --win --x64 --publish never",
     "dist:store": "electron-builder --win --x64 --publish never --config store/electron-builder.js",
@@ -83,6 +84,10 @@
           "*.stageq",
           "Audio/**"
         ]
+      },
+      {
+        "from": "diagnostic/Diagnostic Show/Audio",
+        "to": "diagnostic/Audio"
       }
     ]
   },

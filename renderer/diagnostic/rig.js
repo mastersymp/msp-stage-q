@@ -1,6 +1,5 @@
 // The on-screen test rig: one of each kind of light, all on universe 1. Fixtures carry their own
-// channel list, so they don't depend on the fixture library. They are patched left to right, because
-// effects run along the lights in patch order (chases go by where the lights are on the stage).
+// channel list, so they don't depend on the fixture library. They are patched left to right.
 const PAR = {
   profile: 'library', model: { manufacturer: 'Test', name: 'RGB Par', mode: '7ch', key: '', cat: ['Color Changer'] },
   channels: ['Dimmer', 'Red', 'Green', 'Blue', 'Strobe', 'Mode', 'Speed'],

@@ -22,6 +22,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 - **Tablet / phone remote.** Settings → Remote control serves a remote page over WiFi or LAN. Scan the QR code on an iPad, Android tablet or phone to get the cue list, GO, stop, pause, panic and the Live buttons. An 8-number pairing code keeps others out.
 - **Show files** (`.stageq`, JSON; older `.mspshow` files still open) with undo/redo, plus autosave if the app closes unexpectedly.
 - **Demo show.** Open Demo Show (start screen or File menu) opens a short show with songs, a one-universe rig with moving heads and light bars, and lighting already cued, to try StageQ out. It's built by `node tools/build-demo.mjs` from `demo/`. Demo songs by Omar Symister Music, produced by MasterSym Productions (see `demo/README.md`).
+- **Test StageQ.** Help → Test StageQ opens the diagnostic show: one short cue per feature, on on-screen lights or made for the lights in the open show (`renderer/diagnostic/`). `npm run test:diagnostic` runs every cue and checks the DMX and sound; `npm run test:open-diagnostic` checks the menu.
 
 ## Install
 

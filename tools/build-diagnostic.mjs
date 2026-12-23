@@ -4,8 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeTones } from './diagnostic/tones.mjs';
-import { MAIN_RIG, STAGE, TWO_UNIVERSES } from './diagnostic/rig.mjs';
-import { buildDiagnostic, buildUniverses } from './diagnostic/show.mjs';
+import { MAIN_RIG, STAGE, TWO_UNIVERSES } from '../renderer/diagnostic/rig.js';
+import { buildDiagnostic, buildUniverses } from '../renderer/diagnostic/show.js';
 
 export const SHOWS = [buildDiagnostic({ fixtures: MAIN_RIG, stage: STAGE }), buildUniverses({ fixtures: TWO_UNIVERSES, stage: STAGE })];
 

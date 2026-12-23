@@ -2,11 +2,11 @@
 // what to press and what should be seen and heard, so a tester only reports the numbers that fail.
 // The lighting tests are made for whatever fixtures are passed in: a light that can't do a test
 // stays dark in it, and a test (or a whole group) that no light can do is left out.
-import { newEffect } from '../../renderer/fx.js';
-import { lightsFor, newLightChase, wholeOrSections } from '../../renderer/chase-lights.js';
-import { DURATION, SCALE } from './tones.mjs';
-import { MAIN_RIG, STAGE } from './rig.mjs';
-import { aimed, byPosition, can, extraOn, lit, rest, stageSize, strobeMode, strobing } from './lights.mjs';
+import { newEffect } from '../fx.js';
+import { lightsFor, newLightChase, wholeOrSections } from '../chase-lights.js';
+import { DURATION, SCALE } from './tones.js';
+import { MAIN_RIG, STAGE } from './rig.js';
+import { aimed, byPosition, can, extraOn, lit, rest, stageSize, strobeMode, strobing, testable } from './lights.js';
 
 const WHITE = '#ffffff', RED = '#ff0000', GREEN = '#00ff00', BLUE = '#0000ff';
 const BPM = 120; // one beat = half a second
@@ -34,6 +34,8 @@ export function showBuilder(fixtures) {
     // ---- cues
     group(number, name, swatch, notes) { group = number; n = 0; sub = 0; color = swatch; return push(String(number), { name: name.toUpperCase(), type: 'light', sceneId: '__blackout', fade: 0.5, notes }); },
     next() { n += 1; sub = 0; return String(group + n); },
+    // A test these lights can't do keeps its number, so a number means the same test for everyone.
+    skip() { b.next(); },
     sub() { sub += 1; return `${group + n}.${sub}`; },
     audio(number, name, file, notes, extra = {}) {
       return push(number, { name, type: 'audio', file: `Audio/${file}`, duration: DURATION[file], volumeDb: 0, fadeIn: 0, startAt: 0, endAt: 0, notes, events: [], ...extra });
@@ -185,7 +187,7 @@ function colour(b, fixtures) {
   if (extras.length) {
     b.run(b.next(), 'Extra LEDs', extras.length * 2, extras.map((x, i) => [i * 2, b.look(`extra-${x.toLowerCase()}`, `${x} LEDs`, { White: '#ffffff', Amber: '#ff9000', UV: '#6000ff' }[x], (f) => (can.extra(x)(f) ? extraOn(f, x) : null))]),
       `Only lights with these LEDs come on. SEE: ${extras.map((x) => (x === 'UV' ? 'UV (violet)' : x.toLowerCase())).join(', then ')}, 2 seconds each.`);
-  }
+  } else b.skip();
   b.light(b.next(), 'Colour crossfade', blue, 0, 'One GO runs both parts. SEE: blue, then a smooth 5-second change through purple to red. It never dips to dark.', then(1.5));
   b.light(b.sub(), '↳ to red', red, 5, 'Runs by itself.');
   b.partLook('one-red', `Only sets ${all[0].name}`, RED, (f) => (f === all[0] ? lit(f, RED) : null));
@@ -207,6 +209,7 @@ function colour(b, fixtures) {
   b.run(b.next(), 'Two effects at once', 8, [[0, white], [0, rainbow], [0, 'fx:br-pulse']], 'SEE: the rainbow keeps moving while all lights breathe up and down.');
   const some = all.filter((f) => index.get(f.id) < all.length / 2);
   if (some.length < all.length) b.run(b.next(), 'Effect on some lights only', 8, [[0, white], [0, b.effect('co-some', 'Rainbow, left half', 'rainbow', { beats: 8, spread: 1, fixtures: some.map((f) => f.id) })]], 'SEE: the rainbow only on the left half. The right half stays white.');
+  else b.skip();
   b.run(b.next(), 'Colour line (automation)', 8, [[0, red]], 'SEE: all lights go smoothly from red to magenta over 4 seconds, and back to red.', { lightAuto: [{ id: 'la-4', target: 'all', param: 'Blue', points: [{ t: 0, v: 0 }, { t: 4, v: 1 }, { t: 8, v: 0 }] }] });
 }
 
@@ -215,6 +218,7 @@ function strobe(b, fixtures) {
   b.group(400, 'Strobe', '#ecf0f1', 'WARNING: FLASHING LIGHTS. Skip this group (go to the next heading) if anyone here could be affected by strobing.');
   b.run(b.next(), 'Strobe effect', 4, [[0, 'full'], [0, b.effect('st-fx', 'Strobe', 'strobe', { beats: 0.5, duty: 0.4, depth: 1 })]], 'FLASHING. SEE: every light flashes together, 4 times a second.');
   if (fixtures.some(can.strobe)) b.light(b.next(), 'The light\'s own strobe', b.look('st-own', 'Own strobe', '#ffffff', (f) => (can.strobe(f) ? strobing(f) : null)), 0, 'FLASHING. SEE: only lights with a strobe channel come on, flashing at their own speed. On screen they flash too.');
+  else b.skip();
   b.light(b.next(), 'Strobe off again', 'full', 0, 'SEE: every light steady white, no flashing.');
 }
 
@@ -298,7 +302,7 @@ function controls(b, fixtures) {
   n = live('A key for a button', 'Press Q on the keyboard: this button comes on. Press Q again: it goes off.'); button(n, 'Key Q', main, 0, 4, { key: 'KeyQ' });
   n = live('Fade, Live master, Back to show', 'Press this button: white fades in. Live master to 50%: half as strong. Put it back to 100% and press ⟲ Back to show: it fades away.'); button(n, 'Fades', 'full', 2, 4, { fade: 2 });
   const mode = strobeMode(fixtures);
-  if (mode) { n = live('A light\'s own mode', 'FLASHING. Press All on, then Strobe: only lights with a strobe channel flash. Press both again when done.'); button(n, 'All on', 'full', 4, 4, { x: 'a' }); button(n, 'Strobe', `mode:${mode}`, 6, 4, { x: 'b', modeLevel: 0.4 }); }
+  if (mode) { n = live('A light\'s own mode', 'FLASHING. Press All on, then Strobe: only lights with a strobe channel flash. Press both again when done.'); button(n, 'All on', 'full', 4, 4, { x: 'a' }); button(n, 'Strobe', `mode:${mode}`, 6, 4, { x: 'b', modeLevel: 0.4 }); } else b.skip();
   if (fixtures.some(can.move)) { n = live('Aim a moving head', 'Press this button, then drag a mover\'s ring on the stage view: its beam follows. Press Release all: it goes back.'); button(n, 'Aim', 'aim-centre', 0, 6); }
   return { bpm: 120, columns: 8, size: 'medium', touchExclusive: true, backFade: 2, followAll: false, songBpm: true, buttons };
 }
@@ -327,14 +331,16 @@ function shell(name, b, fixtures, live, stage, more = {}) {
 }
 
 // With nothing patched that lights up, the show brings its own lights, to watch on the stage view.
-export function buildDiagnostic({ name = 'Diagnostic Show', fixtures, stage }) {
+// `settings` replaces the show's own (a tester's DMX and audio outputs).
+export function buildDiagnostic({ name = 'Diagnostic Show', fixtures, stage, settings }) {
+  fixtures = fixtures.filter(testable);
   if (!fixtures.some(can.brightness)) { fixtures = MAIN_RIG; stage = STAGE; }
   const b = showBuilder(fixtures);
   sound(b); brightness(b, fixtures); colour(b, fixtures); strobe(b, fixtures); movement(b, fixtures, stage); sections(b, fixtures);
   const live = controls(b, fixtures);
   timecode(b);
   b.group(1000, 'End of the tests', '#34495e', 'All done. A group you skipped counts as not tested, not as a fail.');
-  return shell(name, b, fixtures, live, stage);
+  return shell(name, b, fixtures, live, stage, settings);
 }
 
 // Two universes with the same lights at the same addresses: anything that reaches the wrong one shows at once.

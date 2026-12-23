@@ -15,8 +15,8 @@ const out = path.join(root, 'dist-web');
 const pkg = require(path.join(root, 'package.json'));
 const version = pkg.goVersion || pkg.version;
 
-// The fixture library is only for lighting, which the tablet app doesn't have.
-const SKIP = new Set(['fixtures', 'package.json']);
+// The fixture library and the diagnostic show are only for lighting, which the tablet app doesn't have.
+const SKIP = new Set(['fixtures', 'diagnostic', 'package.json']);
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });

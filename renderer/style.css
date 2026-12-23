@@ -572,16 +572,22 @@ html.web #topbar > #go-btn { width: 144px; height: 76px; }
 #upd-fill { height: 100%; width: 0; background: var(--msp-gradient, var(--acc)); transition: width .15s; }
 
 /* Report a bug */
-#bug-dlg { position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 30px; }
-#bug-dlg.hidden { display: none; }
-#bug-dlg .bug-card { width: min(720px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
-#bug-dlg h2 { margin: 0; }
-#bug-dlg p { margin: 0; }
-#bug-dlg .bug-lbl { display: flex; flex-direction: column; gap: 6px; text-align: left; align-items: stretch; }
-#bug-dlg textarea { width: 100%; resize: vertical; font: inherit; }
-#bug-dlg .bug-inc { display: flex; gap: 8px; align-items: center; }
+:is(#bug-dlg, #test-dlg) { position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 30px; }
+:is(#bug-dlg, #test-dlg).hidden { display: none; }
+:is(#bug-dlg, #test-dlg) .bug-card { width: min(720px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+:is(#bug-dlg, #test-dlg) h2 { margin: 0; }
+:is(#bug-dlg, #test-dlg) p { margin: 0; }
+:is(#bug-dlg, #test-dlg) .bug-lbl { display: flex; flex-direction: column; gap: 6px; text-align: left; align-items: stretch; }
+:is(#bug-dlg, #test-dlg) textarea { width: 100%; resize: vertical; font: inherit; }
+:is(#bug-dlg, #test-dlg) .bug-inc { display: flex; gap: 8px; align-items: center; }
 #bug-preview { margin: 0; max-height: 220px; overflow: auto; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: 11px/1.45 'IBM Plex Mono', monospace; white-space: pre-wrap; word-break: break-word; }
-#bug-dlg .bug-acts { display: flex; gap: 8px; align-items: center; }
+#test-dlg .bug-card { width: min(560px, 100%); }
+#test-dlg .test-opt { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#test-dlg .test-opt:has(input:checked) { border-color: var(--accent); }
+#test-dlg .test-opt:has(input:disabled) { opacity: .55; cursor: default; }
+#test-dlg .test-opt span { display: flex; flex-direction: column; gap: 3px; }
+#test-dlg .test-opt small { color: var(--muted); }
+:is(#bug-dlg, #test-dlg) .bug-acts { display: flex; gap: 8px; align-items: center; }
 
 /* resizable panels: drag the dividers between them */
 .divider { flex: none; position: relative; z-index: 3; align-self: stretch; touch-action: none; }

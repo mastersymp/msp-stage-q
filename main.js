@@ -158,6 +158,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: IS_STORE ? 'Check for Updates in Microsoft Store…' : 'Check for Updates…', click: () => (IS_STORE ? openStoreUpdates() : sendMenu('check-updates')) },
         { label: 'MSP StageQ on GitHub', click: () => shell.openExternal('https://github.com/mastersymp/msp-stage-q') },
+        { label: 'Test StageQ…', click: () => sendMenu('test-stageq') },
         { label: 'Report a Bug…', click: () => sendMenu('report-bug') },
         { label: 'Show Log File', click: () => { if (!logger) log('info', 'app', 'log opened'); shell.showItemInFolder(store.realPath(logger.file)); } },
         { label: 'Support StageQ…', click: () => sendMenu('support') },
@@ -245,6 +246,13 @@ ipcMain.handle('demo:open', async () => {
   delete data.demo;
   log('info', 'show', 'demo show opened');
   return { data, path: null };
+});
+
+// The test tones for Help → Test StageQ, by name. The show itself is made in the window (renderer/diagnostic/).
+ipcMain.handle('diagnostic:audio', async () => {
+  const dir = app.isPackaged ? path.join(process.resourcesPath, 'diagnostic', 'Audio') : path.join(__dirname, 'diagnostic', 'Diagnostic Show', 'Audio');
+  log('info', 'show', 'diagnostic show opened');
+  return Object.fromEntries((await fs.readdir(dir)).map((f) => [f, path.join(dir, f)]));
 });
 
 ipcMain.handle('recent:list', () => recent.list());
