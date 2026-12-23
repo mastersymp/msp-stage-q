@@ -1,15 +1,20 @@
 // What the diagnostic shows need to know about lights: what each one can do, and looks made for
 // whatever is patched. Nothing here is tied to one rig, so the same tests can be built for a tester's own lights.
-import { channelRanges, dmxIndex, fixtureChannels, masterChannels, rangeValue } from '../../renderer/engine.js';
-import { DEFAULT_SIZE, aimAt, panTiltChannels, panTiltValues } from '../../renderer/aim.js';
-import { colourChannels, extraChannels, fromHex, setColour } from '../../renderer/colorwheel.js';
-import { sectionCount } from '../../renderer/chase-lights.js';
+import { channelRanges, dmxIndex, fixtureChannels, masterChannels, rangeValue } from '../engine.js';
+import { DEFAULT_SIZE, aimAt, panTiltChannels, panTiltValues } from '../aim.js';
+import { colourChannels, extraChannels, fromHex, setColour } from '../colorwheel.js';
+import { guessType } from '../looks.js';
+import { sectionCount } from '../chase-lights.js';
 
 const DIM = /^(dimmer|intensity|master)$/i;
-export { leftToRight as byPosition } from '../../renderer/chase-lights.js';
+export { leftToRight as byPosition } from '../chase-lights.js';
 export const dimmersOf = (fx) => fixtureChannels(fx).map((n, i) => (DIM.test(n) ? i : -1)).filter((i) => i >= 0);
-const strobeChannel = (fx) => fixtureChannels(fx).findIndex((n) => /strobe/i.test(n));
-const strobeRange = (fx) => (channelRanges(fx, strobeChannel(fx)) || []).find((r) => /strobe/i.test(r[2]));
+const strobeRangeOf = (fx, ci) => (channelRanges(fx, ci) || []).find((r) => /strobe/i.test(r[2]));
+// A strobe channel, or a shutter channel that says where it strobes.
+const strobeChannel = (fx) => fixtureChannels(fx).findIndex((n, ci) => /strobe/i.test(n) || (/shutter/i.test(n) && !!strobeRangeOf(fx, ci)));
+const strobeRange = (fx) => strobeRangeOf(fx, strobeChannel(fx));
+// Left out of the tests, so nothing starts by surprise: fog and haze machines, fans, and lasers.
+export const testable = (fx) => !['hazer', 'fan', 'laser'].some((t) => t === guessType(fx) || t === fx.stage?.shape);
 
 export const can = {
   brightness: (fx) => masterChannels(fx).length > 0 || fixtureChannels(fx).length === 1,
@@ -21,9 +26,11 @@ export const can = {
 };
 export const strobeMode = (fixtures) => { const fx = fixtures.find((f) => can.strobe(f) && strobeRange(f)); return fx ? strobeRange(fx)[2] : null; };
 
-// Every channel of a light at rest: dark, no strobe, no built-in programme, head straight.
+// Every channel of a light at rest: dark, no strobe, no built-in programme, head straight. A channel
+// with a resting value of its own (a shutter that is closed at 0) gets that.
 export function rest(fx) {
-  const v = Object.fromEntries(fixtureChannels(fx).map((_, i) => [i, 0]));
+  const v = Object.fromEntries(fixtureChannels(fx).map((_, i) => [i, fx.defaults?.[i] ?? 0]));
+  for (const i of masterChannels(fx)) v[i] = 0;
   return can.move(fx) ? Object.assign(v, panTiltValues(fx, 0.5, 0.5)) : v;
 }
 // A light on: `hex` colour (null = white on lights that can't mix colours too) at `level` 0-1.

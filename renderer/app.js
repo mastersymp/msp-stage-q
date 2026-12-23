@@ -4150,6 +4150,50 @@ async function openDemoShow() {
   toast('Demo show opened. Press GO (Space) to run each cue. Save to keep your own copy.');
   return true;
 }
+// Help → Test StageQ: the diagnostic show, on its own on-screen lights or made for the lights in the open show.
+const lightCount = (n) => `${n} light${n === 1 ? '' : 's'}`;
+async function openTestDialog() {
+  if (IS_WEB) return;
+  if (!$('#help').classList.contains('hidden')) closeHelp();
+  const { can, testable } = await import('./diagnostic/lights.js');
+  const mine = S.show.fixtures.filter((f) => testable(f) && can.brightness(f)).length, out = S.show.fixtures.length - mine;
+  $('#test-mine').textContent = mine ? `Makes the tests for the ${lightCount(mine)} in the open show, at their own addresses, and sends them to your DMX output. Moving heads will move. Fog machines, fans and lasers are left out${out ? ` (${out} here)` : ''}.`
+    : 'Open the show with your lights first, or patch them, then come back here.';
+  const pick = (v) => $(`#test-dlg input[value="${v}"]`);
+  pick('mine').disabled = !mine;
+  pick('screen').checked = true;
+  $('#test-dlg').classList.remove('hidden');
+  $('#test-open').focus();
+}
+function closeTestDialog() { $('#test-dlg').classList.add('hidden'); }
+async function openDiagnostic(rig) {
+  if (!(await confirmDiscard())) return false;
+  try {
+    const [{ buildDiagnostic, buildUniverses }, { MAIN_RIG, STAGE, TWO_UNIVERSES }, tones] = await Promise.all([import('./diagnostic/show.js'), import('./diagnostic/rig.js'), window.msp.diagnosticAudio()]);
+    const mine = structuredClone({ fixtures: S.show.fixtures, stage: S.show.stage, settings: S.show.settings });
+    const { output, moreOutputs, audio: sound } = mine.settings;
+    const show = rig === 'universes' ? buildUniverses({ fixtures: TWO_UNIVERSES, stage: STAGE })
+      : rig === 'mine' ? buildDiagnostic({ ...mine, settings: { output, moreOutputs } })
+        : buildDiagnostic({ fixtures: MAIN_RIG, stage: STAGE });
+    show.settings.audio = { ...sound };
+    for (const c of show.cues) if (c.file) c.file = tones[basename(c.file)];
+    delete show.audioFolder; // the tones stay in the app; the first Save asks what to do with them, as usual
+    if (rig !== 'mine') await window.msp.dmxDisconnect(); // the test lights share addresses with real ones
+    loadShowData(show, null);
+  } catch (e) {
+    toast(`Could not open the test show: ${String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 'error');
+    return false;
+  }
+  showTab('show');
+  toast('Test show opened. Read the note at the top, then press GO (Space).');
+  return true;
+}
+function wireTestDialog() {
+  $('#test-close').addEventListener('click', closeTestDialog);
+  $('#test-dlg').addEventListener('click', (e) => { if (e.target.id === 'test-dlg') closeTestDialog(); });
+  $('#test-byhand').addEventListener('click', () => { closeTestDialog(); openHelp('test'); });
+  $('#test-open').addEventListener('click', () => { const rig = $('#test-dlg input:checked').value; closeTestDialog(); openDiagnostic(rig); });
+}
 async function restoreBackup() {
   if (!(await confirmDiscard())) return false;
   const r = await window.msp.openBackup();
@@ -4293,6 +4337,7 @@ async function onMenu(cmd) {
   else if (cmd === 'restore-backup') restoreBackup();
   else if (cmd === 'check-updates') checkForUpdates(true);
   else if (cmd === 'support') openHelp('support');
+  else if (cmd === 'test-stageq') openTestDialog();
   else if (cmd === 'report-bug') openBugReport();
   else if (cmd === 'request-close') {
     if (S.runs.size && prefs.confirmQuit && !confirm('Audio is still playing. Quit MSP StageQ anyway?')) return;
@@ -4401,6 +4446,7 @@ function onKey(e) {
   if (liveCapture) { captureLiveKey(e); return; }
   // Report a Bug is open: typing goes to it (Esc closes it; press Esc again to panic).
   if (!$('#bug-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeBugReport(); } return; }
+  if (!$('#test-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeTestDialog(); } return; }
   if (!$('#help').classList.contains('hidden') && e.key === 'Escape' && !e.repeat) { e.preventDefault(); closeHelp(); return; }
   if (startScreen && startScreen.isOpen()) { startScreen.onKey(e); return; }
   if (/^Arrow/.test(e.key) && e.target.classList && e.target.classList.contains('cw-wheel') && !e.metaKey && !e.ctrlKey && !e.altKey) return; // nudges the colour wheel
@@ -4527,6 +4573,7 @@ function wireEvents() {
   $('#help').addEventListener('click', (e) => {
     if (e.target.id === 'help') closeHelp();
     if (e.target.dataset.act === 'report-bug') { openBugReport(); return; }
+    if (e.target.dataset.act === 'test-stageq') { onMenu('test-stageq'); return; }
     const id = e.target.dataset.help;
     if (id) $(`#help-${id}`)?.scrollIntoView({ behavior: 'smooth' });
   });
@@ -6237,6 +6284,7 @@ async function boot() {
   wireValueEditing();
   wireDmxMenu();
   wireBugReport();
+  if (!IS_WEB) wireTestDialog();
   wireStartScreen();
   let restored = false;
   let showStart = false;

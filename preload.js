@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('msp', {
   openShow: () => ipcRenderer.invoke('show:open'),
   openShowPath: (p) => ipcRenderer.invoke('show:open-path', p),
   openDemo: () => ipcRenderer.invoke('demo:open'),
+  diagnosticAudio: () => ipcRenderer.invoke('diagnostic:audio'),
   recentShows: () => ipcRenderer.invoke('recent:list'),
   removeRecent: (p) => ipcRenderer.invoke('recent:remove', p),
   clearRecent: () => ipcRenderer.invoke('recent:clear'),

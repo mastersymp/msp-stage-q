@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { patchConflicts, universeOf } from '../renderer/engine.js';
 import { SHOWS } from '../tools/build-diagnostic.mjs';
-import { buildDiagnostic } from '../tools/diagnostic/show.mjs';
-import { STAGE } from '../tools/diagnostic/rig.mjs';
+import { buildDiagnostic } from '../renderer/diagnostic/show.js';
+import { MAIN_RIG, STAGE } from '../renderer/diagnostic/rig.js';
+import { can, lit, rest } from '../renderer/diagnostic/lights.js';
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'diagnostic');
 
@@ -41,4 +42,45 @@ test('it can be made for any rig, leaving out what its lights can\'t do', () => 
   assert.deepEqual(groups([par(0), par(1)]), [100, 200, 300, 400, 700, 800, 900, 1000]);
   assert.deepEqual(groups([{ id: 'd', name: 'Lamp', profile: 'dimmer', address: 1, stage: { x: 0.5, y: 0.2 } }]), [100, 200, 400, 700, 800, 900, 1000]);
   assert.deepEqual(groups([]), [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000], 'nothing patched: it brings its own lights');
+});
+
+const library = JSON.parse(readFileSync(path.join(DIR, '..', 'renderer', 'fixtures', 'library.json'), 'utf8'));
+const fromLibrary = (f, m, i, address = 1) => ({ id: `lib${i}`, name: `${f.n} ${i}`, profile: 'library', model: { manufacturer: f.m, name: f.n, mode: m.n, key: f.k, cat: f.cat }, channels: m.c, ...(m.d ? { defaults: m.d } : {}),
+  ...(m.r ? { ranges: Object.fromEntries(Object.entries(m.r).map(([ch, id]) => [ch, f.rt ? f.rt[id] : library.rt[id]])) } : {}), universe: 1 + i, address, stage: { x: 0.2 + i * 0.3, y: 0.2 } });
+
+test('a test number means the same test for every rig', () => {
+  const names = (s) => new Map(s.cues.filter((c) => /^\d+$/.test(c.number)).map((c) => [c.number, c.name]));
+  const all = names(buildDiagnostic({ fixtures: MAIN_RIG, stage: STAGE }));
+  const rigs = [['Dimmer'], ['Red', 'Green', 'Blue'], ['Pan', 'Tilt', 'Dimmer'], ['Dimmer', 'Red', 'Green', 'Blue', 'White', 'Strobe']];
+  for (const channels of rigs) {
+    const some = names(buildDiagnostic({ fixtures: [{ id: 'a', name: 'A', profile: 'library', channels, address: 1, stage: { x: 0.5, y: 0.2 } }], stage: STAGE }));
+    for (const [n, name] of some) assert.equal(name, all.get(n), `${channels}: ${n}`);
+  }
+});
+
+test('it can be made for any light in the fixture library', () => {
+  let made = 0;
+  for (const f of library.fixtures) {
+    const m = f.modes[f.modes.length - 1];
+    const fixtures = [0, 1].map((i) => fromLibrary(f, m, i));
+    checkShow(buildDiagnostic({ fixtures, stage: STAGE }));
+    made += 1;
+  }
+  assert.ok(made > 600);
+});
+
+test('a shutter that is closed at 0 opens, and fog, fans and lasers are left out', () => {
+  const head = { id: 'h', name: 'Head', profile: 'library', channels: ['Pan', 'Tilt', 'Shutter', 'Dimmer'], defaults: { 2: 32 }, ranges: { 2: [[0, 31, 'Closed'], [32, 63, 'Open'], [64, 95, 'Strobe slow to fast']] }, address: 1, stage: { x: 0.5, y: 0.2 } };
+  assert.equal(lit(head, null)[2], 32);
+  assert.deepEqual([rest(head)[2], rest(head)[3]], [32, 0]);
+  assert.ok(can.strobe(head));
+  const odd = [['Fog', 'Hazer 9'], ['Fan', 'Fan'], ['Laser', 'Laser 3']].map(([cat, name], i) => ({ id: `o${i}`, name, profile: 'library', model: { name, cat: [cat] }, channels: ['Intensity'], address: 100 + i, stage: { x: 0.1, y: 0.2 } }));
+  odd.push({ id: 'o9', name: 'Smoke 1', profile: 'dimmer', address: 120, stage: { x: 0.1, y: 0.2, shape: 'hazer' } });
+  assert.deepEqual(buildDiagnostic({ fixtures: [head, ...odd], stage: STAGE }).fixtures.map((x) => x.id), ['h']);
+});
+
+test('it goes to the tester\'s own DMX outputs', () => {
+  const output = { type: 'artnet', host: '10.0.0.9', universe: 3 };
+  assert.deepEqual(buildDiagnostic({ fixtures: MAIN_RIG, stage: STAGE, settings: { output } }).settings.output, output);
+  assert.equal(buildDiagnostic({ fixtures: MAIN_RIG, stage: STAGE }).settings.output.type, 'none');
 });
