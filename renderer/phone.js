@@ -112,6 +112,32 @@ export function initPhone({ stateJson, command, showTab, openFileMenu, openHelp,
     else if (b.dataset.act === 'help') openHelp();
   });
 
+  // ---- Settings and Help: the section names are a strip along the top (see style.css); the one
+  // you're reading is marked, and the strip slides along to keep it in view.
+  function markSection(body, strip, key) {
+    if (!body || !strip || !body.clientHeight) return;
+    const btns = [...strip.querySelectorAll('button')].filter((b) => b.offsetParent);
+    const line = body.getBoundingClientRect().top + 40;
+    const headOf = (b) => document.getElementById(`${key === 'sec' ? 'set' : 'help'}-${b.dataset[key]}`);
+    const passed = btns.filter((b) => headOf(b) && headOf(b).getBoundingClientRect().top <= line);
+    // At the very end the last section can be too short to reach the top.
+    const atEnd = body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
+    const cur = atEnd ? btns[btns.length - 1] : passed[passed.length - 1] || btns[0];
+    if (!cur || cur.classList.contains('on')) return;
+    for (const b of btns) b.classList.toggle('on', b === cur);
+    strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2;
+  }
+  const markSettings = () => markSection($('.set-body'), $('.set-nav'), 'sec');
+  const markHelp = () => markSection($('#help-body'), $('#help-toc'), 'help');
+  document.addEventListener('scroll', (e) => {
+    if (!mq.matches || !e.target.matches) return;
+    if (e.target.matches('.set-body')) markSettings();
+    else if (e.target.id === 'help-body') markHelp();
+  }, { capture: true, passive: true });
+  // Settings is redrawn whole after some changes, and Help each time it opens.
+  new MutationObserver(() => { if (mq.matches) markSettings(); }).observe($('#settings-panel'), { childList: true });
+  new MutationObserver(() => { if (mq.matches) markHelp(); }).observe($('#help'), { attributes: true, attributeFilter: ['class'] });
+
   // ---- Perform screen input
   perf.addEventListener('click', (e) => {
     const t = e.target.closest('button, .p-cue');
