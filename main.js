@@ -389,6 +389,12 @@ dmx.startWatch((st) => {
   if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', st);
 });
 
+// Windows can take a while to tell an interface's name: show it when it comes in.
+DmxOutputManager.namesFound = async () => {
+  const st = await dmx.updateNames();
+  if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', { ...st, newNames: true });
+};
+
 // ---------- Log + bug reports ----------
 ipcMain.on('log:write', (_e, level, area, msg) => {
   if (!['info', 'warn', 'error'].includes(level)) return;

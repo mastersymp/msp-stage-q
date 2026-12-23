@@ -204,7 +204,8 @@ class DmxOutputManager {
       const seen = () => listing.delete(looking);
       looking.then(seen, seen);
       const [ports, usb] = await Promise.all([looking, names ? macUsbInfo() : []]);
-      if (names && process.platform === 'win32') await windowsUsbInfo(ports);
+      // Windows can take many seconds to tell the names. The lights don't wait for that: namesFound says when they're in.
+      if (names && process.platform === 'win32') windowsUsbInfo(ports).then((found) => { if (found) DmxOutputManager.namesFound(); }, () => {});
       return ports.map((p) => ({
         path: p.path,
         name: friendlyPortName(p, windowsNames.get(p.pnpId) || matchUsb(p, usb)),
@@ -218,6 +219,13 @@ class DmxOutputManager {
     } catch (e) {
       return [];
     }
+  }
+
+  // The interface's name came in after connecting.
+  async updateName() {
+    if (this.config.type !== 'enttec') return;
+    const p = (await DmxOutputManager.listSerialPorts({ names: false })).find((x) => x.path === this.config.serialPath);
+    if (p && p.name) this.deviceName = p.name;
   }
 
   async configure(config) {
@@ -354,6 +362,8 @@ class DmxOutputManager {
     };
   }
 }
+
+DmxOutputManager.namesFound = () => {}; // see listSerialPorts
 
 module.exports = {
   DmxOutputManager,

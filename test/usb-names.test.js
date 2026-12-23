@@ -74,7 +74,7 @@ test('Windows: interfaces go by their own name, not "USB Serial Device"', async 
   const names = new Map(), asked = [];
   const says = { [WIN.micro.pnpId]: 'ultraDMX Micro', [WIN.enttec.pnpId]: 'DMX USB PRO', [WIN.other.pnpId]: 'Light Box' };
   const ask = async (ids) => { asked.push(...ids); return ids.map((id) => ({ id, name: says[id] })); };
-  await windowsUsbInfo(Object.values(WIN), ask, names);
+  assert.equal(await windowsUsbInfo(Object.values(WIN), ask, names), true);
   const name = (p) => friendlyPortName(p, names.get(p.pnpId));
   assert.equal(name(WIN.max), 'DMXking ultraDMX MAX');
   assert.equal(name(WIN.micro), 'DMXking ultraDMX Micro');
@@ -87,7 +87,8 @@ test('Windows: interfaces go by their own name, not "USB Serial Device"', async 
 });
 
 test('Windows: still has a name when Windows gives no answer', async () => {
-  const names = await windowsUsbInfo(Object.values(WIN), async () => [], new Map());
+  const names = new Map();
+  assert.equal(await windowsUsbInfo(Object.values(WIN), async () => [], names), false);
   assert.equal(friendlyPortName(WIN.other, names.get(WIN.other.pnpId)), 'USB Serial Device');
   assert.equal(friendlyPortName(WIN.micro, names.get(WIN.micro.pnpId)), 'FTDI USB-DMX interface');
 });
@@ -104,8 +105,10 @@ test('Windows answers with a device\'s own name', { skip: process.platform !== '
   const sh = (c) => execFileSync('powershell.exe', ['-NoProfile', '-Command', c]).toString().trim();
   const id = sh("(Get-PnpDevice -PresentOnly | Where-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_BusReportedDeviceDesc').Data } | Select-Object -First 1).InstanceId");
   assert.ok(id, 'a device to ask about');
+  const started = Date.now();
   const [answer, none] = await askWindows([id, 'USB\\VID_0000&PID_0000\\NONE']);
-  console.log('asked about', id, 'got', answer);
+  console.log('asked about', id, 'got', answer, `after ${Date.now() - started} ms`);
+  assert.ok(answer, 'an answer in time');
   assert.equal(answer.id, id);
   assert.ok(answer.name);
   assert.equal(none.name, '');

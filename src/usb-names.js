@@ -79,18 +79,20 @@ ConvertTo-Json -Compress -InputObject $found
 function askWindows(ids) {
   return new Promise((resolve) => {
     const exe = `${process.env.SystemRoot || 'C:\\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_NAMES],
-      { timeout: 5000, windowsHide: true, env: { ...process.env, STAGEQ_USB_IDS: ids.join('|') } },
+    const asking = execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_NAMES],
+      { timeout: 30000, windowsHide: true, env: { ...process.env, STAGEQ_USB_IDS: ids.join('|') } },
       (err, out) => { try { resolve(JSON.parse(out)); } catch { resolve([]); } });
+    if (asking.stdin) asking.stdin.end(); // PowerShell can wait for more input otherwise
   });
 }
 
-// Fills in and returns Map(pnpId -> { product, vendor }). Each interface is only asked about once, because
-// asking takes a second or so; one that's in KNOWN isn't asked about at all.
+// Fills in names (pnpId -> { product, vendor }) and says whether it learned any. Each interface is only asked
+// about once, because asking can take many seconds; one that's in KNOWN isn't asked about at all.
 const windowsNames = new Map();
 async function windowsUsbInfo(ports, ask = askWindows, names = windowsNames) {
   const ids = ports.filter((p) => /^(USB|FTDIBUS)\\/i.test(p.pnpId || '') && !names.has(p.pnpId) && !KNOWN[`${hex(p.vendorId)}:${hex(p.productId)}`]).map((p) => p.pnpId);
-  if (!ids.length) return names;
+  if (!ids.length) return false;
+  for (const id of ids) names.set(id, {}); // being asked
   const found = await ask(ids);
   for (const id of ids) {
     const product = String((found.find((x) => x.id === id) || {}).name || '').trim();
@@ -98,7 +100,7 @@ async function windowsUsbInfo(ports, ask = askWindows, names = windowsNames) {
     const vendor = /ultraDMX/i.test(product) ? 'DMXking' : /^DMX USB PRO/i.test(product) ? 'Enttec' : '';
     names.set(id, { product, vendor });
   }
-  return names;
+  return ids.some((id) => names.get(id).product);
 }
 
 // "/dev/tty.usbmodem123" and "/dev/cu.usbmodem123" are the same device.
