@@ -71,3 +71,14 @@ test('a template without live buttons leaves the live page alone', () => {
   const { show: out } = applyTemplate(show, makeTemplate(src));
   assert.deepEqual(out.live.buttons.map((b) => b.id), ['mine']);
 });
+
+test('a template with no DMX output leaves the show\'s own output alone', () => {
+  const show = { cues: [], settings: { output: { type: 'artnet', host: '10.0.0.5', universe: 0 }, moreOutputs: [{ type: 'sacn', universe: 2 }] } };
+  const tpl = { fixtures: [], settings: { output: { type: 'none' }, moreOutputs: [{ type: 'none' }, { type: 'none', universe: 2 }] } };
+  const s = applyTemplate(show, tpl).show.settings;
+  assert.deepEqual(s.output, show.settings.output);
+  assert.deepEqual(s.moreOutputs, [{ type: 'sacn', universe: 2 }, { type: 'none', universe: 2 }]);
+  // One that has an output still brings it, and its universes.
+  const t2 = { fixtures: [], settings: { output: { type: 'none' }, moreOutputs: [{ type: 'artnet', universe: 1 }] } };
+  assert.deepEqual(applyTemplate(show, t2).show.settings.moreOutputs, t2.settings.moreOutputs);
+});

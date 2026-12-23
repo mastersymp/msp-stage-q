@@ -62,6 +62,18 @@ app.whenReady().then(async () => {
     w = await menu('new', 'Make New Show'); await sleep(1500); s = await state(); packets = 0; await sleep(700);
     check('carry on: a new show keeps DMX connected and shown', w.length === 1 && s.cues === 0 && s.green && packets > 10, { s, packets });
 
+    // A lighting template saved without a DMX output, with a light on universe 3: into a new show, then into the open one.
+    const tpl = path.join(tmp, 'Rig.stageqlights');
+    fs.writeFileSync(tpl, JSON.stringify({ format: 'stageq-lighting', version: 1, fixtures: [{ id: 'p1', name: 'Par', profile: 'rgb', universe: 3, address: 1, stage: { x: 0.5, y: 0.15, shape: 'par', angle: 0, beam: 1 } }], scenes: [], chases: [], effects: [], stage: {}, live: { buttons: [] }, settings: { output: { type: 'none', universe: 0 }, moreOutputs: [{ type: 'none', universe: 1 }, { type: 'none', universe: 2 }] } }));
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [tpl] });
+    const kept = (x) => x.green && x.outs.join() === 'artnet:0,artnet:1,none:2' && x.status === 'DMX: 2 universes';
+    const rig = () => js(`window.__msp.S.show.fixtures.map((f) => f.id + ':' + f.universe).join()`);
+    w = await menu('new-from-rig', 'Make New Show'); s = await state(); packets = 0; await sleep(700);
+    check('a new show from a template with no DMX output keeps DMX connected and shown', w.length === 1 && await rig() === 'p1:3' && packets > 10 && kept(s), { s, packets, rig: await rig() });
+    await mine('artnet');
+    w = await menu('load-rig'); s = await state(); packets = 0; await sleep(700);
+    check('loading that template into a show keeps the show\'s DMX output', await rig() === 'p1:3' && packets > 10 && kept(s), { s, packets, rig: await rig() });
+
     await js(`window.__msp.S.dmxMenuOut = 0; document.querySelector('#outstatus').click()`); await sleep(500);
     await js(`document.querySelector('#dmx-menu [data-act="disconnect"]').click()`); await sleep(500);
     w = await menu('open-demo'); s = await state(); packets = 0; await sleep(700);

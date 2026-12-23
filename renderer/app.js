@@ -29,7 +29,7 @@ import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
-import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
 import { PERFORM_ACTIONS, PERFORM_BLOCKED_MENU, PERFORM_TABS, PerformPanel, wireHold } from './perform.js';
@@ -4330,7 +4330,7 @@ async function loadLightingTemplate(intoNewShow = false) {
     S.layers.clear();
   }, { noUndo: intoNewShow });
   if (intoNewShow) { S.undo = []; S.redo = []; }
-  if (r.data.settings?.output && anyOutput() && prefs.autoConnect) connectOutput();
+  if (hasOutput(r.data) && prefs.autoConnect) connectOutput();
   toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
   return true;
 }
