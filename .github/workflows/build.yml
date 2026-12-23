@@ -96,6 +96,19 @@ jobs:
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # The builder leaves out the Mac signature on pull requests unless told otherwise,
+          # and a release can publish a pull request's installers (build_run). Signing here is
+          # ad-hoc: there is no certificate or secret to protect.
+          CSC_FOR_PULL_REQUEST: 'true'
+      # Without its signature the Mac firewall can keep blocking the remote even when StageQ
+      # is allowed (1.12.2 went out like that), so an unsigned build never gets uploaded.
+      - name: Check both Mac apps are signed
+        if: runner.os == 'macOS'
+        run: |
+          for app in "dist/mac/MSP StageQ.app" "dist/mac-arm64/MSP StageQ.app"; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv "$app" 2>&1 | tee /dev/stderr | grep -qx 'Identifier=com.msp.stageq'
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: installers-${{ matrix.os }}
