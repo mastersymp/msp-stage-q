@@ -16,21 +16,26 @@ const hex = (v) => (v == null || v === '' ? '' : (typeof v === 'number' ? v.toSt
 // (product / vendor strings) when available.
 function friendlyPortName(p, usb = {}) {
   const vid = hex(p.vendorId), pid = hex(p.productId);
-  const maker = String(usb.vendor || p.manufacturer || '').replace(/\.com$/i, '').replace(/\s+(inc|ltd|llc|gmbh)\.?$/i, '').trim();
+  // Windows gives the maker of its own driver, which says nothing about the interface.
+  const maker = String(usb.vendor || p.manufacturer || '').replace(/^microsoft$/i, '').replace(/\.com$/i, '').replace(/\s+(inc|ltd|llc|gmbh)\.?$/i, '').trim();
   const product = String(usb.product || '').trim();
   if (product) {
     if (maker && !new RegExp(maker.split(/\s/)[0], 'i').test(product)) return `${/dmxking/i.test(maker) ? 'DMXking' : maker} ${product}`;
     return product;
   }
-  if (p.friendlyName) return String(p.friendlyName).replace(/\s*\(COM\d+\)\s*$/i, '');
   const known = KNOWN[`${vid}:${pid}`];
   if (known) return known;
+  // Windows calls most interfaces just "USB Serial Device" or "USB Serial Port": only when nothing better is known.
+  const system = systemPortName(p);
+  if (system && !/^USB Serial (Device|Port)$/i.test(system)) return system;
   if (/dmxking/i.test(maker)) return 'DMXking interface';
   if (/enttec/i.test(maker)) return 'Enttec DMX USB Pro';
   if (vid === '0403') return maker && !/^ftdi$/i.test(maker) ? `${maker} (FTDI)` : 'FTDI USB-DMX interface';
-  if (maker) return maker;
-  return '';
+  return maker || system;
 }
+
+// What Windows itself calls the port, without its "(COM7)".
+const systemPortName = (p) => String(p.friendlyName || '').replace(/\s*\(COM\d+\)\s*$/i, '');
 
 // macOS: product / vendor strings for USB devices, from ioreg (fast, no extra modules).
 function macUsbInfo() {
@@ -55,6 +60,47 @@ function parseIoreg(out) {
   return devs;
 }
 
+// Windows: the name an interface gives itself over USB. Windows keeps it, but doesn't show it as the
+// port's name. An interface behind an FTDI driver, or with several parts, has it one step up (its parent).
+const WINDOWS_NAMES = `
+$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+function Prop($id, $key) { (Get-PnpDeviceProperty -InstanceId $id -KeyName $key).Data }
+$found = @(foreach ($id in ($env:STAGEQ_USB_IDS -split '[|]')) {
+  $name = $null
+  if ($id -match '^FTDIBUS|&MI_') { $name = Prop (Prop $id 'DEVPKEY_Device_Parent') 'DEVPKEY_Device_BusReportedDeviceDesc' }
+  if (-not $name) { $name = Prop $id 'DEVPKEY_Device_BusReportedDeviceDesc' }
+  @{ id = $id; name = [string]$name }
+})
+ConvertTo-Json -Compress -InputObject $found
+`;
+
+function askWindows(ids) {
+  return new Promise((resolve) => {
+    const exe = `${process.env.SystemRoot || 'C:\\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_NAMES],
+      { timeout: 5000, windowsHide: true, env: { ...process.env, STAGEQ_USB_IDS: ids.join('|') } },
+      (err, out) => { try { resolve(JSON.parse(out)); } catch { resolve([]); } });
+  });
+}
+
+// Fills in and returns Map(pnpId -> { product, vendor }). Each interface is only asked about once, because
+// asking takes a second or so; one that's in KNOWN isn't asked about at all.
+const windowsNames = new Map();
+async function windowsUsbInfo(ports, ask = askWindows, names = windowsNames) {
+  const ids = ports.filter((p) => /^(USB|FTDIBUS)\\/i.test(p.pnpId || '') && !names.has(p.pnpId) && !KNOWN[`${hex(p.vendorId)}:${hex(p.productId)}`]).map((p) => p.pnpId);
+  if (!ids.length) return names;
+  const found = await ask(ids);
+  for (const id of ids) {
+    const product = String((found.find((x) => x.id === id) || {}).name || '').trim();
+    // The maker isn't kept, but these two put their product names on the interface.
+    const vendor = /ultraDMX/i.test(product) ? 'DMXking' : /^DMX USB PRO/i.test(product) ? 'Enttec' : '';
+    names.set(id, { product, vendor });
+  }
+  return names;
+}
+
 // "/dev/tty.usbmodem123" and "/dev/cu.usbmodem123" are the same device.
 const portKey = (path) => String(path || '').replace(/^.*\//, '').replace(/^(tty|cu)\./, '');
 
@@ -70,4 +116,4 @@ function matchUsb(p, devs) {
     || {};
 }
 
-module.exports = { friendlyPortName, macUsbInfo, parseIoreg, matchUsb, portKey };
+module.exports = { friendlyPortName, systemPortName, askWindows, windowsUsbInfo, windowsNames, macUsbInfo, parseIoreg, matchUsb, portKey };

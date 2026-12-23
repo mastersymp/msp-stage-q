@@ -87,6 +87,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The full tests run on Linux (some check Mac paths); this one asks Windows for real.
+      - if: runner.os == 'Windows'
+        run: node --test test/usb-names.test.js
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
