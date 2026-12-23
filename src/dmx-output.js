@@ -4,7 +4,7 @@
 
 const dgram = require('dgram');
 const crypto = require('crypto');
-const { friendlyPortName, systemPortName, macUsbInfo, windowsUsbInfo, windowsNames, matchUsb, portKey } = require('./usb-names');
+const { isBluetooth, friendlyPortName, systemPortName, macUsbInfo, windowsUsbInfo, windowsNames, matchUsb, portKey } = require('./usb-names');
 
 // ---------- Packet builders (pure, unit-tested) ----------
 
@@ -210,6 +210,7 @@ class DmxOutputManager {
         path: p.path,
         name: friendlyPortName(p, windowsNames.get(p.pnpId) || matchUsb(p, usb)),
         systemName: systemPortName(p),
+        bluetooth: isBluetooth(p),
         manufacturer: p.manufacturer || '',
         serialNumber: p.serialNumber || '',
         vendorId: p.vendorId || '',

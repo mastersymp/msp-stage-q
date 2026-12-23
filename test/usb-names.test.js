@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { friendlyPortName, parseIoreg, matchUsb, windowsUsbInfo, askWindows } = require('../src/usb-names');
+const { friendlyPortName, parseIoreg, matchUsb, windowsUsbInfo, askWindows, isBluetooth } = require('../src/usb-names');
 
 const IOREG = `+-o ultraDMX MAX@01100000  <class IOUSBHostDevice, id 0x100000abc, registered, matched, active, busy 0 (1 ms), retain 30>
     {
@@ -84,6 +84,12 @@ test('Windows: interfaces go by their own name, not "USB Serial Device"', async 
   assert.deepEqual(asked, [WIN.micro.pnpId, WIN.enttec.pnpId, WIN.other.pnpId], 'only asks about USB interfaces it does not know');
   await windowsUsbInfo(Object.values(WIN), ask, names);
   assert.equal(asked.length, 3, 'asks once');
+});
+
+test('knows Bluetooth links from USB interfaces', () => {
+  assert.deepEqual(Object.keys(WIN).filter((k) => isBluetooth(WIN[k])), ['bluetooth']);
+  assert.equal(isBluetooth({ path: '/dev/tty.Bluetooth-Incoming-Port' }), true);
+  assert.equal(isBluetooth({ path: '/dev/tty.usbmodem1' }), false);
 });
 
 test('Windows: still has a name when Windows gives no answer', async () => {

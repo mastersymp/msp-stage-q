@@ -124,6 +124,12 @@ class DmxRig {
       this.run(() => this.watchOnce(onChange)).catch(() => {}).then(() => { busy = false; });
     }, everyMs);
   }
+  // The ports to offer: no Bluetooth links, except one the show has saved or that's in use.
+  portsToShow(ports) {
+    const keep = new Set([...this.outputs.map((o) => o && o.serialPath), ...[...this.links.values()].map((l) => l.mgr.config.serialPath)]);
+    return ports.filter((p) => !p.bluetooth || keep.has(p.path));
+  }
+
   // An interface's name came in (see DmxOutputManager.namesFound).
   updateNames() {
     return this.run(async () => {

@@ -398,7 +398,7 @@ ipcMain.on('app:force-close', () => {
   if (win) { win.__forceClose = true; win.close(); }
 });
 
-ipcMain.handle('dmx:list-ports', () => DmxOutputManager.listSerialPorts());
+ipcMain.handle('dmx:list-ports', async () => dmx.portsToShow(await DmxOutputManager.listSerialPorts()));
 // While DMX is going out, stop macOS App Nap (and system sleep) from slowing the
 // app down when its window is hidden or in the background, so looks, chases and
 // effects keep running on the rig.
