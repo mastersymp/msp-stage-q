@@ -6,7 +6,7 @@
 import { fixtureChannels, fixtureTypeName, patchConflicts, universeOf } from './engine.js';
 import { describeSet } from './stage-set.js';
 import { knownKind } from './set-mesh.js';
-import { matchLights } from './stage-plot.js';
+import { matchLights, tidyPlot, sameLight } from './stage-plot.js';
 
 const words = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+|\d+/g) || [];
 // How people shorten makers' names. Both sides go through this, so either way of writing it matches.
@@ -59,7 +59,7 @@ export function libraryLight(f, m) {
   return fx;
 }
 
-// A light that came from an earlier plot and never got a model: its channels are still just numbered.
+// A light that never got a model: its channels are still just numbered.
 const plain = (f) => f.profile === 'custom' && !f.model && fixtureChannels(f).every((c) => /^Ch \d+$/.test(c));
 
 function search(make, name, lib) {
@@ -73,27 +73,24 @@ function search(make, name, lib) {
 }
 
 // Which lights of a plot need a model picked, as groups of the same text and channel count:
-// { text, channels, ids (the plot's lights), names, found, f, mode, inShow }. Lights already patched
-// in the show with a real model, or with named channels, are never asked about.
+// { text, channels, ids (the plot's lights), names, found, f, mode }. Only new lights are asked about:
+// one already in the show keeps its model, mode and address, even when its channels are plain.
 export function modelsToPick(show, data, lib) {
   const typed = data.plot?.models;
   if (!typed || typeof typed !== 'object') return [];
-  const fixtures = (Array.isArray(data.fixtures) ? data.fixtures : []).filter((f) => f && typeof f === 'object').slice(0, 2000).map((f) => ({ ...f, id: String(f.id) }));
-  const { pairs } = matchLights(show, { ...data, plot: { ...data.plot, autoAddress: Array.isArray(data.plot.autoAddress) ? data.plot.autoAddress : [] }, fixtures });
+  const plot = tidyPlot(JSON.parse(JSON.stringify(data))), { pairs } = matchLights(show, plot); // matched just as applyPlot does
   const groups = new Map(), cache = new Map(); // a plot has a handful of models; a file with hundreds isn't a real one
-  for (const p of fixtures) {
+  for (const p of plot.fixtures) {
+    if (pairs.has(p)) continue;
     const own = Object.hasOwn(typed, p.id) && typed[p.id], say = (v) => (typeof v === 'string' ? v.trim().slice(0, 120) : ''), make = own ? say(own.make) : '', name = own ? say(own.name) : '', text = make || name;
     if (!text || p.profile === 'library') continue;
-    const mine = pairs.get(p)?.fx;
-    if (mine && !plain(mine)) continue;
     const key0 = JSON.stringify([make, name]); // the gear's name can hold the model, and its maker be typed apart
     if (!cache.has(key0)) { if (cache.size >= 100) continue; cache.set(key0, search(make, name, lib)); }
     const found = cache.get(key0);
-    // A gear name alone ("Front wash") may not be a model at all, and an old light was asked about before.
-    if (!found.length && (mine || !make)) continue;
-    const channels = fixtureChannels(mine || p).length, key = JSON.stringify([key0, channels, !!mine]);
-    if (!groups.has(key)) groups.set(key, { text, channels, ids: [], names: [], found, inShow: !!mine, ...(mine ? { f: null, mode: -1 } : suggest(found, channels)) });
-    const g = groups.get(key); g.ids.push(p.id); g.names.push(String((mine || p).name || 'Light'));
+    if (!found.length && !make) continue; // a gear name alone ("Front wash") may not be a model at all
+    const channels = fixtureChannels(p).length, key = JSON.stringify([key0, channels]);
+    if (!groups.has(key)) groups.set(key, { text, channels, ids: [], names: [], found, ...suggest(found, channels) });
+    const g = groups.get(key); g.ids.push(p.id); g.names.push(p.name || 'Light');
   }
   return [...groups.values()];
 }
@@ -111,9 +108,9 @@ export const contentsOf = (data) => ({
 });
 
 // What the person should know once a plot is open. `show` is the show with the plot in it, `sent` is contentsOf the file.
-// `moves` are the new lights that were given another address (see overlapMoves). Everything here is worked out by comparing the two, not from what opening it was meant to do. Returns
+// `moves` are the new lights that were given another address (see overlapMoves), `byAddress` the lights applyPlot matched by address alone. Everything here is worked out by comparing the two, not from what opening it was meant to do. Returns
 // { ok: [text], check: [{ title, text }], bad: [{ title, text }], lights: [{ type, n, names, channels, at }] }.
-export function briefing(show, data, lib, sent = contentsOf(data), moves = []) {
+export function briefing(show, data, lib, sent = contentsOf(data), moves = [], byAddress = []) {
   const list = (Array.isArray(data.fixtures) ? data.fixtures : []).filter((f) => f && typeof f === 'object');
   const plot = new Map(list.map((f) => [String(f.id), f])), ids = (k) => new Set((Array.isArray(data.plot?.[k]) ? data.plot[k] : []).map(String)), away = ids('notHere'), auto = ids('autoAddress');
   const groups = new Map(), byKey = new Map(lib.map((f) => [f.k, f])), ok = [], check = [], bad = [];
@@ -128,7 +125,7 @@ export function briefing(show, data, lib, sent = contentsOf(data), moves = []) {
     const g = groups.get(key); g.n++; g.names.push(String(f.name)); g.at.push(`${universeOf(f)}.${f.address}`);
     if (['x', 'y', 'z'].some((k) => p.stage?.[k] !== undefined && !(Math.abs(Number(p.stage[k]) - Number(f.stage?.[k])) < 0.002))) moved.push(String(f.name));
     if (auto.has(id)) free.push(`${f.name} (${f.address})`);
-    else if (!shifted.has(String(f.id)) && (universeOf(f) !== universeOf(p) || Number(f.address) !== Number(p.address))) readdressed.push(`${f.name} (${universeOf(f)}.${f.address} here, ${universeOf(p)}.${p.address} on the plot)`);
+    else if (!shifted.has(String(f.id)) && (universeOf(f) !== universeOf(p) || Number(f.address) !== Math.round(Number(p.address)))) readdressed.push(`${f.name} (${universeOf(f)}.${f.address} here, ${universeOf(p)}.${p.address} on the plot)`);
     if (f.profile === 'library' && fixtureChannels(p).length !== n && p.profile !== 'library') differ.push(`${f.name} (${n} here, ${fixtureChannels(p).length} on the plot)`);
   }
   const lights = [...groups.values()], bare = lights.filter((g) => g.type === 'No model'), count = (gs) => gs.reduce((n, g) => n + g.n, 0);
@@ -150,12 +147,13 @@ export function briefing(show, data, lib, sent = contentsOf(data), moves = []) {
   if (free.length) add(check, `${free.length} light${free.length === 1 ? ' has' : 's have'} no address in StageM`, `StageQ gave ${free.length === 1 ? 'it a free one' : 'them free ones'}: ${some(free)}. Set the same on the ${free.length === 1 ? 'light' : 'lights'}, or change them on the Patch page.`);
   if (moves.length) add(check, `${moves.length} new light${moves.length === 1 ? '' : 's'} moved to ${moves.length === 1 ? 'a free address' : 'free addresses'}`, `${some(moves.map((m) => `${m.name} (${m.from.join('.')} to ${m.to.join('.')})`), 60)}. Set ${moves.length === 1 ? 'it on the real light' : 'them on the real lights'}, and in StageM.`);
   if (readdressed.length) add(check, 'Addresses differ from the plot', `${some(readdressed)}. StageQ kept your show's.`);
+  if (byAddress.length) add(check, `${byAddress.length} light${byAddress.length === 1 ? '' : 's'} matched only by DMX address`, `${sameLight(byAddress, 20)}. If ${byAddress.length === 1 ? 'that is' : 'any of them are'} really two lights, press Undo, change the address in StageM and open the plot again.`);
   if (differ.length) add(check, 'Channel counts differ from the plot', `${some(differ)}. StageQ uses the number here.`);
 
   // what didn't come in, or not as it should
   const clash = patchConflicts(show.fixtures);
   if (clash.length) add(bad, 'Lights share DMX channels', `${some(clash.map(([a, b]) => `${a} / ${b}`))}. Change their addresses on the Patch page.`);
-  if (bare.length) add(bad, `${count(bare)} light${count(bare) === 1 ? ' has' : 's have'} no model`, `${some(bare.flatMap((g) => g.names))}: their channels are only numbered, so colour and movement controls won't work yet. Type the model in StageM and open the plot again, or name the channels on the Patch page.`);
+  if (bare.length) add(bad, `${count(bare)} light${count(bare) === 1 ? ' has' : 's have'} no model`, `${some(bare.flatMap((g) => g.names))}: their channels are only numbered, so colour and movement controls won't work yet. Name the channels on the Patch page. Or remove ${count(bare) === 1 ? 'it' : 'them'} there, type the model in StageM and open the plot again.`);
   const lost = [[sent.lights - seen.size - list.filter((f) => away.has(String(f.id))).length, 'light', 'lights'], [sent.gear - gear, 'piece of gear', 'pieces of gear'], [sent.trusses - trusses, 'truss', 'trusses']].filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
   if (lost.length) add(bad, 'Some of the plot did not come in', `${lost.join(', ')}. The file is damaged there, or holds more than StageQ can open.`);
   if (moved.length) add(bad, 'Lights not quite where the plot has them', `${some(moved)}. They are off the edge of the stage StageQ can show.`);

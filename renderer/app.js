@@ -31,7 +31,7 @@ import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { isPlot, applyPlot, overlapMoves, describeLights, describePlot } from './stage-plot.js';
 import { modelsToPick, libraryLight, briefing, contentsOf } from './light-models.js';
-import { tidySet, describeSet } from './stage-set.js';
+import { tidySet, describeSet, colour } from './stage-set.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
@@ -4311,6 +4311,8 @@ const cleanStage = (stage) => ({
   ...DEFAULT_STAGE, ...(stage || {}),
   trusses: Array.isArray(stage?.trusses) ? stage.trusses : [], labels: Array.isArray(stage?.labels) ? stage.labels : [],
   ...(stage?.set ? { set: tidySet(stage.set) } : {}),
+  // A damaged colour would stop the stage views from drawing.
+  ...Object.fromEntries(['background', 'wall', 'floorTone'].map((k) => [k, colour(stage?.[k]) || DEFAULT_STAGE[k]])),
 });
 
 // A whole StageM plot: the gear and room, and where the lights are. Unlike a template it keeps
@@ -4322,7 +4324,9 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
     const plan = applyPlot(intoNewShow ? newShow() : S.show, data);
     if (!plan.show.stage.set) { toast('This StageM plot is damaged (no stage in it).', 'error'); return false; }
     if (!intoNewShow && (hasLighting(S.show) || S.show.stage.set)) {
-      const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.", '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
+      const spread = plan.counts.added ? S.show.effects.filter((e) => !(e.fixtures || []).length).length : 0; // effects with no lights picked run on all of them
+      const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.",
+        ...(spread ? [`${spread} effect${spread === 1 ? ' runs' : 's run'} on all lights, so ${spread === 1 ? 'it' : 'they'} will spread over the new ones too and look different. To prevent that, choose the lights for ${spread === 1 ? 'it' : 'them'} on the Scenes & FX page first.`] : []), '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
       if (!(await window.msp.confirmRigReplace(title, '', detail))) return false;
     }
     await bar.step("Looking up the lights' models");
@@ -4339,15 +4343,14 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
     if (JSON.stringify(show.stage.size) !== was) for (const d of [stageDual, miniDual, fxDual, liveDual]) if (d) d.refit(); // another stage: look at all of it
     mutate(() => {
       S.show = { ...show, stage: cleanStage(show.stage) };
-      stageSelected = null;
-      S.layers.clear();
+      stageSelected = null; // what's on from the Live page stays on: its lights and looks are still here
     }, { noUndo: intoNewShow });
     if (intoNewShow) { S.undo = []; S.redo = []; }
     await bar.step(stageDual.mode === '3d' ? 'Building the stage in 3D' : 'Drawing the stage');
     $('#tabs button[data-tab="stage"]').click();
     stageDual.draw(S.show.fixtures, S.lastFrame, S.show.stage);
     await bar.step('Checking what came in');
-    const brief = briefing(S.show, data, lib, sent, moves);
+    const brief = briefing(S.show, data, lib, sent, moves, counts.byAddress);
     await bar.done();
     showBriefing(title, counts, brief);
     return true;
@@ -4411,7 +4414,7 @@ async function pickModels(title, show, data, lib) {
     <p class="muted small">${esc(title)} names these lights' models. Check each model, and pick the mode set on the light itself. The wrong one sends the wrong DMX. Lights you leave out get plain numbered channels.</p>
     <div class="model-rows">${rows.map((g, i) => `<fieldset data-row="${i}">
       <legend>${esc(g.text)}</legend>
-      <p class="muted small">${g.ids.length} light${g.ids.length === 1 ? '' : 's'} with ${g.channels} channel${g.channels === 1 ? '' : 's'}: ${esc(g.names.slice(0, 4).join(', '))}${g.names.length > 4 ? '…' : ''}${g.inShow ? '. Already in your show with plain channels. Looks you made for them stay on the same channel numbers.' : ''}${g.ids.length > 1 ? `<br><b>Your choice applies to all ${g.ids.length}.</b> If they need different modes, give them different DMX channel counts in StageM.` : ''}</p>
+      <p class="muted small">${g.ids.length} light${g.ids.length === 1 ? '' : 's'} with ${g.channels} channel${g.channels === 1 ? '' : 's'}: ${esc(g.names.slice(0, 4).join(', '))}${g.names.length > 4 ? '…' : ''}${g.ids.length > 1 ? `<br><b>Your choice applies to all ${g.ids.length}.</b> If they need different modes, give them different DMX channel counts in StageM.` : ''}</p>
       <label>Model <select data-pick="model" ${i ? '' : 'autofocus'}><option value="">Leave as plain channels</option>
         ${g.found.length ? `<optgroup label="Closest">${g.found.map((x) => option(x.f, g)).join('')}</optgroup>` : ''}
         <optgroup label="All fixtures" data-all></optgroup></select></label>
@@ -4481,7 +4484,15 @@ function showBriefing(title, counts, b) {
 // The only mode with this many channels, or none.
 const suggestMode = (f, n) => { const fits = (f?.modes || []).map((m, i) => (m.c.length === n ? i : -1)).filter((i) => i >= 0); return fits.length === 1 ? fits[0] : -1; };
 
-async function loadLightingTemplate(intoNewShow = false, plotWanted = false) {
+async function loadLightingTemplate(...how) {
+  const was = S.show;
+  try { return await readLightingFile(...how); } catch (e) { // a damaged file nothing above it noticed
+    if (window.msp.log) window.msp.log('error', 'show', `lighting file: ${String(e?.stack || e).slice(0, 2000)}`);
+    toast(S.show === was ? "This file is damaged and couldn't be opened. Your show hasn't changed." : 'This file is damaged and only partly opened. Press Undo, or open your show again.', 'error');
+    return false;
+  }
+}
+async function readLightingFile(intoNewShow = false, plotWanted = false) {
   if (!window.msp.openRig) return;
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
   const keep = intoNewShow ? await askRealLights(false) : null;
@@ -4652,7 +4663,11 @@ function onKey(e) {
   // Report a Bug is open: typing goes to it (Esc closes it; press Esc again to panic).
   if (!$('#bug-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeBugReport(); } return; }
   if (!$('#test-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeTestDialog(); } return; }
-  if ($('.plot-dlg')) return; // a plot's lights are being picked or listed: typing goes there, and Esc closes it
+  if ($('.plot-dlg')) { // a plot's lights are being picked or listed: typing goes there, and Esc closes it (press Esc again to panic)
+    const asking = $$('.plot-dlg').some((d) => d.id !== 'plot-progress'), combo = comboFromEvent(e);
+    if (findAction(keymap, combo) === 'panic' && !(asking && combo === 'Escape')) { e.preventDefault(); panic(); }
+    return;
+  }
   if (!$('#help').classList.contains('hidden') && e.key === 'Escape' && !e.repeat) { e.preventDefault(); closeHelp(); return; }
   if (startScreen && startScreen.isOpen()) { startScreen.onKey(e); return; }
   if (/^Arrow/.test(e.key) && e.target.classList && e.target.classList.contains('cw-wheel') && !e.metaKey && !e.ctrlKey && !e.altKey) return; // nudges the colour wheel

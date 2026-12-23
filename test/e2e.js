@@ -1704,9 +1704,14 @@ app.whenReady().then(async () => {
       const out = `(async () => { const m = window.__msp; m.pressLive('b'); await new Promise((r) => setTimeout(r, 2500)); const f = [...m.computeLook()].slice(0, 512); m.releaseAllLive(); return f; })()`;
       await js(`if (window.__msp.S.blackout) document.querySelector('#blackout-btn').click()`); // left on by the panic check
       const before = await js(out);
+      // A Live look that is on stays on while the plot opens.
+      const lit = () => js(`(() => { const f = [...window.__msp.computeLook()].slice(400, 410); return f; })()`);
+      await js(`window.__msp.pressLive('b')`); await sleep(2500); const on = await lit();
       await js(`window.__msp.onMenu('open-plot').then(() => 0)`);
       for (let i = 0; i < 50 && !(await js(`!!window.__msp.S.show.stage.set`)); i++) await sleep(100);
       const brief = await js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); const d = document.querySelector('#plot-brief'), t = d.textContent; d.querySelector('.primary').click(); for (let i = 0; i < 100 && document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); return { t, gone: !document.querySelector('#plot-brief') }; })()`);
+      const still = await lit(); await js(`window.__msp.releaseAllLive()`);
+      check('a Live look that is on stays on when a plot opens', on[0] > 0 && JSON.stringify(on) === JSON.stringify(still), JSON.stringify([on, still]));
       const steps = await js('window.__steps');
       check('a progress bar moves through the steps while the plot opens', JSON.stringify(steps) === '[0,1,2,3,4,5]' && await js(`!document.querySelector('#plot-progress')`), JSON.stringify(steps));
       check('a briefing says what came in', /Came in correctly.*1 LED wall/s.test(brief.t) && /have no model/.test(brief.t) && brief.gone, brief.t.replace(/\s+/g, ' ').slice(0, 300));
@@ -1753,6 +1758,19 @@ app.whenReady().then(async () => {
       check('an address changed in Patch stays when the plot is opened again', again.same && again.at.join() === '480,500' && again.told, JSON.stringify(again));
       const look = await js(`(async () => { const m = window.__msp; m.pressLive('b'); await new Promise((r) => setTimeout(r, 2500)); const f = [...m.computeLook()].slice(476, 484); m.releaseAllLive(); return f; })()`);
       check('the light’s look follows it to the new address', look[3] === 200 && look[4] === 255, JSON.stringify(look));
+      // Damaged files: a message instead of silence, and the stage goes on drawing. Esc panics while the progress bar shows, but only closes the briefing.
+      const damaged = await js(`(() => { const w = [], el = document.querySelector('#toast'); window.__toasts = w; new MutationObserver(() => w.push(el.textContent)).observe(el, { childList: true }); return JSON.stringify(window.__msp.S.show); })()`);
+      fs.writeFileSync(file, JSON.stringify(typed).replace('"notHere"', `"deep":${'['.repeat(20000)}${']'.repeat(20000)},"notHere"`));
+      await js(`window.__msp.onMenu('open-plot')`); for (let i = 0; i < 50 && !(await js(`window.__toasts.length`)); i++) await sleep(100);
+      check('a file nested too deep says so and changes nothing', /damaged/.test(await js(`window.__toasts.join()`)) && damaged === await js(`JSON.stringify(window.__msp.S.show)`), await js(`window.__toasts.join()`));
+      delete typed.plot.models; typed.stage.wall = '#12'; typed.stage.floorTone = 'nope'; typed.fixtures[0].profile = 'constructor'; fs.writeFileSync(file, JSON.stringify(typed));
+      const esc = await js(`(async () => { const m = window.__msp, key = () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })), till = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); return f(); };
+        if (m.S.blackout) document.querySelector('#blackout-btn').click(); document.querySelector('#tabs [data-tab="stage"]').click(); m.onMenu('open-plot');
+        await till(() => document.querySelector('#plot-progress')); key(); const during = m.S.blackout; if (during) document.querySelector('#blackout-btn').click();
+        const b = await till(() => document.querySelector('#plot-brief')); await till(() => !document.querySelector('#plot-progress')); key(); const brief = m.S.blackout; b.querySelector('.primary').click(); await till(() => !document.querySelector('.plot-dlg')); key(); const again = m.S.blackout; document.querySelector('#blackout-btn').click();
+        let drew = true; try { m.stageDual.draw(m.S.show.fixtures, m.S.lastFrame, m.S.show.stage); } catch (e) { drew = String(e); } const s = m.S.show.stage; return { during, brief, again, drew, wall: s.wall, floor: s.floorTone }; })()`);
+      check('Esc panics while a plot opens, and closes a window about it first', esc.during && !esc.brief && esc.again, JSON.stringify(esc));
+      check('damaged colours in a plot are left out, and the stage still draws', esc.drew === true && /^#[0-9a-f]{6}$/i.test(esc.wall) && /^#[0-9a-f]{6}$/i.test(esc.floor), JSON.stringify(esc));
       fs.unlinkSync(file);
       dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
       await js(`window.__msp.S.dirty = false`);

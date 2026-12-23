@@ -6,7 +6,7 @@
 // matched light keeps its id, model, channels, DMX address and settings, and only moves to where the plot has it.
 import { fixtureChannels, fixtureTypeName, MAX_UNIVERSES } from './engine.js';
 import { fixturePos, stageSize, mountOf, isMover } from './aim.js';
-import { tidySet, describeSet } from './stage-set.js';
+import { tidySet, describeSet, colour } from './stage-set.js';
 
 const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const low = (s) => String(s || '').trim().toLowerCase();
@@ -20,13 +20,13 @@ export const isPlot = (data) => !!(data && data.plot && typeof data.plot === 'ob
 // The lights, trusses and picture of a plot, with every number usable: the file may be damaged, or not from StageM at all.
 const MAX_LIGHTS = 2000;
 const num = (v, d, lo, hi) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? clamp(Number(v), lo, hi) : d);
-function tidyPlot(p) {
+export function tidyPlot(p) {
   const objects = (list, max) => (Array.isArray(list) ? list : []).filter((o) => o && typeof o === 'object' && !Array.isArray(o)).slice(0, max);
   p.fixtures = objects(p.fixtures, MAX_LIGHTS).map((f, i) => {
     const s = f.stage && typeof f.stage === 'object' ? f.stage : {};
     for (const [k, d, lo, hi] of [['x', 0.5, 0, 1], ['y', 0.2, 0, 1], ['z', undefined, -5, 5], ['angle', undefined, -720, 720], ['pitch', undefined, -360, 360]]) { const v = num(s[k], d, lo, hi); if (v === undefined) delete s[k]; else s[k] = v; }
     f.stage = s; f.id = String(f.id ?? `plot-${i}`); f.name = String(f.name ?? 'Light');
-    f.universe = num(f.universe, 1, 1, MAX_UNIVERSES); f.address = num(f.address, 1, 1, 512);
+    f.universe = Math.round(num(f.universe, 1, 1, MAX_UNIVERSES)); f.address = Math.round(num(f.address, 1, 1, 512));
     if (f.channels !== undefined) f.channels = (Array.isArray(f.channels) ? f.channels : []).slice(0, 512).map(String);
     return f;
   });
@@ -35,6 +35,7 @@ function tidyPlot(p) {
   const Z = p.stage.size || {}, D = stageSize(null);
   p.stage.size = { w: num(Z.w, D.w, 2, 60), d: num(Z.d, D.d, 2, 40), h: num(Z.h, D.h, 2, 25) };
   p.stage.floor = num(p.stage.floor, 0.86, 0.5, 0.98);
+  for (const k of ['wall', 'floorTone']) if (!colour(p.stage[k])) delete p.stage[k];
   for (const k of ['autoAddress', 'notHere']) p.plot[k] = (Array.isArray(p.plot[k]) ? p.plot[k] : []).map(String);
   if (typeof p.stage.backdrop !== 'string' || !/^data:image\//.test(p.stage.backdrop)) delete p.stage.backdrop;
   return p;
@@ -114,7 +115,7 @@ export function overlapMoves(show, added) {
 }
 
 // Open a plot in a show: returns a new show (the one passed in is left alone) and what happened.
-// `models` are the real fixtures picked for some of the plot's lights (see light-models.js): plot light id -> what to set.
+// `models` are the real fixtures picked for some of the plot's new lights (see light-models.js): plot light id -> what to set.
 export function applyPlot(show, data, models = new Map()) {
   const p = tidyPlot(copy(data)), out = copy(show);
   const set = tidySet(p.stage.set);
@@ -126,11 +127,11 @@ export function applyPlot(show, data, models = new Map()) {
   out.stage = stage;
 
   const notHere = new Set(p.plot.notHere); // lights StageM was given but that aren't on the plot
-  const placed = new Map(), added = [], counts = { matched: 0, added: 0, kept: 0, pieces: set ? set.items.length : 0 };
+  const placed = new Map(), added = [], counts = { matched: 0, added: 0, kept: 0, pieces: set ? set.items.length : 0, byAddress: [] };
   for (const pf of p.fixtures) {
     const hit = pairs.get(pf);
-    const model = models.get(String(pf.id));
     if (!hit) {
+      const model = models.get(String(pf.id));
       if (model) { Object.assign(pf, copy(model)); if (isMover(pf)) for (const k of AIM) delete pf.stage[k]; }
       added.push(pf); continue;
     }
@@ -138,8 +139,8 @@ export function applyPlot(show, data, models = new Map()) {
     if (notHere.has(String(pf.id))) { left.push(f); continue; }
     const s = { shape: pf.stage?.shape || 'par', beam: 1, ...(f.stage || {}) };
     for (const k of isMover(f) ? PLACE : [...PLACE, ...AIM]) { if (pf.stage?.[k] === undefined) delete s[k]; else s[k] = pf.stage[k]; }
-    const o = { ...f, ...copy(model || {}), stage: s };
-    if (isMover(o) && !isMover(f)) for (const k of AIM) delete s[k];
+    const o = { ...f, stage: s };
+    if (hit.by === 'address' && low(pf.name) !== low(f.name)) counts.byAddress.push({ here: String(f.name), plot: pf.name, at: at(f) });
     if (String(pf.id) !== String(f.id)) o.plotId = String(pf.id);
     if (hit.by === 'id' && !auto.has(String(pf.id)) && pf.name) o.name = pf.name;
     placed.set(f, o); counts.matched++;
@@ -167,10 +168,13 @@ export function applyPlot(show, data, models = new Map()) {
 }
 
 const lights = (n) => `${n} light${n === 1 ? '' : 's'}`;
+// Lights matched only because they share an address: "House wash is Dimmer 3 on the plot (1.10)".
+export const sameLight = (list, n) => list.slice(0, n).map((m) => `${m.here || 'Unnamed'} is ${m.plot || 'unnamed'} on the plot (${m.at})`).join(', ') + (list.length > n ? ` and ${list.length - n} more` : '');
 // What opening it does to the lights, as short sentences.
 export function describeLights(c) {
   return [
     c.matched ? `${lights(c.matched)} already in your show move${c.matched === 1 ? 's' : ''} to where the plot has ${c.matched === 1 ? 'it' : 'them'}.` : '',
+    c.byAddress?.length ? `${c.byAddress.length === 1 ? 'One is' : `${c.byAddress.length} are`} matched only by DMX address, under another name: ${sameLight(c.byAddress, 4)}.` : '',
     c.added ? `${lights(c.added)} ${c.added === 1 ? 'is' : 'are'} new.` : '',
     c.kept ? `${lights(c.kept)} not on the plot stay${c.kept === 1 ? 's' : ''} in your show.` : '',
   ].filter(Boolean);

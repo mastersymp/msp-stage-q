@@ -7,7 +7,7 @@
 
 export const MAX_ITEMS = 1500;
 const num = (v, d, lo = -500, hi = 500) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(lo, Math.min(hi, Number(v))) : d);
-const colour = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : '');
+export const colour = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : '');
 const text = (v) => String(v ?? '').slice(0, 80);
 const poly = (list) => {
   const pts = (Array.isArray(list) ? list : []).slice(0, 200).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [num(p[0], 0), num(p[1], 0)]);
