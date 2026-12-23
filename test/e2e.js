@@ -1688,6 +1688,7 @@ app.whenReady().then(async () => {
     {
       const realOpen = dialog.showOpenDialog, realBox = dialog.showMessageBox;
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, 'fixtures', 'stagem-church.stageqlights')] });
+      await js(`window.__steps = []; new MutationObserver(() => { const p = document.querySelector('#plot-progress progress'); if (p && window.__steps.at(-1) !== p.value) window.__steps.push(p.value); }).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })`);
       let asked = '';
       dialog.showMessageBox = async (_w, o) => { asked = `${o.message} ${o.detail}`; return { response: 0 }; };
       await js(`(() => { const m = window.__msp; m.loadShowData({ format: 'msp-show', version: 1, cues: [], settings: {},
@@ -1698,6 +1699,10 @@ app.whenReady().then(async () => {
       const before = await js(out);
       await js(`window.__msp.onMenu('open-plot').then(() => 0)`);
       for (let i = 0; i < 50 && !(await js(`!!window.__msp.S.show.stage.set`)); i++) await sleep(100);
+      const brief = await js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); const d = document.querySelector('#plot-brief'), t = d.textContent; d.querySelector('.primary').click(); for (let i = 0; i < 100 && document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); return { t, gone: !document.querySelector('#plot-brief') }; })()`);
+      const steps = await js('window.__steps');
+      check('a progress bar moves through the steps while the plot opens', JSON.stringify(steps) === '[0,1,2,3,4,5]' && await js(`!document.querySelector('#plot-progress')`), JSON.stringify(steps));
+      check('a briefing says what came in', /Came in correctly.*1 LED wall/s.test(brief.t) && /have no model/.test(brief.t) && brief.gone, brief.t.replace(/\s+/g, ' ').slice(0, 300));
       const plot = await js(`(() => { const s = window.__msp.S.show; return { ids: s.fixtures.slice(0, 2).map((f) => [f.id, f.address]), n: s.fixtures.length, items: s.stage.set.items.length, x: s.fixtures[0].stage.x, tick: !document.querySelector('#stage-set-wrap').classList.contains('hidden') }; })()`);
       const after = await js(out);
       check('a StageM plot opens in the show, after asking', /Test church/.test(asked) && plot.items === 29 && plot.n === 21 && plot.x !== 0.5 && plot.tick, JSON.stringify(plot));
@@ -1710,6 +1715,23 @@ app.whenReady().then(async () => {
       check('the gear and room are in the 3D view, and can be hidden', !d3.failed && d3.on > 5000 && d3.off < 1000, JSON.stringify(d3));
       await js(`(() => { const m = window.__msp; for (let i = 0; i < 5 && m.S.show.stage.set; i++) m.undo(); })()`);
       check('undo takes the plot out again', await js(`(() => { const s = window.__msp.S.show; return s.fixtures.length === 2 && !s.stage.set && s.fixtures[0].stage.x === 0.5; })()`));
+      // Lights whose model was typed in StageM: the person checks the model and picks the mode first.
+      const typed = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'stagem-church.stageqlights'), 'utf8')), file = path.join(os.tmpdir(), `msp-models-${process.pid}.stageqlights`);
+      typed.plot.models = Object.fromEntries(typed.fixtures.map((f) => [f.id, { make: 'Martin MAC Aura' }]));
+      fs.writeFileSync(file, JSON.stringify(typed));
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+      const rows = async () => { await js(`window.__msp.onMenu('open-plot').then(() => 0)`); for (let i = 0; i < 50 && !(await js(`!!document.querySelector('#model-pick')`)); i++) await sleep(100); return js(`document.querySelectorAll('#model-pick [data-row]').length`); };
+      const n = await rows();
+      await js(`document.querySelector('#model-cancel').click()`); for (let i = 0; i < 100 && (await js(`!!document.querySelector('#model-pick')`)); i++) await sleep(100);
+      check('a plot with models asks first, and Cancel leaves the show alone', n > 0 && await js(`!window.__msp.S.show.stage.set && window.__msp.S.show.fixtures.length === 2 && !document.querySelector('#model-pick')`), await js(`JSON.stringify([${n}, !!window.__msp.S.show.stage.set, window.__msp.S.show.fixtures.length, !!document.querySelector('#model-pick')])`));
+      await rows();
+      await js(`(() => { for (const s of document.querySelectorAll('#model-pick [data-pick="model"]')) { s.dispatchEvent(new Event('focus')); s.value = 'martin/mac-aura'; s.dispatchEvent(new Event('change')); } for (const s of document.querySelectorAll('#model-pick [data-pick="mode"]')) { s.value = '0'; s.dispatchEvent(new Event('change')); } document.querySelector('#model-pick .primary').click(); })()`);
+      for (let i = 0; i < 50 && !(await js(`!!window.__msp.S.show.stage.set`)); i++) await sleep(100);
+      const picked = await js(`(() => { const f = window.__msp.S.show.fixtures; return { mine: f[0].profile, lib: f.filter((x) => x.profile === 'library' && x.model.name === 'MAC Aura' && x.channels.length === 14).length, n: f.length }; })()`);
+      const modes = await js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); const d = document.querySelector('#plot-brief'), t = d.querySelector('.check').textContent; d.querySelector('.primary').click(); return t; })()`);
+      check('the briefing asks to double-check a light with several channel modes', /MAC Aura: is it in the 14-channel mode/.test(modes) && /\(25ch\)/.test(modes), modes.slice(0, 300));
+      check('the picked model is patched, and the show’s own lights keep theirs', picked.mine === 'custom' && picked.lib === picked.n - 2, JSON.stringify(picked));
+      fs.unlinkSync(file);
       dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
       await js(`window.__msp.S.dirty = false`);
     }

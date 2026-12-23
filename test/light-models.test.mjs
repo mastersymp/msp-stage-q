@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { findModels, suggest, libraryLight, modelsToPick, briefing } from '../renderer/light-models.js';
+import { applyPlot } from '../renderer/stage-plot.js';
+import { patchConflicts, fixtureChannels } from '../renderer/engine.js';
+
+const lib = JSON.parse(readFileSync(new URL('../renderer/fixtures/library.json', import.meta.url))).fixtures;
+const plain = (id, name, address, n, o = {}) => ({ id, name, universe: 1, address, profile: 'custom', channels: Array.from({ length: n }, (_, i) => `Ch ${i + 1}`), stage: { x: 0.4, y: 0.2, z: 0.5, angle: 20, pitch: 10, shape: 'par' }, ...o });
+const plot = (fixtures, models, autoAddress = []) => ({ format: 'stageq-lighting', fixtures, stage: { set: { deck: { pts: [[0, 0], [4, 0], [4, 4]] }, items: [] } }, plot: { version: 1, models, autoAddress } });
+const show = (...fixtures) => ({ format: 'msp-show', fixtures, scenes: [], stage: {} });
+const aura = lib.find((f) => f.n === 'MAC Aura');
+
+test('every fixture in the library is found by its own name, and only it is suggested', () => {
+  for (const f of lib) assert.equal(suggest(findModels(`${f.m} ${f.n}`, lib), 0).f, f, `${f.m} ${f.n}`);
+});
+
+test('nothing is suggested unless the text names one maker and model exactly', () => {
+  const pick = (t, n) => { const s = suggest(findModels(t, lib), n); return [s.f && s.f.n, s.mode]; };
+  assert.deepEqual(pick('martin mac aura', 14), ['MAC Aura', 0]);
+  assert.deepEqual(pick('Martin MAC Aura', 16), ['MAC Aura', -1], 'no mode has 16 channels');
+  assert.deepEqual(pick('Martin MAC Aura PXL', 14), [null, -1], 'another model');
+  assert.deepEqual(pick('MAC Aura', 14), [null, -1], 'no maker');
+  assert.deepEqual(pick('LED PAR 56', 7), [null, -1], 'several makers');
+  assert.deepEqual(pick('ADJ MegaBar RGBA', 4), ['Mega Bar RGBA', 0]);
+  for (const t of ['Front wash', 'x', '', null, '%$#', 'needs new bulbs']) assert.deepEqual(findModels(t, lib), [], String(t));
+  assert.ok(findModels('Intimidator Spot', lib).length > 1);
+});
+
+test('a new light is asked about once per model, and one already patched never is', () => {
+  const real = { id: 'mine', name: 'Wash', universe: 1, address: 50, ...libraryLight(aura, aura.modes[0]) }, named = { ...plain('n', 'Named', 80, 4), channels: ['Dimmer', 'Red', 'Green', 'Blue'] };
+  const M = { make: 'Martin MAC Aura' };
+  const p = plot([plain('a', 'A', 1, 14), plain('b', 'B', 15, 14), plain('c', 'C', 50, 14), plain('d', 'D', 80, 4), plain('e', 'E', 100, 14), plain('f', 'F', 200, 4), plain('g', 'G', 210, 4)],
+    { a: M, b: M, c: M, d: M, e: M, f: { name: 'Front wash' }, g: { make: 'Unheard Of 9' } });
+  const rows = modelsToPick(show(real, named, plain('old', 'E', 100, 14)), p, lib);
+  assert.deepEqual(rows.map((r) => [r.text, r.ids, r.f && r.f.n, r.mode, r.inShow]), [['Martin MAC Aura', ['a', 'b'], 'MAC Aura', 0, false], ['Martin MAC Aura', ['e'], null, -1, true], ['Unheard Of 9', ['g'], null, -1, false]]);
+});
+
+test('a maker typed apart from the model still finds it, as a rider lists them', () => {
+  const one = (m) => modelsToPick(show(), plot([plain('a', 'A', 1, 14)], { a: m }), lib)[0];
+  assert.equal(one({ make: 'Martin', name: 'MAC Aura' }).f.n, 'MAC Aura');
+  assert.equal(one({ make: '', name: 'Martin MAC Aura' }).f.n, 'MAC Aura');
+  assert.equal(one({ make: 'hired in', name: 'Martin MAC Aura' }).f.n, 'MAC Aura');
+});
+
+test('a picked model is used, and the light keeps its place and address', () => {
+  const p = plot([plain('a', 'A', 1, 14), plain('b', 'B', 101, 14)], {});
+  const { show: s } = applyPlot(show(plain('b', 'B', 101, 14)), p, new Map([['a', libraryLight(aura, aura.modes[0])], ['b', libraryLight(aura, aura.modes[0])]]));
+  for (const [id, at] of [['a', 1], ['b', 101]]) {
+    const f = s.fixtures.find((x) => x.id === id);
+    assert.deepEqual([f.profile, f.model.name, f.address, f.channels, f.stage.x], ['library', 'MAC Aura', at, aura.modes[0].c, 0.4]);
+    assert.equal(f.stage.angle, undefined, 'a moving light is aimed with DMX');
+  }
+  assert.equal(applyPlot(show(), p).show.fixtures[0].profile, 'custom', 'left alone when nothing is picked');
+});
+
+test('a longer mode gets room when the plot had no address, and shows as a clash when it did', () => {
+  const big = libraryLight(aura, aura.modes[1]), pick = new Map([['a', big], ['b', big]]), lights = () => [plain('a', 'A', 1, 4), plain('b', 'B', 5, 4), plain('c', 'C', 30, 4)];
+  const free = applyPlot(show(), plot(lights(), {}, ['a', 'b']), pick).show.fixtures;
+  assert.deepEqual(patchConflicts(free), []);
+  assert.equal(fixtureChannels(free[0]).length, 25);
+  assert.ok(patchConflicts(applyPlot(show(), plot(lights(), {}), pick).show.fixtures).length > 0);
+});
+
+test('the briefing lists what came in and asks to check lights with several modes', () => {
+  const one = lib.find((f) => f.modes.length === 1), mine = { id: 'm', name: 'Mine', universe: 1, address: 300, ...libraryLight(aura, aura.modes[1]) };
+  const p = plot([plain('a', 'A', 1, 14), plain('b', 'B', 60, 4), plain('c', 'C', 100, one.modes[0].c.length), plain('d', 'D', 300, 14)], {});
+  const { show: s } = applyPlot(show(mine, { ...plain('x', 'Not on the plot', 400, 4) }), p, new Map([['a', libraryLight(aura, aura.modes[0])], ['c', libraryLight(one, one.modes[0])]]));
+  const b = briefing(s, p, lib);
+  assert.deepEqual(b.lights.map((g) => [g.names[0], g.n, g.channels]), [['Mine', 1, 25], ['A', 1, 14], ['B', 1, 4], ['C', 1, one.modes[0].c.length]]);
+  assert.deepEqual(b.check.map((c) => c.title), ['Martin MAC Aura: is it in the 25-channel mode?', 'Martin MAC Aura: is it in the 14-channel mode?', 'Channel counts differ from the plot']);
+  assert.deepEqual(b.bad.map((c) => c.title), ['1 light has no model']);
+  assert.match(b.check[1].text, /^A is patched as .* with 14 channels\. This model can also be set to .*\(25ch\)/);
+  assert.match(b.check[2].text, /Mine \(25 here, 14 on the plot\)/);
+  assert.ok(b.ok.includes('4 lights where the plot has them.'), b.ok.join(' '));
+});
+
+test('the briefing says what did not come in, by comparing the show with the file', () => {
+  const p = plot([plain('a', 'A', 1, 4), plain('b', 'B', 3, 4), plain('c', 'C', 40, 4, { stage: { x: 7, y: 0.2, z: 0.5 } }), null, plain('d', 'D', 1, 4)], {}, ['d']);
+  p.stage.set.items = [{ id: 'k', kind: 'riser', name: 'Riser' }, { id: 'q', kind: 'hologram', name: 'Hologram' }, 'rubbish'];
+  p.stage.trusses = [{ id: 't', x: 0.5 }, 5]; p.stage.backdrop = 'https://example.com/a.png'; p.plot.notes = 3;
+  const b = briefing(applyPlot(show({ ...plain('m', 'C', 90, 4), channels: ['Dimmer', 'Red', 'Green', 'Blue'] }), p).show, p, lib);
+  assert.deepEqual(b.bad.map((c) => c.title), ['Lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in", '3 labels, areas or arrows stayed in StageM']);
+  assert.match(b.bad[2].text, /^1 light, 1 piece of gear, 1 truss\./);
+  assert.deepEqual(b.check.map((c) => c.title), ['1 light has no address in StageM', 'Addresses differ from the plot']);
+  assert.match(b.check[1].text, /C \(1\.90 here, 1\.40 on the plot\)/);
+});
+
+test('damaged or hostile model lists are ignored', () => {
+  const f = [plain('a', 'A', 1, 4), plain('__proto__', 'P', 9, 4), plain('constructor', 'Q', 20, 4)];
+  for (const m of [null, 5, 'x', [], { a: 5 }, { a: { make: {} } }, { a: null }]) assert.doesNotThrow(() => modelsToPick(show(), plot(f, m), lib));
+  assert.deepEqual(modelsToPick(show(), plot(f, {}), lib), []);
+  const many = Array.from({ length: 2000 }, (_, i) => plain(`i${i}`, 'L', 1, 4)), t = Date.now();
+  modelsToPick(show(), plot(many, Object.fromEntries(many.map((x, i) => [x.id, { make: `Par ${i} ${'z '.repeat(300)}` }]))), lib);
+  assert.ok(Date.now() - t < 4000, `${Date.now() - t} ms`);
+});

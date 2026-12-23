@@ -1046,3 +1046,25 @@ body.performing #cuelist .chip.lt { display: none; } /* how many lighting marker
   html.web #wallclock, html.web .hrow-light { display: none; }
   html.web #topbar > #go-btn { width: 130px; min-width: 130px; }
 }
+
+/* opening a StageM plot: which real light each typed model is, then what came in */
+.plot-dlg { width: min(640px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.plot-dlg::backdrop { background: rgba(0,0,0,.55); }
+.plot-dlg form { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; max-height: calc(100vh - 62px); }
+.plot-dlg :is(h3, p) { margin: 0; }
+.plot-dlg .model-rows { overflow: auto; padding: 4px 6px 4px 0; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.plot-dlg fieldset { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.plot-dlg legend { font-weight: 600; padding: 0 4px; overflow-wrap: anywhere; }
+.plot-dlg fieldset p { flex: 1 0 100%; }
+.plot-dlg label { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1 1 220px; min-width: 0; }
+.plot-dlg select { width: 100%; }
+.plot-dlg .model-note { color: var(--danger); }
+.plot-dlg .model-note:empty { display: none; }
+.plot-dlg .row-end { display: flex; justify-content: flex-end; gap: 8px; }
+#plot-progress progress { width: 100%; height: 10px; accent-color: var(--acc); }
+#plot-brief .brief { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 10px 14px; }
+#plot-brief .bad { border-left-color: var(--danger); }
+#plot-brief .check { border-left-color: var(--warn); }
+#plot-brief .ok { border-left-color: var(--acc); }
+#plot-brief h4 { margin: 0 0 6px; }
+#plot-brief ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }

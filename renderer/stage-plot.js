@@ -90,7 +90,8 @@ function freeAddress(taken, u, n) {
 }
 
 // Open a plot in a show: returns a new show (the one passed in is left alone) and what happened.
-export function applyPlot(show, data) {
+// `models` are the real fixtures picked for some of the plot's lights (see light-models.js): plot light id -> what to set.
+export function applyPlot(show, data, models = new Map()) {
   const p = tidyPlot(copy(data)), out = copy(show);
   const set = tidySet(p.stage.set);
   const was = { ...(out.stage || {}) };
@@ -104,12 +105,17 @@ export function applyPlot(show, data) {
   const placed = new Map(), added = [], counts = { matched: 0, added: 0, kept: 0, readdressed: 0, pieces: set ? set.items.length : 0 };
   for (const pf of p.fixtures) {
     const hit = pairs.get(pf);
-    if (!hit) { added.push(pf); continue; }
+    const model = models.get(String(pf.id));
+    if (!hit) {
+      if (model) { Object.assign(pf, copy(model)); if (isMover(pf)) for (const k of AIM) delete pf.stage[k]; }
+      added.push(pf); continue;
+    }
     const f = hit.fx;
     if (notHere.has(String(pf.id))) { left.push(f); continue; }
     const s = { shape: pf.stage?.shape || 'par', beam: 1, ...(f.stage || {}) };
     for (const k of isMover(f) ? PLACE : [...PLACE, ...AIM]) { if (pf.stage?.[k] === undefined) delete s[k]; else s[k] = pf.stage[k]; }
-    const o = { ...f, stage: s };
+    const o = { ...f, ...copy(model || {}), stage: s };
+    if (isMover(o) && !isMover(f)) for (const k of AIM) delete s[k];
     if (String(pf.id) !== String(f.id)) o.plotId = String(pf.id);
     if (hit.by === 'id' && !auto.has(String(pf.id))) {
       if (pf.name) o.name = pf.name;

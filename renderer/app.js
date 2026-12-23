@@ -30,6 +30,7 @@ import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { isPlot, applyPlot, describeLights, describePlot } from './stage-plot.js';
+import { modelsToPick, libraryLight, briefing, contentsOf } from './light-models.js';
 import { tidySet, describeSet } from './stage-set.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate } from './rig-template.js';
 import { StartScreen } from './start.js';
@@ -4292,28 +4293,146 @@ const cleanStage = (stage) => ({
 
 // A whole StageM plot: the gear and room, and where the lights are. Unlike a template it keeps
 // the show's own lights (see stage-plot.js), so cues, looks and automation go on working.
-async function openPlot(data, name, intoNewShow) {
-  const title = String(data.plot.name || name).slice(0, 80);
-  const plan = applyPlot(intoNewShow ? newShow() : S.show, data);
-  if (!plan.show.stage.set) { toast('This StageM plot is damaged (no stage in it).', 'error'); return false; }
-  if (!intoNewShow && (hasLighting(S.show) || S.show.stage.set)) {
-    const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.", '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
-    if (!(await window.msp.confirmRigReplace(title, '', detail))) return false;
-  }
-  if (intoNewShow) loadShowData(newShow(), null);
-  const was = JSON.stringify(S.show.stage.set ? S.show.stage.size : 0);
-  const { show, counts } = applyPlot(S.show, data);
-  if (JSON.stringify(show.stage.size) !== was) for (const d of [stageDual, miniDual, fxDual, liveDual]) if (d) d.refit(); // another stage: look at all of it
-  mutate(() => {
-    S.show = { ...show, stage: cleanStage(show.stage) };
-    stageSelected = null;
-    S.layers.clear();
-  }, { noUndo: intoNewShow });
-  if (intoNewShow) { S.undo = []; S.redo = []; }
-  $('#tabs button[data-tab="stage"]').click();
-  toast(`Opened ${title}: ${describePlot(S.show, counts)}`);
-  return true;
+async function openPlot(data, name, intoNewShow, sent) {
+  const title = String(data.plot.name || name).slice(0, 80), bar = plotProgress(title, 5);
+  try {
+    await bar.step('Reading the plot');
+    const plan = applyPlot(intoNewShow ? newShow() : S.show, data);
+    if (!plan.show.stage.set) { toast('This StageM plot is damaged (no stage in it).', 'error'); return false; }
+    if (!intoNewShow && (hasLighting(S.show) || S.show.stage.set)) {
+      const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.", '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
+      if (!(await window.msp.confirmRigReplace(title, '', detail))) return false;
+    }
+    await bar.step("Looking up the lights' models");
+    const lib = await loadFixtureLib();
+    const models = await pickModels(title, intoNewShow ? newShow() : S.show, data, lib);
+    if (!models) return false;
+    await bar.step('Placing the lights');
+    if (intoNewShow) loadShowData(newShow(), null);
+    const was = JSON.stringify(S.show.stage.set ? S.show.stage.size : 0);
+    const { show, counts } = applyPlot(S.show, data, models);
+    if (JSON.stringify(show.stage.size) !== was) for (const d of [stageDual, miniDual, fxDual, liveDual]) if (d) d.refit(); // another stage: look at all of it
+    mutate(() => {
+      S.show = { ...show, stage: cleanStage(show.stage) };
+      stageSelected = null;
+      S.layers.clear();
+    }, { noUndo: intoNewShow });
+    if (intoNewShow) { S.undo = []; S.redo = []; }
+    await bar.step(stageDual.mode === '3d' ? 'Building the stage in 3D' : 'Drawing the stage');
+    $('#tabs button[data-tab="stage"]').click();
+    stageDual.draw(S.show.fixtures, S.lastFrame, S.show.stage);
+    await bar.step('Checking what came in');
+    const brief = briefing(S.show, data, lib, sent);
+    await bar.done();
+    showBriefing(title, counts, brief);
+    return true;
+  } finally { bar.close(); }
 }
+
+// The bar shown while a plot opens. It moves when a step has really finished, so a small plot goes by in a moment.
+function plotProgress(title, steps) {
+  const dlg = document.createElement('dialog');
+  dlg.id = 'plot-progress';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'plot-progress-title');
+  dlg.innerHTML = `<form><h3 id="plot-progress-title">Opening ${esc(title)}</h3><progress max="${steps}" value="0" aria-labelledby="plot-progress-title"></progress><p class="small" role="status"></p></form>`;
+  dlg.addEventListener('cancel', (e) => e.preventDefault()); // each step is short, and stopping halfway would leave half a plot
+  document.body.append(dlg);
+  dlg.showModal();
+  let n = -1;
+  // Let the window draw before the next step keeps it busy (a hidden window never draws, so don't wait for long).
+  const painted = () => new Promise((go) => { const t = setTimeout(go, 100); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); go(); })); });
+  const show = (text) => { n++; $('progress', dlg).value = n; $('[role="status"]', dlg).textContent = text; return painted(); };
+  return { step: (what) => show(`Step ${n + 2} of ${steps}: ${what}…`), done: () => show('Done'), close: () => dlg.remove() };
+}
+
+// Models typed in StageM: which real fixture each is. Returns plot light id -> what to set, or null to stop opening.
+const MODEL_ROWS = 40;
+async function pickModels(title, show, data, lib) {
+  if (!data.plot.models) return new Map();
+  const all = modelsToPick(show, data, lib), rows = all.slice(0, MODEL_ROWS);
+  if (!rows.length) return new Map();
+  const byKey = new Map(lib.map((f) => [f.k, f]));
+  const option = (f, g) => `<option value="${esc(f.k)}" ${g.f === f ? 'selected' : ''}>${esc(f.m)} ${esc(f.n)}</option>`;
+  const every = [...lib].sort((a, b) => `${a.m} ${a.n}`.localeCompare(`${b.m} ${b.n}`));
+  const dlg = document.createElement('dialog');
+  dlg.id = 'model-pick';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'model-pick-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="model-pick-title">Which lights are these?</h3>
+    <p class="muted small">${esc(title)} names these lights' models. Check each model, and pick the mode set on the light itself. The wrong one sends the wrong DMX. Lights you leave out get plain numbered channels.</p>
+    <div class="model-rows">${rows.map((g, i) => `<fieldset data-row="${i}">
+      <legend>${esc(g.text)}</legend>
+      <p class="muted small">${g.ids.length} light${g.ids.length === 1 ? '' : 's'} with ${g.channels} channel${g.channels === 1 ? '' : 's'}: ${esc(g.names.slice(0, 4).join(', '))}${g.names.length > 4 ? '…' : ''}${g.inShow ? '. Already in your show with plain channels. Looks you made for them stay on the same channel numbers.' : ''}</p>
+      <label>Model <select data-pick="model" ${i ? '' : 'autofocus'}><option value="">Leave as plain channels</option>
+        ${g.found.length ? `<optgroup label="Closest">${g.found.map((x) => option(x.f, g)).join('')}</optgroup>` : ''}
+        <optgroup label="All fixtures" data-all></optgroup></select></label>
+      <label>Mode <select data-pick="mode"></select></label>
+      <p class="small model-note" role="status"></p>
+    </fieldset>`).join('')}</div>
+    ${all.length > rows.length ? `<p class="muted small">${all.length - rows.length} more kinds of light get plain channels.</p>` : ''}
+    <div class="row-end"><button type="button" id="model-cancel">Cancel</button> <button type="submit" value="ok" class="primary">Open plot</button></div>
+  </form>`;
+  const note = (el, g) => {
+    const f = byKey.get($('[data-pick="model"]', el).value), mode = $('[data-pick="mode"]', el).value, n = f && mode !== '' ? f.modes[mode].c.length : 0;
+    $('.model-note', el).textContent = !f ? (g.found.length ? 'The closest matches are at the top of the list.' : 'Not found in the fixture library. Pick it from the list, or leave it.')
+      : mode === '' ? 'Pick the mode, or these lights get plain channels.'
+        : n > g.channels ? `This mode uses ${n} channels and the plot allows ${g.channels}. Check the addresses on the Patch page afterwards.`
+          : n < g.channels ? `This mode uses ${n} channels and the plot has ${g.channels}.` : '';
+  };
+  const modes = (el, g, chosen) => {
+    const f = byKey.get($('[data-pick="model"]', el).value), sel = $('[data-pick="mode"]', el);
+    sel.disabled = !f;
+    sel.innerHTML = f ? `<option value="">Choose the mode…</option>${f.modes.map((m, i) => `<option value="${i}" ${i === chosen ? 'selected' : ''}>${esc(m.n || m.s)} (${m.c.length}ch)</option>`).join('')}` : '<option value="">No model picked</option>';
+    note(el, g);
+  };
+  for (const el of $$('[data-row]', dlg)) {
+    const g = rows[el.dataset.row], model = $('[data-pick="model"]', el);
+    modes(el, g, g.mode);
+    // The whole library goes in when the list is first used: hundreds of names in every row is slow to build.
+    const fill = () => { const box = $('[data-all]', el); if (!box.children.length) box.innerHTML = every.map((f) => option(f, {})).join(''); };
+    model.addEventListener('pointerdown', fill); model.addEventListener('focus', fill);
+    model.addEventListener('change', () => modes(el, g, suggestMode(byKey.get(model.value), g.channels)));
+    $('[data-pick="mode"]', el).addEventListener('change', () => note(el, g));
+  }
+  document.body.append(dlg);
+  $('#model-cancel', dlg).onclick = () => dlg.close('');
+  dlg.showModal();
+  const ok = await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue === 'ok'), { once: true }));
+  const out = new Map();
+  if (ok) for (const el of $$('[data-row]', dlg)) {
+    const f = byKey.get($('[data-pick="model"]', el).value), mode = $('[data-pick="mode"]', el).value;
+    if (f && mode !== '') for (const id of rows[el.dataset.row].ids) out.set(id, libraryLight(f, f.modes[mode]));
+  }
+  dlg.remove();
+  return ok ? out : null;
+}
+// After a plot is opened: what came in, what to check before running lights from it, and what didn't come in.
+function showBriefing(title, counts, b) {
+  const dlg = document.createElement('dialog');
+  dlg.id = 'plot-brief';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'plot-brief-title');
+  const where = (at) => `${at.slice(0, 6).map((x) => (universeCount() > 1 ? x : x.replace(/^1\./, ''))).join(', ')}${at.length > 6 ? '…' : ''}`;
+  const part = (cls, mark, head, rows) => (rows.length ? `<section class="brief ${cls}"><h4><span aria-hidden="true">${mark}</span> ${head}</h4><ul>${rows.slice(0, 40).join('')}</ul></section>` : '');
+  const item = (c) => `<li><b>${esc(c.title)}</b> ${esc(c.text)}</li>`;
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="plot-brief-title">Opened ${esc(title)}</h3>
+    <div class="model-rows">
+      ${part('bad', '✗', "Didn't come in right", b.bad.map(item))}
+      ${part('check', '!', 'Check these', b.check.map(item))}
+      ${part('ok', '✓', 'Came in correctly', [...b.ok, ...describeLights(counts)].map((x) => `<li>${esc(x)}</li>`))}
+      ${b.lights.length ? `<table class="patch"><thead><tr><th>Lights on the plot</th><th>Model</th><th>Channels</th><th>DMX start</th></tr></thead><tbody>${b.lights.slice(0, 60).map((g) => `<tr><td>${g.n} × ${esc(g.names.slice(0, 3).join(', '))}${g.names.length > 3 ? '…' : ''}</td><td>${esc(g.type)}</td><td>${g.channels}</td><td>${esc(where(g.at))}</td></tr>`).join('')}</tbody></table>` : ''}
+    </div>
+    <div class="row-end">${b.lights.length ? '<button type="submit" value="patch">Go to Patch</button>' : ''} <button type="submit" value="ok" class="primary" autofocus>Done</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => { dlg.remove(); if (dlg.returnValue === 'patch') $('#tabs button[data-tab="patch"]').click(); }, { once: true });
+  dlg.showModal();
+}
+// The only mode with this many channels, or none.
+const suggestMode = (f, n) => { const fits = (f?.modes || []).map((m, i) => (m.c.length === n ? i : -1)).filter((i) => i >= 0); return fits.length === 1 ? fits[0] : -1; };
 
 async function loadLightingTemplate(intoNewShow = false, plotWanted = false) {
   if (!window.msp.openRig) return;
@@ -4321,11 +4440,12 @@ async function loadLightingTemplate(intoNewShow = false, plotWanted = false) {
   if (intoNewShow && !(await confirmDiscard())) return false;
   const r = await window.msp.openRig(plotWanted);
   if (!r) return false;
+  const sent = contentsOf(r.data);
   const bad = r.error || checkTemplate(r.data);
   if (bad) { toast(bad, 'error'); return false; }
   r.data = tidyShow(r.data);
   const name = stripExt(basename(r.path));
-  if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow);
+  if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow, sent);
   const preview = applyTemplate(newShow(), r.data).counts;
   if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
   if (intoNewShow) loadShowData(newShow(), null);
@@ -4356,6 +4476,7 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
+  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast('Finish opening the plot first.'); return; }
   if (cmd === 'new') { if (await confirmDiscard()) { loadShowData(newShow(), null); } }
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
@@ -4483,6 +4604,7 @@ function onKey(e) {
   // Report a Bug is open: typing goes to it (Esc closes it; press Esc again to panic).
   if (!$('#bug-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeBugReport(); } return; }
   if (!$('#test-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeTestDialog(); } return; }
+  if ($('.plot-dlg')) return; // a plot's lights are being picked or listed: typing goes there, and Esc closes it
   if (!$('#help').classList.contains('hidden') && e.key === 'Escape' && !e.repeat) { e.preventDefault(); closeHelp(); return; }
   if (startScreen && startScreen.isOpen()) { startScreen.onKey(e); return; }
   if (/^Arrow/.test(e.key) && e.target.classList && e.target.classList.contains('cw-wheel') && !e.metaKey && !e.ctrlKey && !e.altKey) return; // nudges the colour wheel
@@ -5196,12 +5318,7 @@ function wireEvents() {
         mutate(() => {
           const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
           for (const [i, at] of slots.entries()) {
-            const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile: 'library', ...at, channels: [...pick.m.c],
-              model: { manufacturer: pick.f.m, name: pick.f.n, mode: pick.m.s || pick.m.n, key: pick.f.k, ...(pick.f.cat ? { cat: [...pick.f.cat] } : {}) } };
-            if (pick.m.d) fx.defaults = { ...pick.m.d };
-            if (pick.m.r && pick.f.rt) fx.ranges = libRanges(pick.f, pick.m);
-            if (pick.f.pt) fx.pt = [...pick.f.pt];
-            if (pick.f.ba) fx.beamDeg = pick.f.ba;
+            const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, ...at, ...libraryLight(pick.f, pick.m) };
             S.show.fixtures.push(fx);
           }
           defaultPlacementAppend();

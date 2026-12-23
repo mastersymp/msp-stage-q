@@ -260,6 +260,10 @@ export function screens(set) {
   });
 }
 
+// Kinds that are a box in real life, or too small to need more. Any other kind drawn as a box is one StageQ doesn't know.
+const BOXES = new Set(['block', 'deck', 'wall', 'column', 'post', 'ledwall', 'hedge', 'power', 'strip', 'cramp', 'hazer', 'di', 'sdi', 'snake', 'iem']);
+export const knownKind = (kind) => BOXES.has(kind) || Object.hasOwn(BUILD, kind) || Object.hasOwn(SAME, kind);
+
 export function buildItem(g, o) {
   g.place(o.x, o.y, o.z, o.rot);
   const fn = Object.hasOwn(BUILD, o.kind) ? BUILD[o.kind] : Object.hasOwn(SAME, o.kind) ? BUILD[SAME[o.kind]] : BUILD.block;
