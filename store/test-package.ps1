@@ -55,6 +55,16 @@ $opened = $false
 for ($i = 0; $i -lt 30 -and -not $opened; $i++) { Start-Sleep 1; $opened = (Test-Path $recent) -and ((Get-Content $recent -Raw) -match 'Double Click Test') }
 Check 'double-clicking a .stageq file opens it' $opened
 
+# Another one while StageQ is open goes to that same StageQ (its helper processes have --type=).
+$show2 = Join-Path $env:RUNNER_TEMP 'Second Click Test.stageq'
+Copy-Item 'demo/Demo Show.stageq' $show2
+Start-Process $show2
+$opened = $false
+for ($i = 0; $i -lt 30 -and -not $opened; $i++) { Start-Sleep 1; $opened = (Get-Content $recent -Raw) -match 'Second Click Test' }
+Start-Sleep 3
+$copies = @(Get-CimInstance Win32_Process -Filter "Name = 'MSP StageQ.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count
+Check 'a second show opens in the StageQ already open' ($opened -and $copies -eq 1) "copies open: $copies"
+
 Get-Process 'MSP StageQ' -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
 Get-AppxPackage $id.identityName | Remove-AppxPackage

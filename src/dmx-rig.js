@@ -98,6 +98,7 @@ class DmxRig {
   // USB code is still busy makes macOS report a crash. Never holds the app up longer than `ms`.
   shutdown(ms = 2000) {
     this.stopWatch();
+    this.closed = true;
     return settled((async () => {
       await this.stopDriver();
       await this.queue; // a connection that was being made just now...
@@ -122,6 +123,13 @@ class DmxRig {
       busy = true;
       this.run(() => this.watchOnce(onChange)).catch(() => {}).then(() => { busy = false; });
     }, everyMs);
+  }
+  // An interface's name came in (see DmxOutputManager.namesFound).
+  updateNames() {
+    return this.run(async () => {
+      for (const l of this.links.values()) if (!this.closed) await l.mgr.updateName();
+      return this.status();
+    });
   }
   stopWatch() { if (this.watchTimer) clearInterval(this.watchTimer); this.watchTimer = null; }
   async watchOnce(onChange) {

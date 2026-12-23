@@ -4,7 +4,7 @@
 
 const dgram = require('dgram');
 const crypto = require('crypto');
-const { friendlyPortName, macUsbInfo, matchUsb, portKey } = require('./usb-names');
+const { friendlyPortName, systemPortName, macUsbInfo, windowsUsbInfo, windowsNames, matchUsb, portKey } = require('./usb-names');
 
 // ---------- Packet builders (pure, unit-tested) ----------
 
@@ -204,9 +204,12 @@ class DmxOutputManager {
       const seen = () => listing.delete(looking);
       looking.then(seen, seen);
       const [ports, usb] = await Promise.all([looking, names ? macUsbInfo() : []]);
+      // Windows can take many seconds to tell the names. The lights don't wait for that: namesFound says when they're in.
+      if (names && process.platform === 'win32') windowsUsbInfo(ports).then((found) => { if (found) DmxOutputManager.namesFound(); }, () => {});
       return ports.map((p) => ({
         path: p.path,
-        name: friendlyPortName(p, matchUsb(p, usb)),
+        name: friendlyPortName(p, windowsNames.get(p.pnpId) || matchUsb(p, usb)),
+        systemName: systemPortName(p),
         manufacturer: p.manufacturer || '',
         serialNumber: p.serialNumber || '',
         vendorId: p.vendorId || '',
@@ -216,6 +219,13 @@ class DmxOutputManager {
     } catch (e) {
       return [];
     }
+  }
+
+  // The interface's name came in after connecting.
+  async updateName() {
+    if (this.config.type !== 'enttec') return;
+    const p = (await DmxOutputManager.listSerialPorts({ names: false })).find((x) => x.path === this.config.serialPath);
+    if (p && p.name) this.deviceName = p.name;
   }
 
   async configure(config) {
@@ -298,7 +308,8 @@ class DmxOutputManager {
     const ports = allPorts.filter((x) => !taken.has(portKey(x.path)));
     const byKey = key && ports.find((x) => portKey(x.path) === key);
     if (byKey) return byKey;
-    const named = config.deviceName ? ports.filter((x) => x.name === config.deviceName) : [];
+    // Shows saved on Windows by 1.12.0 and older have Windows' own name for it.
+    const named = config.deviceName ? ports.filter((x) => x.name === config.deviceName || x.systemName === config.deviceName) : [];
     return named.length === 1 ? named[0] : null;
   }
 
@@ -351,6 +362,8 @@ class DmxOutputManager {
     };
   }
 }
+
+DmxOutputManager.namesFound = () => {}; // see listSerialPorts
 
 module.exports = {
   DmxOutputManager,

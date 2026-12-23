@@ -3391,6 +3391,7 @@ function wireDmxMenu() {
   if (window.msp.onDmxStatus) window.msp.onDmxStatus((st) => {
     const before = S.dmxStatus;
     S.dmxStatus = st; updateOutStatus();
+    if (st.newNames && dmxPorts) window.msp.listSerialPorts().then((ports) => { dmxPorts = ports; updateOutStatus(); });
     outputs().forEach((_, i) => {
       const x = outStatus(st, i) || {}, was = !!(outStatus(before, i) || {}).connected;
       const name = `${universeCount() > 1 ? `Universe ${i + 1}, ` : ''}${outName(st, i)}`;
@@ -4114,7 +4115,9 @@ function openedShow(r) {
 }
 async function openRecentFromMenu(p) {
   if (S.performing) { lockedToast(); return; }
-  if (startScreen && startScreen.isOpen()) { startScreen.open(p); return; }
+  if (S.runs.size && !(await window.msp.confirmStop())) return;
+  // The start screen can only open shows on its list; one double-clicked for the first time isn't there yet.
+  if (startScreen && startScreen.isOpen() && startScreen.entry(p)) { startScreen.open(p); return; }
   const r = await openShowPath(p);
   if (r.ok || r.cancelled) return;
   const name = stripExt(basename(p));

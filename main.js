@@ -17,6 +17,14 @@ const { RecentShows, checkShow } = require('./src/recent-shows');
 const QRCode = require('qrcode');
 const os = require('os');
 
+// One StageQ at a time: two would fight over the lights and sound. On Windows, double-clicking a show
+// starts StageQ again, so that second one hands the show to the one already open (see 'second-instance')
+// and stops here. macOS does this by itself.
+if (process.platform !== 'darwin' && !app.requestSingleInstanceLock()) {
+  app.exit(0);
+  return;
+}
+
 // Log file on this computer only (see src/logger.js). Made on first use, after userData is set.
 let logger = null;
 const log = (level, area, msg) => { if (!logger) logger = new Logger(path.join(app.getPath('userData'), 'logs')); return logger.write(level, area, msg); };
@@ -244,12 +252,28 @@ ipcMain.handle('recent:remove', async (_e, file) => { await recent.remove(String
 ipcMain.handle('recent:clear', async () => { await recent.clear(); buildMenu(); return true; });
 
 // A show double-clicked in Finder / Explorer (or dropped on the Dock icon) opens straight away.
-let launchFile = process.platform === 'win32' || process.platform === 'linux'
-  ? process.argv.slice(1).find((a) => /\.(stageq|mspshow)$/i.test(a) && !a.startsWith('-')) || null : null;
-app.on('open-file', (e, file) => {
-  e.preventDefault();
+const showArg = (args) => args.slice(1).find((a) => /\.(stageq|mspshow)$/i.test(a) && !a.startsWith('-')) || null;
+let launchFile = process.platform === 'win32' || process.platform === 'linux' ? showArg(process.argv) : null;
+function openFromOutside(file) {
   if (win && !win.isDestroyed() && win.__booted) win.webContents.send('show:open-recent', file);
   else launchFile = file;
+}
+app.on('open-file', (e, file) => { e.preventDefault(); openFromOutside(file); });
+// StageQ was started again while this one is open: come to the front, and open the show if there is one.
+app.on('second-instance', (_e, args, cwd) => {
+  const arg = showArg(args);
+  const file = arg && path.resolve(cwd, arg);
+  log('info', 'app', `started again while open${file ? ', with a show' : ''}`);
+  if (lettingGo) { // already closing: start again once it's done (an update starts the new version itself)
+    if (!updating) app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== showArg(process.argv)), ...(file ? [file] : [])] });
+    return;
+  }
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+  if (file) openFromOutside(file);
 });
 ipcMain.handle('app:launch-file', () => { const f = launchFile; launchFile = null; if (win) win.__booted = true; return f; });
 
@@ -351,6 +375,14 @@ ipcMain.handle('rig:confirm-replace', async (_e, { name, what }) => {
   return r.response === 0;
 });
 
+ipcMain.handle('show:confirm-stop', async () => {
+  const r = await dialog.showMessageBox(win, {
+    type: 'warning', buttons: ['Open and Stop Playing', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: 'A cue is still playing. Open another show anyway?',
+    detail: 'Opening a show stops everything that is playing in this one.',
+  });
+  return r.response === 0;
+});
 ipcMain.handle('show:confirm-discard', async () => {
   const r = await dialog.showMessageBox(win, {
     type: 'warning',
@@ -388,6 +420,12 @@ dmx.startWatch((st) => {
   log(st.connected ? 'info' : 'warn', 'dmx', st.connected ? `${dmxLogLine(st)} (reconnected)` : dmxLogLine(st));
   if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', st);
 });
+
+// Windows can take a while to tell an interface's name: show it when it comes in.
+DmxOutputManager.namesFound = async () => {
+  const st = await dmx.updateNames();
+  if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', { ...st, newNames: true });
+};
 
 // ---------- Log + bug reports ----------
 ipcMain.on('log:write', (_e, level, area, msg) => {
