@@ -350,12 +350,13 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
 });
 
 // Lighting templates (renderer/rig-template.js): the patch, stage and looks on their own.
+// Saved as .stageqlx; templates from 1.13.0 and earlier are .stageqlights and still open.
 ipcMain.handle('rig:save', async (_e, { data, name }) => {
   const r = await dialog.showSaveDialog(win, {
     title: 'Save lighting template',
     message: 'Saves the patch, stage layout, scenes, chases, effects and live page, so you can load them into other shows.',
-    defaultPath: path.join(app.getPath('documents'), `${String(name || 'Lighting').replace(/[\\/:*?"<>|]/g, '-')}.stageqlights`),
-    filters: [{ name: 'MSP StageQ lighting template', extensions: ['stageqlights'] }],
+    defaultPath: path.join(app.getPath('documents'), `${String(name || 'Lighting').replace(/[\\/:*?"<>|]/g, '-')}.stageqlx`),
+    filters: [{ name: 'MSP StageQ lighting template', extensions: ['stageqlx'] }],
   });
   if (r.canceled || !r.filePath) return null;
   const tmp = `${r.filePath}.saving`;
