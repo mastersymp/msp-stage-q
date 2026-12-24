@@ -40,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.p.outputs.desktop }}
+      builds: ${{ steps.b.outputs.builds }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -56,28 +57,29 @@ jobs:
           else
             echo "desktop=true" >> "$GITHUB_OUTPUT"
           fi
+      # One build for each installer: Mac Intel, Mac Apple Silicon and Windows. Both Mac ones
+      # use the GitHub pool that had a Mac free most often in the evenings.
+      # By day hardly any Mac is free, so a pull request then builds for Windows only, and
+      # mac-builds.yml builds it for both in the evening. Main and builds by hand never wait.
+      - id: b
+        run: |
+          mac='{"installer":"mac-x64","os":"macos-26-intel","flags":"--mac --x64"},{"installer":"mac-arm64","os":"macos-26-intel","flags":"--mac --arm64"},'
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "$(node -p "require('./tools/mac-builds').goodHour(new Date())")" = "false" ]; then
+            echo "Hardly any Mac is free at this hour: Windows only for now, Mac this evening"
+            mac=''
+          fi
+          echo "builds=[$mac{\"installer\":\"windows\",\"os\":\"windows-latest\",\"flags\":\"--win --x64\"}]" >> "$GITHUB_OUTPUT"
 
   build:
+    name: build (${{ matrix.installer }})
     needs: [test, plan]
     if: needs.plan.outputs.desktop == 'true' && !inputs.build_run
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Four Mac builds on different GitHub runner pools. Each one makes BOTH the
-          # Intel and Apple Silicon .dmg; the release uses whichever finishes, because
-          # GitHub's Mac pools often cancel jobs for lack of capacity.
-          - os: macos-15-intel
-            script: dist:mac
-          - os: macos-latest
-            script: dist:mac
-          - os: macos-15
-            script: dist:mac
-          - os: macos-26-intel
-            script: dist:mac
-          - os: windows-latest
-            script: dist:win
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20 # a build takes under 10; a Mac one has hung for half an hour
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -93,7 +95,7 @@ jobs:
       # Double-clicking a show while StageQ is open: only Windows starts the app a second time.
       - if: runner.os == 'Windows'
         run: npx electron test/second-open.js
-      - run: npm run ${{ matrix.script }}
+      - run: npx electron-builder ${{ matrix.flags }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           # The builder leaves out the Mac signature on pull requests unless told otherwise,
@@ -102,16 +104,16 @@ jobs:
           CSC_FOR_PULL_REQUEST: 'true'
       # Without its signature the Mac firewall can keep blocking the remote even when StageQ
       # is allowed (1.12.2 went out like that), so an unsigned build never gets uploaded.
-      - name: Check both Mac apps are signed
+      - name: Check the Mac app is signed
         if: runner.os == 'macOS'
         run: |
-          for app in "dist/mac/MSP StageQ.app" "dist/mac-arm64/MSP StageQ.app"; do
+          for app in dist/mac*/"MSP StageQ.app"; do
             codesign --verify --deep --strict --verbose=2 "$app"
             codesign -dv "$app" 2>&1 | tee /dev/stderr | grep -qx 'Identifier=com.msp.stageq'
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: installers-${{ matrix.os }}
+          name: installers-${{ matrix.installer }}
           path: |
             dist/*.dmg
             dist/*.exe
@@ -120,7 +122,7 @@ jobs:
   # Publishes a GitHub Release named after package.json's version (v0.1.0, ...)
   # on every push to main. Bump "version" in package.json for a new release;
   # pushing again with the same version refreshes that release's installers.
-  # It runs even if one Mac build was cancelled, but only publishes when the
+  # It runs even if a build failed, but only publishes when the
   # Windows installer and both Mac installers are all there.
   release:
     if: >-
@@ -151,9 +153,10 @@ jobs:
           git fetch --depth 1 origin "$sha"
           # The workflow files may differ; everything that goes into the app may not.
           git diff --stat --exit-code "$sha" HEAD -- . ':!.github'
-      # Each build's installers go in their own folder. The Mac builds make files with
-      # the same names, and merging them into one folder while downloading can mix the
-      # copies into one broken .dmg (that broke v0.10.1's Intel .dmg).
+      # Each build's installers go in their own folder. A build_run from before each Mac
+      # installer had one build holds files with the same names, and merging them into one
+      # folder while downloading can mix the copies into one broken .dmg (that broke
+      # v0.10.1's Intel .dmg).
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.build_run == ''
         with:
@@ -164,11 +167,10 @@ jobs:
           path: artifacts
           run-id: ${{ inputs.build_run }}
           github-token: ${{ github.token }}
-      - name: Pick one copy of each installer (Intel Mac build first)
+      - name: Pick one copy of each installer
         run: |
           mkdir -p out
-          for d in artifacts/installers-macos-15-intel artifacts/installers-macos-latest artifacts/installers-macos-15 artifacts/installers-macos-26-intel artifacts/installers-windows-latest; do
-            [ -d "$d" ] || continue
+          for d in artifacts/installers-*; do
             for f in "$d"/*; do [ -e "out/$(basename "$f")" ] || cp "$f" out/; done
           done
           ls -la out
