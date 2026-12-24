@@ -1181,18 +1181,34 @@ function liveOnFor(id, sel) {
   return sel.every((f) => covered.has(f));
 }
 
-function pressLive(id) {
+// Who is holding each flash button that is on: button id -> 'mouse', 'key', 'midi' or 'remote 3' (one phone).
+const flashHolds = new Map();
+function pressLive(id, by) {
   const b = buttonById(id); if (!b) return;
   const sel = liveSelection();
-  if (b.mode === 'flash') fireLive(id, sel);
+  if (b.mode === 'flash') {
+    if (!flashHolds.has(id) || !isLiveOn(id)) flashHolds.set(id, new Set()); // it went off some other way: start again
+    flashHolds.get(id).add(by);
+    fireLive(id, sel);
+  }
   else if (liveOnFor(id, sel)) {
     if (!sel) releaseLive(id);
     else { for (const [key, L] of layersOf(id)) if (L.releasedAt == null) carveLayer(key, L, sel); markLiveDirty(); }
   } else fireLive(id, sel);
 }
+// Letting go turns the look off, whoever else is holding it.
 function unpressLive(id) {
+  flashHolds.delete(id);
   const b = buttonById(id); if (!b) return;
   if (b.mode === 'flash') releaseLive(id);
+}
+// A remote has gone (out of range, asleep, or the remote was turned off): it can't let go of its
+// flash buttons any more, so do it here. A button someone else still holds stays on.
+function dropHolds(by) {
+  for (const [id, holds] of [...flashHolds]) {
+    if (!holds.has(by)) continue;
+    if (holds.size === 1) unpressLive(id); else holds.delete(by);
+  }
 }
 
 let liveDirty = false;
@@ -2811,7 +2827,7 @@ function wireLive() {
       window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
       return;
     }
-    pressLive(id);
+    pressLive(id, 'mouse');
     const up = () => { unpressLive(id); window.removeEventListener('mouseup', up); };
     window.addEventListener('mouseup', up);
   });
@@ -3506,7 +3522,7 @@ function handleMidi(bytes, from = '') {
   }
   if (action.startsWith('live:')) {
     const id = action.slice(5);
-    if (edge === 'down') pressLive(id); else if (edge === 'up') unpressLive(id);
+    if (edge === 'down') pressLive(id, 'midi'); else if (edge === 'up') unpressLive(id);
     return;
   }
   if (edge !== 'down') return;
@@ -3641,7 +3657,7 @@ function pushRemoteState() {
   window.msp.remoteState(json);
 }
 
-function onRemoteCommand(c, from) {
+function onRemoteCommand(c, from, remoteId) {
   const cue = c.id ? cueById(c.id) : null;
   switch (c.cmd) {
     case 'go': go(); break;
@@ -3670,7 +3686,7 @@ function onRemoteCommand(c, from) {
       if (run && !run.stopping && Number.isFinite(pos)) audio.seek(run, pos);
       break;
     }
-    case 'livePress': pressLive(c.id); break;
+    case 'livePress': pressLive(c.id, `remote ${remoteId}`); break;
     case 'liveRelease': unpressLive(c.id); break;
     default: return;
   }
@@ -4771,7 +4787,7 @@ function onKey(e) {
   const lb = liveButtonForKey(e);
   if (lb && !S.record) {
     e.preventDefault();
-    if (!e.repeat) pressLive(lb.id);
+    if (!e.repeat) pressLive(lb.id, 'key');
     return;
   }
   if (action) {
@@ -6642,7 +6658,7 @@ async function boot() {
   window.msp.onRemoteClients((clients, change) => {
     remote.clients = clients || [];
     if (change && change.joined) { toast(`Remote connected: ${change.joined}`); lastRemoteJson = ''; pushRemoteState(); lastRemoteStage = ''; pushRemoteStage(true); }
-    if (change && change.left) toast(`Remote disconnected: ${change.left}`);
+    if (change && change.left) { dropHolds(`remote ${change.id}`); toast(`Remote disconnected: ${change.left}`); }
     refreshRemoteSection();
   });
   if (prefs.remoteOn) startRemote();

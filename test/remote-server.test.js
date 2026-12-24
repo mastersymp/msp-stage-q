@@ -166,6 +166,23 @@ test('new remotes get the last stage and frame', async () => {
   await srv.stop();
 });
 
+test('tells two phones with the same name apart, when they press and when they leave', async () => {
+  const seen = [];
+  const srv = new RemoteServer({ dir, onCommand: (c, from, id) => seen.push([c.cmd, from, id]), onClients: (_list, ch) => { if (ch && ch.left) seen.push(['left', ch.left, ch.id]); } });
+  await srv.start({ port: 0, pin: '24681357' });
+  const phones = [client(srv.port), client(srv.port)];
+  for (const p of phones) { await p.opened; p.send({ t: 'hello', pin: '24681357', name: 'Android phone' }); await p.next((m) => m.t === 'welcome'); }
+  for (const p of phones) { p.send({ t: 'cmd', cmd: 'livePress', id: 'b1' }); await new Promise((r) => setTimeout(r, 50)); }
+  phones[0].ws.terminate();
+  await new Promise((r) => setTimeout(r, 100));
+  const [first, second, left] = seen;
+  assert.deepStrictEqual([first[1], second[1]], ['Android phone', 'Android phone']);
+  assert.notStrictEqual(first[2], second[2]);
+  assert.deepStrictEqual(left, ['left', 'Android phone', first[2]]);
+  phones[1].ws.terminate();
+  await srv.stop();
+});
+
 test('remote: pause one cue and tap tempo commands', () => {
   const { cleanCommand } = require('../src/remote-server.js');
   assert.deepEqual(cleanCommand({ cmd: 'pauseCue', id: 'c1' }), { cmd: 'pauseCue', id: 'c1' });
