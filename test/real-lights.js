@@ -74,6 +74,38 @@ app.whenReady().then(async () => {
     w = await menu('load-rig'); s = await state(); packets = 0; await sleep(700);
     check('loading that template into a show keeps the show\'s DMX output', await rig() === 'p1:3' && packets > 10 && kept(s), { s, packets, rig: await rig() });
 
+    // The old show's look must not stay on, or mix into the next show's cues.
+    const profile = 'rgb', scene = (id, fx, ch) => ({ id, name: id, color: '#fff', values: { [fx]: { [ch]: 255 } } });
+    const showFile = (name, fx, addr, ch) => { const f = path.join(tmp, `${name}.stageq`); fs.writeFileSync(f, JSON.stringify({ format: 'msp-show', version: 1, fixtures: [{ id: fx, name: fx, profile, universe: 1, address: addr }, { id: `${fx}m`, name: 'Mover', profile: 'mover', universe: 1, address: 100 + addr }], scenes: [scene('s', fx, ch)], chases: [], effects: [], cues: [{ id: 'c1', number: '1', name: 'Look', type: 'light', sceneId: 's', fade: 0, follow: 'none' }], live: { buttons: [] }, settings: { output: { type: 'artnet', host: HOST, universe: 0 } } })); return f; };
+    const oldShow = showFile('Old', 'a', 1, 1), nextShow = showFile('Next', 'b', 1, 0);
+    const open = (f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); };
+    const go = () => js(`window.__msp.fireCue(window.__msp.S.show.cues[0])`);
+    const lit = () => ({ dmx: [...last[0].subarray(0, 512)].flatMap((v, i) => (v ? [`${i + 1}:${v}`] : [])).join() });
+    const seen = () => js(`[...window.__msp.S.lastFrame].flatMap((v, i) => (v ? [(i + 1) + ':' + v] : [])).join()`);
+    const oldLook = async () => { open(oldShow); await menu('open'); await go(); await sleep(300); await js(`(() => { const S = window.__msp.S; S.livePos = new Map([['am', { pan: 0.5, tilt: 0.5 }]]); })()`); await sleep(200); return lit().dmx; };
+    const ways = { 'a saved show': ['open', nextShow], 'a new show': ['new', null, 'Make New Show'], 'the demo': ['open-demo', null, 'Open Demo Show'], 'a new show from a template': ['new-from-rig', tpl, 'Make New Show'], 'a template into the open show': ['load-rig', tpl], 'a backup': ['restore-backup', nextShow] };
+    for (const [name, [cmd, file, yes]] of Object.entries(ways)) {
+      const was = await oldLook();
+      if (file) open(file);
+      await menu(cmd, yes); await sleep(300);
+      check(`opening ${name} clears the old look, on screen and in DMX`, /^2:255,/.test(was) && lit().dmx === '' && await seen() === '' && await js(`!window.__msp.S.livePos.size`), { was, dmx: lit().dmx, seen: await seen() });
+    }
+    let was = await oldLook(); await menu('new');
+    check('Cancel leaves the lights as they were', lit().dmx === was, { was, now: lit().dmx });
+    open(nextShow); await menu('open'); await go(); await sleep(300);
+    check('the next show\'s first cue is only its own look', lit().dmx === '1:255', lit());
+    await oldLook(); await js(`(() => { const m = window.__msp; m.S.look.fill(0); m.S.show.cues[0].fade = 4; m.fireCue(m.S.show.cues[0]); })()`); await sleep(500); was = lit().dmx;
+    open(nextShow); await menu('open'); await sleep(300); const mid = lit().dmx; await sleep(2500);
+    check('a fade under way stops with the old show', was !== '' && mid === '' && lit().dmx === '', { was, mid, now: lit().dmx });
+    // A lighting cue playing along its timeline while a template with the same look comes in: it carries on, without the old levels.
+    await oldLook(); await js(`(() => { const m = window.__msp, c = m.S.show.cues[0]; m.S.look[9] = 200; c.length = 30; c.events = []; m.fireCue(c); })()`); await sleep(400); was = lit().dmx;
+    const same = path.join(tmp, 'Same.stageqlx');
+    fs.writeFileSync(same, JSON.stringify({ format: 'stageq-lighting', version: 1, fixtures: [{ id: 'a', name: 'a', profile, universe: 1, address: 4 }], scenes: [scene('s', 'a', 1)], chases: [], effects: [], stage: {}, live: { buttons: [] }, settings: {} }));
+    open(same); await menu('load-rig'); await sleep(300);
+    check('a template loaded while a cue plays keeps that cue\'s lighting, on the new lights', /10:200/.test(was) && lit().dmx === '5:255' && await js(`window.__msp.S.runs.size`) === 1, { was, now: lit().dmx });
+    await js(`window.__msp.undo()`); await sleep(500);
+    check('and Undo puts it back on the old ones', lit().dmx === '2:255', lit());
+
     await js(`window.__msp.S.dmxMenuOut = 0; document.querySelector('#outstatus').click()`); await sleep(500);
     await js(`document.querySelector('#dmx-menu [data-act="disconnect"]').click()`); await sleep(500);
     w = await menu('open-demo'); s = await state(); packets = 0; await sleep(700);

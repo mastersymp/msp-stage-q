@@ -4068,6 +4068,17 @@ function uiLoop() {
 // Universe 2 and up from a show file (older shows have none).
 const moreOutputsFrom = (settings) => (Array.isArray(settings?.moreOutputs) ? settings.moreOutputs : []).slice(0, MAX_UNIVERSES - 1).map((o) => ({ ...NEW_OUTPUT, ...o }));
 
+// Another show (or a lighting template) takes over: let go of the look the old one left on stage, a fade
+// under way and movers aimed by hand. Cues only set their own channels, so anything left would stay lit
+// and mix into the new show. `playing`: a song that carries on keeps its lighting, from dark.
+function clearOldLights({ playing = false } = {}) {
+  S.look = new Float32Array(S.look.length);
+  const src = S.lightSource;
+  if (playing && src.base) { src.base = new Float32Array(src.base.length); src.blend = null; }
+  else S.lightSource = { type: 'static' };
+  releaseLivePositions();
+}
+
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
   data = tidyShow(data);
@@ -4086,6 +4097,7 @@ function loadShowData(data, filePath) {
   S.selectedEffectId = S.show.effects[0]?.id || null;
   S.selectedButtonId = null;
   S.layers.clear();
+  clearOldLights();
   if (S.sandbox) { S.sandbox = null; updateSandboxUi(); }
   S.missing.clear();
   S.sceneCache.clear();
@@ -4328,6 +4340,7 @@ async function loadLightingTemplate(intoNewShow = false) {
     if (!S.show.effects.some((x) => x.id === S.selectedEffectId)) S.selectedEffectId = S.show.effects[0]?.id || null;
     S.selectedButtonId = null;
     S.layers.clear();
+    clearOldLights({ playing: true });
   }, { noUndo: intoNewShow });
   if (intoNewShow) { S.undo = []; S.redo = []; }
   if (hasOutput(r.data) && prefs.autoConnect) connectOutput();
