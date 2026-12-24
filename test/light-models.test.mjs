@@ -64,8 +64,8 @@ test('a longer mode gets room when the plot had no address, and shows as a clash
 test('the briefing lists what came in and asks to check lights with several modes', () => {
   const one = lib.find((f) => f.modes.length === 1), mine = { id: 'm', name: 'Mine', universe: 1, address: 300, ...libraryLight(aura, aura.modes[1]) };
   const p = plot([plain('a', 'A', 1, 14), plain('b', 'B', 60, 4), plain('c', 'C', 100, one.modes[0].c.length), plain('d', 'D', 300, 14)], {});
-  const { show: s } = applyPlot(show(mine, { ...plain('x', 'Not on the plot', 400, 4) }), p, new Map([['a', libraryLight(aura, aura.modes[0])], ['c', libraryLight(one, one.modes[0])]]));
-  const b = briefing(s, p, lib);
+  const { show: s, added } = applyPlot(show(mine, { ...plain('x', 'Not on the plot', 400, 4) }), p, new Map([['a', libraryLight(aura, aura.modes[0])], ['c', libraryLight(one, one.modes[0])]]));
+  const b = briefing(s, p, lib, { added });
   assert.deepEqual(b.lights.map((g) => [g.names[0], g.n, g.channels]), [['Mine', 1, 25], ['A', 1, 14], ['B', 1, 4], ['C', 1, one.modes[0].c.length]]);
   assert.deepEqual(b.check.map((c) => c.title), ['Martin MAC Aura: is it in the 25-channel mode?', 'Martin MAC Aura: is it in the 14-channel mode?', 'Channel counts differ from the plot']);
   assert.deepEqual(b.bad.map((c) => c.title), ['Blackout and Panic can leave 1 light on', '1 light has no model']);
@@ -78,11 +78,11 @@ test('the briefing says what did not come in, by comparing the show with the fil
   const p = plot([plain('a', 'A', 1, 4), plain('b', 'B', 3, 4), plain('c', 'C', 40, 4, { stage: { x: 7, y: 0.2, z: 0.5 } }), null, plain('d', 'D', 1, 4)], {}, ['d']);
   p.stage.set.items = [{ id: 'k', kind: 'riser', name: 'Riser' }, { id: 'q', kind: 'hologram', name: 'Hologram' }, 'rubbish'];
   p.stage.trusses = [{ id: 't', x: 0.5 }, 5]; p.stage.backdrop = 'https://example.com/a.png'; p.plot.notes = 3;
-  const b = briefing(applyPlot(show({ ...plain('m', 'C', 90, 4), channels: ['Dimmer', 'Red', 'Green', 'Blue'] }), p).show, p, lib);
-  assert.deepEqual(b.bad.map((c) => c.title), ['Blackout and Panic can leave 3 lights on', 'Lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in"]);
+  const r = applyPlot(show({ ...plain('m', 'C', 90, 4), channels: ['Dimmer', 'Red', 'Green', 'Blue'] }), p), b = briefing(r.show, p, lib, r);
+  assert.deepEqual(b.bad.map((c) => c.title), ['Blackout and Panic can leave 3 lights on', 'New lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in"]);
   assert.equal(b.stays, '3 labels, areas or arrows are only for the drawing, so they stay in StageM.');
   assert.match(b.bad[3].text, /^1 light, 1 piece of gear, 1 truss\./);
-  assert.deepEqual(b.check.map((c) => c.title), ['1 light has no address in StageM', 'Addresses differ from the plot']);
+  assert.deepEqual(b.check.map((c) => c.title), ['1 new light has no address in StageM', 'Addresses differ from the plot']);
   assert.match(b.check[1].text, /C \(universe 1, address 90 here; universe 1, address 40 on the plot\)/);
 });
 
@@ -106,16 +106,39 @@ test('the briefing lists the addresses that were moved', () => {
   const p = plot([plain('a', 'A', 1, 14), plain('b', 'B', 15, 14)], {}), big = libraryLight(aura, aura.modes[1]), r = applyPlot(show(), p, new Map([['a', big], ['b', big]])), moves = overlapMoves(r.show, r.added);
   assert.deepEqual(moves.map((m) => [m.id, m.from, m.to]), [['b', [1, 15], [1, 26]]]);
   r.show.fixtures[1].address = 26;
-  const b = briefing(r.show, p, lib, undefined, moves), c = b.check.find((x) => /moved/.test(x.title));
+  const b = briefing(r.show, p, lib, { ...r, moves }), c = b.check.find((x) => /moved/.test(x.title));
   assert.match(c.text, /^B \(from universe 1, address 15 to address 26\)\. Set it on the real light, and in StageM\./);
-  assert.ok(!b.check.some((x) => x.title === 'Addresses differ from the plot') && !b.bad.some((x) => x.title === 'Lights share DMX channels'));
+  assert.ok(!b.check.some((x) => x.title === 'Addresses differ from the plot') && !b.bad.some((x) => /share DMX channels/.test(x.title)));
+});
+
+test('the briefing only tells you to change lights that are new, not ones the show already had', () => {
+  const old = (id, name, address, n = 4) => plain(id, name, address, n), at = (b, list, re) => b[list].find((c) => re.test(c.title));
+  // The plot has no addresses, so its own are made up. Back 1 and 2 are in the show already, matched by name; Spot 1 and 2 are new.
+  const p = plot([plain('a', 'Back 1', 1, 4), plain('b', 'Back 2', 5, 4), plain('c', 'Spot 1', 9, 4), plain('d', 'Spot 2', 13, 4)], {}, ['a', 'b', 'c', 'd']);
+  const r = applyPlot(show(old('m', 'Back 1', 9), old('n', 'Back 2', 13), old('x', 'Old 1', 100), old('y', 'Old 2', 102)), p), b = briefing(r.show, p, lib, r);
+  assert.deepEqual(r.show.fixtures.map((f) => f.address), [9, 13, 100, 102, 1, 5]);
+  assert.match(at(b, 'check', /no address/).title, /^2 new lights/);
+  assert.match(at(b, 'check', /no address/).text, /^StageQ gave them free ones: Spot 1 \(universe 1, address 1\), Spot 2 \(universe 1, address 5\)\. Set/);
+  assert.ok(b.ok.includes('Back 1, Back 2 have no address in StageM and kept the ones in your show.'), b.ok.join(' '));
+  assert.match(at(b, 'bad', /no model/).text, /Or remove the new ones \(Spot 1, Spot 2\) there/, "removing a light the show had would lose its cues");
+  assert.equal(at(b, 'bad', /share/), undefined, 'the show had that clash before');
+  // Opening it again changes nothing, so nobody is asked to set or remove anything.
+  const r2 = applyPlot(r.show, p), b2 = briefing(r2.show, p, lib, r2);
+  assert.equal(at(b2, 'check', /no address/), undefined);
+  assert.doesNotMatch(at(b2, 'bad', /no model/).text, /remove/);
+  // Nothing free, or an address no universe has: not said to be given, or kept.
+  const all = Array.from({ length: 16 }, (_, i) => ({ ...old(`u${i}`, `U${i}`, 1, 512), universe: i + 1 })), q = plot([plain('c', 'Spot 1', 9, 4), plain('e', 'Far', 600, 4)], {}, ['c']);
+  const r3 = applyPlot(show(...all), q), b3 = briefing(r3.show, q, lib, r3);
+  assert.deepEqual(b3.check, []);
+  assert.match(at(b3, 'bad', /No free address for 1 new light/).text, /^Spot 1: /);
+  assert.match(at(b3, 'bad', /can't use/).text, /^Far \(universe 1, address 512 here; universe 1, address 600 on the plot\)/);
 });
 
 test('the question and the briefing name lights matched only by DMX address', () => {
   const p = plot([plain('a', 'Dimmer 3', 10, 4), plain('b', 'Same', 30, 4)], {}), mine = { ...plain('m', 'Mover', 10, 4), ...libraryLight(aura, aura.modes[0]) };
   const r = applyPlot(show(mine, plain('n', 'Same', 30, 4)), p);
   assert.ok(describeLights(r.counts).includes('One is matched only by DMX address, under another name: Mover is Dimmer 3 on the plot (universe 1, address 10).'), describeLights(r.counts).join(' '));
-  assert.match(briefing(r.show, p, lib, undefined, [], r.counts.byAddress).check.find((c) => /matched only/.test(c.title)).text, /^Mover is Dimmer 3 on the plot \(universe 1, address 10\)\. If that is really two lights/);
+  assert.match(briefing(r.show, p, lib, { byAddress: r.counts.byAddress }).check.find((c) => /matched only/.test(c.title)).text, /^Mover is Dimmer 3 on the plot \(universe 1, address 10\)\. If that is really two lights/);
   assert.equal(applyPlot(r.show, p).counts.byAddress.length, 0, 'said once: from then on StageQ knows the light');
 });
 

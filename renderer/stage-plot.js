@@ -155,18 +155,18 @@ export function applyPlot(show, data, models = new Map()) {
   const taken = out.fixtures.map((f) => [uni(f), Number(f.address), Number(f.address) + fixtureChannels(f).length - 1]);
   const span = (f) => [uni(f), Number(f.address), Number(f.address) + fixtureChannels(f).length - 1];
   for (const f of added) if (!auto.has(String(f.id))) taken.push(span(f));
-  const ids = new Set(out.fixtures.map((f) => String(f.id)));
+  const ids = new Set(out.fixtures.map((f) => String(f.id))), given = []; // given: the new lights that got a free address
   for (const f of added) {
     if (ids.has(String(f.id))) { f.plotId = String(f.id); let n = 2; while (ids.has(`${f.id}-${n}`)) n++; f.id = `${f.id}-${n}`; }
     ids.add(String(f.id));
     if (auto.has(String(f.plotId ?? f.id))) {
       const spot = freeAddress(taken, 1, fixtureChannels(f).length);
-      if (spot) [f.universe, f.address] = spot;
+      if (spot) { [f.universe, f.address] = spot; given.push(String(f.id)); }
       taken.push(span(f));
     }
     out.fixtures.push(f); counts.added++;
   }
-  return { show: out, counts, added: added.map((f) => String(f.id)) };
+  return { show: out, counts, added: added.map((f) => String(f.id)), given };
 }
 
 const lights = (n) => `${n} light${n === 1 ? '' : 's'}`;
