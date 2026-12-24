@@ -348,7 +348,7 @@ function markDirty() {
 function undo() {
   if (!S.undo.length) return;
   S.redo.push(snapshot());
-  S.show = JSON.parse(S.undo.pop());
+  S.show = stepRig(JSON.parse(S.undo.pop()), S.redo, true);
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
@@ -358,7 +358,7 @@ function undo() {
 function redo() {
   if (!S.redo.length) return;
   S.undo.push(snapshot());
-  S.show = JSON.parse(S.redo.pop());
+  S.show = stepRig(JSON.parse(S.redo.pop()), S.undo, false);
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
@@ -665,7 +665,7 @@ function onRunEnded(run, why) {
       S.look = timelineLook(S.lightSource.base, cueEvents(c), run.end, scenesById(), S.show.fixtures, S.sceneCache);
       if (hasLightAuto(c)) S.look = applyLightAuto(S.look, c.lightAuto, run.end, S.show.fixtures);
     }
-    S.lightSource = { type: 'static' };
+    S.lightSource = { type: 'static', was: S.lightSource, ended: why === 'ended' };
   }
   renderCueList();
   if (why === 'ended' && c && c.follow === 'follow') fireNext(c);
@@ -878,7 +878,7 @@ function computeShowLook() {
   if (src.type === 'fade') {
     const el = performance.now() / 1000 - src.start;
     S.look = fadeLook(src.from, src.target, el, src.dur);
-    if (el >= src.dur) S.lightSource = { type: 'static' };
+    if (el >= src.dur) S.lightSource = { type: 'static', was: src };
   } else if (src.type === 'timeline') {
     const run = S.runs.get(src.cueId);
     const c = cueById(src.cueId);
@@ -4068,6 +4068,46 @@ function uiLoop() {
 // Universe 2 and up from a show file (older shows have none).
 const moreOutputsFrom = (settings) => (Array.isArray(settings?.moreOutputs) ? settings.moreOutputs : []).slice(0, MAX_UNIVERSES - 1).map((o) => ({ ...NEW_OUTPUT, ...o }));
 
+// Another show (or a lighting template) takes over: let go of the look the old one left on stage, a fade
+// under way and movers aimed by hand. Cues only set their own channels, so anything left would stay lit
+// and mix into the new show. `playing`: a song that carries on keeps its lighting, from dark.
+// Returns what it let go of, for Undo.
+function clearOldLights({ playing = false } = {}) {
+  const src = S.lightSource, held = { look: S.look, source: src, layers: new Map(S.layers), livePos: new Map(S.livePos || []) };
+  S.look = new Float32Array(S.look.length);
+  S.lightSource = playing && src.base ? { ...src, base: new Float32Array(src.base.length), blend: null } : { type: 'static' };
+  S.layers.clear();
+  releaseLivePositions();
+  return { ...held, dark: S.lightSource };
+}
+
+// Undo after a lighting template came into the open show brings back the lights it cleared; Redo clears them
+// again. The undo step carries `rigSwap`, the number of the change in rigSwaps.
+const rigSwaps = new Map();
+let rigSwapSeq = 0;
+const markSwap = (list, n) => { list[list.length - 1] = JSON.stringify({ ...JSON.parse(list[list.length - 1]), rigSwap: n }); };
+function stepRig(show, other, back) {
+  const n = show.rigSwap, held = rigSwaps.get(n);
+  delete show.rigSwap;
+  if (!n) return show;
+  markSwap(other, n);
+  const outs = (s) => JSON.stringify([s.settings.output, s.settings.moreOutputs || []]);
+  const moved = outs(show) !== outs(S.show);
+  // The lights still come from `src`: it's running, or it's over and its last look holds.
+  const from = (src) => !!src && (S.lightSource === src || S.lightSource.was === src);
+  if (!back) { if (!held || !from(held.left)) rigSwaps.set(n, clearOldLights({ playing: true })); } // Undo left them to a cue: so does Redo
+  else if (held && (!from(held.dark) || S.lightSource.ended)) rigSwaps.set(n, { left: S.lightSource.was || S.lightSource }); // a cue has taken the lights since
+  else if (held) {
+    S.look = held.look;
+    S.lightSource = held.source.type === 'timeline' && !S.runs.has(held.source.cueId) ? { type: 'static' } : held.source; // stopped since: hold its look
+    if (!S.layers.size) S.layers = held.layers;
+    if (!S.livePos || !S.livePos.size) S.livePos = held.livePos;
+    markLiveDirty();
+  }
+  if (moved && prefs.autoConnect) setTimeout(() => connectOutput()); // once S.show is the other one
+  return show;
+}
+
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
   data = tidyShow(data);
@@ -4085,7 +4125,8 @@ function loadShowData(data, filePath) {
   S.selectedChaseId = S.show.chases[0]?.id || null;
   S.selectedEffectId = S.show.effects[0]?.id || null;
   S.selectedButtonId = null;
-  S.layers.clear();
+  clearOldLights();
+  rigSwaps.clear();
   if (S.sandbox) { S.sandbox = null; updateSandboxUi(); }
   S.missing.clear();
   S.sceneCache.clear();
@@ -4104,7 +4145,7 @@ let startScreen = null; // renderer/start.js (computer only)
 // Open a show by its path (start screen, File → Open Recent, a show double-clicked in Finder).
 // Returns { ok } or why not ({ error, state }) so the start screen can explain.
 async function openShowPath(p, { ask = true } = {}) {
-  if (ask && !(await confirmDiscard())) return { cancelled: true };
+  if (ask && !((await askGoDark()) && (await confirmDiscard()))) return { cancelled: true };
   const r = await window.msp.openShowPath(p);
   if (!r || r.error) return r || { error: 'unknown' };
   openedShow(r);
@@ -4116,7 +4157,8 @@ function openedShow(r) {
 }
 async function openRecentFromMenu(p) {
   if (S.performing) { lockedToast(); return; }
-  if (S.runs.size && !(await window.msp.confirmStop())) return;
+  // The question about the lights going dark, which comes next, covers this one too.
+  if (S.runs.size && !(await goesDark()) && !(await window.msp.confirmStop())) return;
   // The start screen can only open shows on its list; one double-clicked for the first time isn't there yet.
   if (startScreen && startScreen.isOpen() && startScreen.entry(p)) { startScreen.open(p); return; }
   const r = await openShowPath(p);
@@ -4128,26 +4170,49 @@ async function openRecentFromMenu(p) {
   else toast(`Could not open "${name}": ${r.error}`, 'error');
 }
 async function openShowDialog() {
-  if (!(await confirmDiscard())) return false;
+  const dark = await askGoDark();
+  if (!dark || !(await confirmDiscard())) return false;
   let r;
   try { r = await window.msp.openShow(); } catch (e) {
     toast(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
     return false;
   }
-  if (!r) return false;
+  if (!r || !(await askGoDark(dark))) return false; // a cue may have been started from the phone meanwhile
   openedShow(r);
   return true;
+}
+// The DMX outputs that are going out now, and what to call them in a question.
+async function liveOutputs() {
+  const list = (await window.msp.dmxStatus()).outputs || [];
+  // An unplugged USB interface counts too: StageQ reconnects it by itself.
+  const live = list.filter((x) => x.type && x.type !== 'none' && !x.manualOff && (x.connected || x.type === 'enttec'));
+  const first = live[0], name = !first ? '' : first.type === 'enttec' ? first.deviceName || 'USB DMX interface' : first.type === 'artnet' ? 'Art-Net' : 'sACN';
+  return { list, live, name: live.length > 1 ? `${live.length} universes` : name };
+}
+// Something is on, or about to be: any channel away from its resting value (it can be a light with plain
+// channels, a hazer or a relay), a cue with lighting is playing, or a Live button is on.
+function lightsOn() {
+  const sent = S.sandbox && !S.sandbox.toRig ? S.sandbox.held : S.lastFrame;
+  const rest = finalizeFrame(new Float32Array(sent.length), S.show.fixtures, 1, false);
+  return S.layers.size > 0 || [...S.runs.keys()].some((id) => hasLights(cueById(id))) || sent.some((v, i) => v !== rest[i]);
+}
+// What the real lights are on, if opening another show would make them go dark (clearOldLights); else ''.
+async function goesDark() {
+  if (IS_WEB || !lightsOn()) return '';
+  return (await liveOutputs()).name;
+}
+// Ask first if they would. Returns false (cancelled), 'asked', or true when there was nothing to ask.
+async function askGoDark(before) {
+  if (before === 'asked') return before;
+  const output = await goesDark();
+  return !output || ((await window.msp.confirmRealLights({ dark: true, playing: S.runs.size > 0, output })) && 'asked');
 }
 // The demo and a new show have no DMX setup of their own, so what is connected now would carry on and get
 // their lighting. Ask first. Returns false (cancelled), or the DMX setup to keep: null when nothing is connected.
 async function askRealLights(demo) {
   if (IS_WEB) return null;
-  const list = (await window.msp.dmxStatus()).outputs || [];
-  // An unplugged USB interface counts too: StageQ reconnects it by itself.
-  const live = list.filter((x) => x.type && x.type !== 'none' && !x.manualOff && (x.connected || x.type === 'enttec'));
+  const { list, live, name: output } = await liveOutputs();
   if (!live.length) return null;
-  const first = live[0], name = first.type === 'enttec' ? first.deviceName || 'USB DMX interface' : first.type === 'artnet' ? 'Art-Net' : 'sACN';
-  const output = live.length > 1 ? `${live.length} universes` : name;
   return (await window.msp.confirmRealLights({ demo, output })) && list.map((x) => ({ ...NEW_OUTPUT, ...x.config }));
 }
 // The show keeps that DMX setup, so the status at the top is true and Disconnect works.
@@ -4189,7 +4254,7 @@ async function openTestDialog() {
 }
 function closeTestDialog() { $('#test-dlg').classList.add('hidden'); }
 async function openDiagnostic(rig) {
-  if (!(await confirmDiscard())) return false;
+  if ((rig === 'mine' && !(await askGoDark())) || !(await confirmDiscard())) return false;
   try {
     const [{ buildDiagnostic, buildUniverses }, { MAIN_RIG, STAGE, TWO_UNIVERSES }, tones] = await Promise.all([import('./diagnostic/show.js'), import('./diagnostic/rig.js'), window.msp.diagnosticAudio()]);
     const mine = structuredClone({ fixtures: S.show.fixtures, stage: S.show.stage, settings: S.show.settings });
@@ -4217,9 +4282,10 @@ function wireTestDialog() {
   $('#test-open').addEventListener('click', () => { const rig = $('#test-dlg input:checked').value; closeTestDialog(); openDiagnostic(rig); });
 }
 async function restoreBackup() {
-  if (!(await confirmDiscard())) return false;
+  const dark = await askGoDark();
+  if (!dark || !(await confirmDiscard())) return false;
   const r = await window.msp.openBackup();
-  if (!r) return false;
+  if (!r || !(await askGoDark(dark))) return false;
   loadShowData(r.data, null); S.dirty = true; updateTitle(); toast('Backup opened as an untitled show. Use Save As to keep it.');
   return true;
 }
@@ -4318,6 +4384,7 @@ async function loadLightingTemplate(intoNewShow = false) {
   if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
   if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
   const { show, counts } = applyTemplate(S.show, r.data);
+  let held;
   mutate(() => {
     const base = newShow();
     S.show = { ...show, live: { ...base.live, ...show.live }, stage: { ...DEFAULT_STAGE, ...show.stage, trusses: Array.isArray(show.stage.trusses) ? show.stage.trusses : [], labels: Array.isArray(show.stage.labels) ? show.stage.labels : [] } };
@@ -4327,9 +4394,9 @@ async function loadLightingTemplate(intoNewShow = false) {
     if (!S.show.chases.some((x) => x.id === S.selectedChaseId)) S.selectedChaseId = S.show.chases[0]?.id || null;
     if (!S.show.effects.some((x) => x.id === S.selectedEffectId)) S.selectedEffectId = S.show.effects[0]?.id || null;
     S.selectedButtonId = null;
-    S.layers.clear();
+    held = clearOldLights({ playing: true });
   }, { noUndo: intoNewShow });
-  if (intoNewShow) { S.undo = []; S.redo = []; }
+  if (intoNewShow) { S.undo = []; S.redo = []; } else { rigSwaps.set(++rigSwapSeq, held); markSwap(S.undo, rigSwapSeq); }
   if (hasOutput(r.data) && prefs.autoConnect) connectOutput();
   toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
   return true;
@@ -5850,6 +5917,7 @@ function showRecovery(saved) {
     { label: 'Keep and save', primary: true, run: () => saveShow(false) },
     { label: 'Keep for now', run: () => {} },
     ...(saved.filePath ? [{ label: 'Open the last saved version', run: async () => {
+      if (!(await askGoDark())) return showRecovery(saved);
       const data = await window.msp.readShow(saved.filePath);
       if (data) { backupNow('recovered'); loadShowData(data, saved.filePath); toast('Opened the last saved version. The recovered changes are in your backups.'); }
     } }] : []),

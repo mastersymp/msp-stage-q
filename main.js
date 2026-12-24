@@ -382,7 +382,7 @@ ipcMain.handle('rig:confirm-replace', async (_e, { name, what }) => {
   const r = await dialog.showMessageBox(win, {
     type: 'question', buttons: ['Load Template', 'Cancel'], defaultId: 0, cancelId: 1,
     message: `Load "${name}" into this show?`,
-    detail: `This show's fixtures and stage layout will be replaced by the template's (${what}). The template's scenes, chases and effects are added to this show's (older copies from the same template are updated). Audio cues and their timelines are kept.\n\nYou can undo this with Undo (Cmd/Ctrl+Z).`,
+    detail: `This show's fixtures and stage layout will be replaced by the template's (${what}). The template's scenes, chases and effects are added to this show's (older copies from the same template are updated). Audio cues and their timelines are kept.\n\nThe look that is on now is cleared, so lights can go dark until a cue or a Live button sets them.\n\nYou can undo this with Undo (Cmd/Ctrl+Z).`,
   });
   return r.response === 0;
 });
@@ -395,13 +395,21 @@ ipcMain.handle('show:confirm-stop', async () => {
   });
   return r.response === 0;
 });
-// The demo or a new show while DMX is going out: it would reach the real lights.
-ipcMain.handle('show:confirm-real-lights', async (_e, { demo, output }) => {
+// Another show while DMX is going out: the demo or a new show would reach the real lights, and any show makes them go dark.
+ipcMain.handle('show:confirm-real-lights', async (_e, { demo, dark, playing, output }) => {
+  if (dark) { // another show, while lights are on
+    const d = await dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Open Show', 'Cancel'], defaultId: 1, cancelId: 1,
+      message: 'Your real lights will go dark. Open the other show?',
+      detail: `DMX is connected (${output}).\n\nThe lights that are on now go dark, and moving heads go to their zero position, until a cue or a Live button in the other show sets them.${playing ? ' Everything that is playing stops.' : ''}\n\nTo keep some light on stage, choose Cancel and turn on House lights first. They stay on for the lights in the other show.`,
+    });
+    return d.response === 0;
+  }
   const r = await dialog.showMessageBox(win, {
     type: 'warning', buttons: [demo ? 'Open Demo Show' : 'Make New Show', 'Cancel'], defaultId: 1, cancelId: 1,
     message: demo ? 'The demo will play on your real lights. Open it?' : 'Your real lights will follow the new show. Make one?',
     detail: `DMX is connected (${output}) and stays connected.\n\n`
-      + (demo ? 'The demo is made for other lights, so yours may flash, change colour or move.' : 'They can stay lit as they are now, and they follow whatever you add to the new show.')
+      + (demo ? 'Your lights go dark when it opens. The demo is made for other lights, so once you play it yours may flash, change colour or move.' : 'They go dark now, and then follow whatever you add to the new show.')
       + '\n\nTo leave your lights out of it, choose Cancel, click the DMX status at the top of the window and choose Disconnect.',
   });
   return r.response === 0;
