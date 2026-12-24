@@ -1,6 +1,6 @@
 // 2D virtual stage: draws every patched fixture with the colour and intensity
 // it is receiving in the live DMX frame, as a front view with beams falling to the floor.
-import { dmxIndex, fixtureChannels, channelRanges, lightRole, outputChannels } from './engine.js';
+import { dmxIndex, fixtureChannels, channelRanges, lightRole, lightChannels } from './engine.js';
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
 import { drawFront } from './set-front.js';
@@ -48,7 +48,7 @@ export function fixtureLight(fx, frame) {
       chs.forEach((n, i) => { if (!skip.test(n)) hi = Math.max(hi, frame[dmxIndex(fx, i)] ?? 0); });
       level = fog !== null ? fog / 255 : chs.length === 1 ? hi / 255 : hi > 0 ? 1 : 0;
       // "Red Master" and the like, or only a shutter: as bright as those are, and dark in a blackout
-      const { scale, off } = outputChannels(fx);
+      const { scale, off } = lightChannels(fx);
       if (off.length) { hi = Math.max(0, ...off.map((i) => frame[dmxIndex(fx, i)] ?? 0)); level = scale.length ? hi / 255 : hi > 0 ? 1 : 0; }
     }
   }
