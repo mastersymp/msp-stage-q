@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { goodHour, needsMacBuild, MAX_TRIES } = require('../tools/mac-builds');
+const { goodHour, nextStep, MAX_TRIES } = require('../tools/mac-builds');
 
 test('Mac builds run from 5 PM to 4 AM in Jamaica', () => {
   const at = (utc) => goodHour(new Date(`2026-12-28T${utc}:00Z`));
@@ -12,12 +12,19 @@ test('Mac builds run from 5 PM to 4 AM in Jamaica', () => {
   assert.equal(at('09:00'), false); // 4 AM
 });
 
-test('starts a Mac build only for code that has none', () => {
-  const run = (conclusions, more) => ({ event: 'pull_request', status: 'completed', jobs: Object.entries(conclusions).map(([os, conclusion]) => ({ name: `build (${os}, dist)`, conclusion })), ...more });
-  assert.equal(needsMacBuild([]), true);
-  assert.equal(needsMacBuild([run({ 'windows-latest': 'success' })]), true, 'Windows only');
-  assert.equal(needsMacBuild([run({ 'windows-latest': 'success', 'macos-15-intel': 'cancelled' })]), true, 'no Mac was free');
-  assert.equal(needsMacBuild([run({ 'macos-latest': 'cancelled', 'macos-15-intel': 'success' })]), false, 'one Mac is enough');
-  assert.equal(needsMacBuild([run({ 'windows-latest': 'success' }, { status: 'in_progress' })]), false, 'still building');
-  assert.equal(needsMacBuild(Array(MAX_TRIES).fill(run({ 'macos-latest': 'failure' }, { event: 'workflow_dispatch' }))), false, 'gives up');
+test('builds each Mac installer once, and tries again only what is missing', () => {
+  const run = (id, conclusions, more) => ({ id, status: 'completed', run_attempt: 1, jobs: Object.entries(conclusions).map(([name, conclusion]) => ({ name: `build (${name})`, conclusion })), ...more });
+  const day = run(1, { windows: 'success' });
+  assert.deepEqual(nextStep([]), { build: true });
+  assert.deepEqual(nextStep([day]), { build: true }, 'Windows only');
+  assert.equal(nextStep([run(2, { windows: 'success', 'mac-x64': 'success', 'mac-arm64': 'success' }), day]), null, 'has both');
+  const half = { windows: 'success', 'mac-x64': 'success', 'mac-arm64': 'cancelled' };
+  assert.deepEqual(nextStep([run(2, half), day]), { rerun: 2 }, 'one got no Mac');
+  assert.equal(nextStep([run(2, half, { status: 'in_progress' }), day]), null, 'still building');
+  assert.equal(nextStep([run(2, half, { run_attempt: MAX_TRIES }), day]), null, 'gives up');
+  // A second attempt lists the jobs of both.
+  const both = run(2, half, { run_attempt: 2 });
+  both.jobs.push({ name: 'build (mac-arm64)', conclusion: 'success' });
+  assert.equal(nextStep([both]), null, 'got it the second time');
+  assert.equal(nextStep([run(3, { 'macos-15, dist:mac': 'cancelled', 'macos-15-intel, dist:mac': 'success' })]), null, 'an older branch: one Mac makes both');
 });
