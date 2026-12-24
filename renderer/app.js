@@ -4435,11 +4435,11 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
     const models = await pickModels(title, intoNewShow ? newShow() : S.show, data, lib);
     if (!models) return false;
     await bar.step('Placing the lights');
-    const trial = applyPlot(intoNewShow ? newShow() : S.show, data, models), moves = await pickMoves(overlapMoves(trial.show, trial.added));
+    const trial = applyPlot(intoNewShow ? newShow() : S.show, data, models), moves = await pickMoves(overlapMoves(trial.show, trial.added, data));
     if (!moves) return false;
     if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
     const was = JSON.stringify(S.show.stage.set ? S.show.stage.size : 0);
-    const { show, counts } = applyPlot(S.show, data, models), to = new Map(moves.map((m) => [m.id, m.to]));
+    const { show, counts, added, given } = applyPlot(S.show, data, models), to = new Map(moves.map((m) => [m.id, m.to]));
     for (const f of show.fixtures) if (to.has(String(f.id))) [f.universe, f.address] = to.get(String(f.id));
     if (JSON.stringify(show.stage.size) !== was) for (const d of [stageDual, miniDual, fxDual, liveDual]) if (d) d.refit(); // another stage: look at all of it
     mutate(() => {
@@ -4451,7 +4451,7 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
     $('#tabs button[data-tab="stage"]').click();
     stageDual.draw(S.show.fixtures, S.lastFrame, S.show.stage);
     await bar.step('Checking what came in');
-    const brief = briefing(S.show, data, lib, sent, moves, counts.byAddress);
+    const brief = briefing(S.show, data, lib, { sent, moves, byAddress: counts.byAddress, added, given });
     await bar.done();
     showBriefing(title, counts, brief);
     return true;
