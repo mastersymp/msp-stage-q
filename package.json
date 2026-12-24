@@ -1,8 +1,8 @@
 {
   "name": "msp-stageq",
   "productName": "MSP StageQ",
-  "version": "1.13.1",
-  "goVersion": "1.9.2",
+  "version": "1.14.0",
+  "goVersion": "1.9.3",
   "description": "Audio cue playback with DMX lighting synced to the audio playhead",
   "main": "main.js",
   "type": "commonjs",
