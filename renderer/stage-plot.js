@@ -13,6 +13,8 @@ const low = (s) => String(s || '').trim().toLowerCase();
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const uni = (f) => Math.floor(Number(f.universe)) || 1;
+// An address in words: written as 1.119 it reads like a decimal.
+export const inWords = (u, a) => `universe ${u}, address ${a}`;
 const at = (f) => `${uni(f)}.${Number(f.address)}`;
 
 export const isPlot = (data) => !!(data && data.plot && typeof data.plot === 'object' && data.stage && data.stage.set);
@@ -140,7 +142,7 @@ export function applyPlot(show, data, models = new Map()) {
     const s = { shape: pf.stage?.shape || 'par', beam: 1, ...(f.stage || {}) };
     for (const k of isMover(f) ? PLACE : [...PLACE, ...AIM]) { if (pf.stage?.[k] === undefined) delete s[k]; else s[k] = pf.stage[k]; }
     const o = { ...f, stage: s };
-    if (hit.by === 'address' && low(pf.name) !== low(f.name)) counts.byAddress.push({ here: String(f.name), plot: pf.name, at: at(f) });
+    if (hit.by === 'address' && low(pf.name) !== low(f.name)) counts.byAddress.push({ here: String(f.name), plot: pf.name, at: inWords(uni(f), f.address) });
     if (String(pf.id) !== String(f.id)) o.plotId = String(pf.id);
     if (hit.by === 'id' && !auto.has(String(pf.id)) && pf.name) o.name = pf.name;
     placed.set(f, o); counts.matched++;
@@ -168,7 +170,7 @@ export function applyPlot(show, data, models = new Map()) {
 }
 
 const lights = (n) => `${n} light${n === 1 ? '' : 's'}`;
-// Lights matched only because they share an address: "House wash is Dimmer 3 on the plot (1.10)".
+// Lights matched only because they share an address: "House wash is Dimmer 3 on the plot (universe 1, address 10)".
 export const sameLight = (list, n) => list.slice(0, n).map((m) => `${m.here || 'Unnamed'} is ${m.plot || 'unnamed'} on the plot (${m.at})`).join(', ') + (list.length > n ? ` and ${list.length - n} more` : '');
 // What opening it does to the lights, as short sentences.
 export function describeLights(c) {

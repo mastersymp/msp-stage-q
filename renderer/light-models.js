@@ -6,7 +6,7 @@
 import { fixtureChannels, fixtureTypeName, patchConflicts, universeOf } from './engine.js';
 import { describeSet } from './stage-set.js';
 import { knownKind } from './set-mesh.js';
-import { matchLights, tidyPlot, sameLight } from './stage-plot.js';
+import { matchLights, tidyPlot, sameLight, inWords } from './stage-plot.js';
 
 const words = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]+|\d+/g) || [];
 // How people shorten makers' names. Both sides go through this, so either way of writing it matches.
@@ -122,10 +122,10 @@ export function briefing(show, data, lib, sent = contentsOf(data), moves = [], b
     const p = plot.get(id), n = fixtureChannels(f).length, key = JSON.stringify([fixtureTypeName(f), n, plain(f)]);
     seen.add(id);
     if (!groups.has(key)) groups.set(key, { type: plain(f) ? 'No model' : fixtureTypeName(f), n: 0, names: [], channels: n, at: [], fx: f });
-    const g = groups.get(key); g.n++; g.names.push(String(f.name)); g.at.push(`${universeOf(f)}.${f.address}`);
+    const g = groups.get(key); g.n++; g.names.push(String(f.name)); g.at.push([universeOf(f), f.address]);
     if (['x', 'y', 'z'].some((k) => p.stage?.[k] !== undefined && !(Math.abs(Number(p.stage[k]) - Number(f.stage?.[k])) < 0.002))) moved.push(String(f.name));
-    if (auto.has(id)) free.push(`${f.name} (${f.address})`);
-    else if (!shifted.has(String(f.id)) && (universeOf(f) !== universeOf(p) || Number(f.address) !== Math.round(Number(p.address)))) readdressed.push(`${f.name} (${universeOf(f)}.${f.address} here, ${universeOf(p)}.${p.address} on the plot)`);
+    if (auto.has(id)) free.push(`${f.name} (${inWords(universeOf(f), f.address)})`);
+    else if (!shifted.has(String(f.id)) && (universeOf(f) !== universeOf(p) || Number(f.address) !== Math.round(Number(p.address)))) readdressed.push(`${f.name} (${inWords(universeOf(f), f.address)} here; ${inWords(universeOf(p), p.address)} on the plot)`);
     if (f.profile === 'library' && fixtureChannels(p).length !== n && p.profile !== 'library') differ.push(`${f.name} (${n} here, ${fixtureChannels(p).length} on the plot)`);
   }
   const lights = [...groups.values()], bare = lights.filter((g) => g.type === 'No model'), count = (gs) => gs.reduce((n, g) => n + g.n, 0);
@@ -145,7 +145,7 @@ export function briefing(show, data, lib, sent = contentsOf(data), moves = [], b
     add(check, `${g.fx.model.manufacturer} ${g.fx.model.name}: is it in the ${g.channels}-channel mode?`, `${some(g.names)} ${g.n === 1 ? 'is' : 'are'} patched as ${now} with ${chs(g.channels)}. This model can also be set to ${either(others.length > 6 ? [...others.slice(0, 6), 'others'] : others)}. The menu on the light must match.`);
   }
   if (free.length) add(check, `${free.length} light${free.length === 1 ? ' has' : 's have'} no address in StageM`, `StageQ gave ${free.length === 1 ? 'it a free one' : 'them free ones'}: ${some(free)}. Set the same on the ${free.length === 1 ? 'light' : 'lights'}, or change them on the Patch page.`);
-  if (moves.length) add(check, `${moves.length} new light${moves.length === 1 ? '' : 's'} moved to ${moves.length === 1 ? 'a free address' : 'free addresses'}`, `${some(moves.map((m) => `${m.name} (${m.from.join('.')} to ${m.to.join('.')})`), 60)}. Set ${moves.length === 1 ? 'it on the real light' : 'them on the real lights'}, and in StageM.`);
+  if (moves.length) add(check, `${moves.length} new light${moves.length === 1 ? '' : 's'} moved to ${moves.length === 1 ? 'a free address' : 'free addresses'}`, `${some(moves.map((m) => `${m.name} (from ${inWords(...m.from)} to ${m.to[0] === m.from[0] ? `address ${m.to[1]}` : inWords(...m.to)})`), 60)}. Set ${moves.length === 1 ? 'it on the real light' : 'them on the real lights'}, and in StageM.`);
   if (readdressed.length) add(check, 'Addresses differ from the plot', `${some(readdressed)}. StageQ kept your show's.`);
   if (byAddress.length) add(check, `${byAddress.length} light${byAddress.length === 1 ? '' : 's'} matched only by DMX address`, `${sameLight(byAddress, 20)}. If ${byAddress.length === 1 ? 'that is' : 'any of them are'} really two lights, press Undo, change the address in StageM and open the plot again.`);
   if (differ.length) add(check, 'Channel counts differ from the plot', `${some(differ)}. StageQ uses the number here.`);

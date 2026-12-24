@@ -1058,7 +1058,8 @@ body.performing #cuelist .chip.lt { display: none; } /* how many lighting marker
 .plot-dlg fieldset p { flex: 1 0 100%; }
 .plot-dlg label { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1 1 220px; min-width: 0; }
 .plot-dlg select { width: 100%; }
-.plot-dlg .model-note { color: var(--danger); }
+.plot-dlg .model-note { color: var(--muted); }
+.plot-dlg .model-note.differs { color: var(--text); font-weight: 600; }
 .plot-dlg .model-note:empty { display: none; }
 .plot-dlg .row-end { display: flex; justify-content: flex-end; gap: 8px; }
 #plot-progress progress { width: 100%; height: 10px; accent-color: var(--acc); }

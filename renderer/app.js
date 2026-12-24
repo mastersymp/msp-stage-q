@@ -4362,14 +4362,15 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
 async function pickMoves(moves) {
   if (!moves.length) return [];
   const one = moves.length === 1, dlg = document.createElement('dialog');
+  const place = ([u, a]) => `Universe ${u}, address ${a}`;
   dlg.id = 'plot-moves';
   dlg.className = 'plot-dlg';
   dlg.setAttribute('aria-labelledby', 'plot-moves-title');
   dlg.innerHTML = `<form method="dialog">
     <h3 id="plot-moves-title">${one ? 'A new light runs' : `${moves.length} new lights run`} into other DMX channels</h3>
     <p class="muted small">StageQ can move ${one ? 'it to a free address' : 'them to free addresses'}. Then set the new ${one ? 'address on the real light' : 'addresses on the real lights'}, and in StageM. Lights that were already in your show don't change.</p>
-    <div class="model-rows"><table class="patch"><thead><tr><th>New light</th><th>Channels</th><th>On the plot</th><th>Free address</th></tr></thead><tbody>${moves.slice(0, 500).map((m) => `<tr><td>${esc(m.name)}</td><td>${m.channels}</td><td>${m.from.join('.')}</td><td><b>${m.to.join('.')}</b></td></tr>`).join('')}</tbody></table>
-      <p class="muted small">Addresses are written as universe.channel.${moves.length > 500 ? ` ${moves.length - 500} more are not listed.` : ''}</p></div>
+    <div class="model-rows"><table class="patch"><thead><tr><th>New light</th><th>Channels</th><th>On the plot</th><th>Free address</th></tr></thead><tbody>${moves.slice(0, 500).map((m) => `<tr><td>${esc(m.name)}</td><td>${m.channels}</td><td>${place(m.from)}</td><td><b>${place(m.to)}</b></td></tr>`).join('')}</tbody></table>
+      ${moves.length > 500 ? `<p class="muted small">${moves.length - 500} more are not listed.</p>` : ''}</div>
     <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="keep">Keep the plot's</button> <button type="submit" value="move" class="primary">Move to free addresses</button></div>
   </form>`;
   document.body.append(dlg);
@@ -4426,6 +4427,7 @@ async function pickModels(title, show, data, lib) {
   </form>`;
   const note = (el, g) => {
     const f = byKey.get($('[data-pick="model"]', el).value), mode = $('[data-pick="mode"]', el).value, n = f && mode !== '' ? f.modes[mode].c.length : 0;
+    $('.model-note', el).classList.toggle('differs', n > 0 && n !== g.channels);
     $('.model-note', el).textContent = !f ? (g.found.length ? 'The closest matches are at the top of the list.' : 'Not found in the fixture library. Pick it from the list, or leave it.')
       : mode === '' ? 'Pick the mode, or these lights get plain channels.'
         : n > g.channels ? `This mode uses ${n} channels and the plot allows ${g.channels}. If that makes lights overlap, StageQ offers free addresses next.`
@@ -4464,7 +4466,8 @@ function showBriefing(title, counts, b) {
   dlg.id = 'plot-brief';
   dlg.className = 'plot-dlg';
   dlg.setAttribute('aria-labelledby', 'plot-brief-title');
-  const where = (at) => `${at.slice(0, 6).map((x) => (universeCount() > 1 ? x : x.replace(/^1\./, ''))).join(', ')}${at.length > 6 ? '…' : ''}`;
+  // "Universe 1, address 1, 15, 29; universe 2, address 1"
+  const where = (at) => { const first = at.slice(0, 6), by = [...new Set(first.map(([u]) => u))]; return `${by.map((u, i) => `${i ? 'u' : 'U'}niverse ${u}, address ${first.filter((x) => x[0] === u).map((x) => x[1]).join(', ')}`).join('; ')}${at.length > 6 ? '…' : ''}`; };
   const part = (cls, mark, head, rows) => (rows.length ? `<section class="brief ${cls}"><h4><span aria-hidden="true">${mark}</span> ${head}</h4><ul>${rows.slice(0, 40).join('')}</ul></section>` : '');
   const item = (c) => `<li><b>${esc(c.title)}</b> ${esc(c.text)}</li>`;
   dlg.innerHTML = `<form method="dialog">

@@ -82,7 +82,7 @@ test('the briefing says what did not come in, by comparing the show with the fil
   assert.deepEqual(b.bad.map((c) => c.title), ['Lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in", '3 labels, areas or arrows stayed in StageM']);
   assert.match(b.bad[2].text, /^1 light, 1 piece of gear, 1 truss\./);
   assert.deepEqual(b.check.map((c) => c.title), ['1 light has no address in StageM', 'Addresses differ from the plot']);
-  assert.match(b.check[1].text, /C \(1\.90 here, 1\.40 on the plot\)/);
+  assert.match(b.check[1].text, /C \(universe 1, address 90 here; universe 1, address 40 on the plot\)/);
 });
 
 test('the briefing lists the addresses that were moved', () => {
@@ -90,15 +90,15 @@ test('the briefing lists the addresses that were moved', () => {
   assert.deepEqual(moves.map((m) => [m.id, m.from, m.to]), [['b', [1, 15], [1, 26]]]);
   r.show.fixtures[1].address = 26;
   const b = briefing(r.show, p, lib, undefined, moves), c = b.check.find((x) => /moved/.test(x.title));
-  assert.match(c.text, /^B \(1\.15 to 1\.26\)\. Set it on the real light, and in StageM\./);
+  assert.match(c.text, /^B \(from universe 1, address 15 to address 26\)\. Set it on the real light, and in StageM\./);
   assert.ok(!b.check.some((x) => x.title === 'Addresses differ from the plot') && !b.bad.some((x) => x.title === 'Lights share DMX channels'));
 });
 
 test('the question and the briefing name lights matched only by DMX address', () => {
   const p = plot([plain('a', 'Dimmer 3', 10, 4), plain('b', 'Same', 30, 4)], {}), mine = { ...plain('m', 'Mover', 10, 4), ...libraryLight(aura, aura.modes[0]) };
   const r = applyPlot(show(mine, plain('n', 'Same', 30, 4)), p);
-  assert.ok(describeLights(r.counts).includes('One is matched only by DMX address, under another name: Mover is Dimmer 3 on the plot (1.10).'), describeLights(r.counts).join(' '));
-  assert.match(briefing(r.show, p, lib, undefined, [], r.counts.byAddress).check.find((c) => /matched only/.test(c.title)).text, /^Mover is Dimmer 3 on the plot \(1\.10\)\. If that is really two lights/);
+  assert.ok(describeLights(r.counts).includes('One is matched only by DMX address, under another name: Mover is Dimmer 3 on the plot (universe 1, address 10).'), describeLights(r.counts).join(' '));
+  assert.match(briefing(r.show, p, lib, undefined, [], r.counts.byAddress).check.find((c) => /matched only/.test(c.title)).text, /^Mover is Dimmer 3 on the plot \(universe 1, address 10\)\. If that is really two lights/);
   assert.equal(applyPlot(r.show, p).counts.byAddress.length, 0, 'said once: from then on StageQ knows the light');
 });
 
