@@ -165,7 +165,9 @@ class RemoteServer {
   async stop() {
     clearInterval(this.ping);
     if (this.wss) { for (const ws of this.wss.clients) ws.terminate(); this.wss.close(); }
-    if (this.http) await new Promise((r) => this.http.close(() => r()));
+    // Cut every connection too: close() alone waits for ones that never send anything (browsers open
+    // spare ones) or never finish, so the remote would never turn off.
+    if (this.http) await new Promise((r) => { this.http.close(() => r()); this.http.closeAllConnections(); });
     const had = this.running;
     this.http = null; this.wss = null; this.port = 0;
     if (had) { this.log('info', 'remote off'); this.onClients(this.clients()); }
