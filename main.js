@@ -392,8 +392,16 @@ ipcMain.handle('show:confirm-stop', async () => {
   });
   return r.response === 0;
 });
-// The demo or a new show while DMX is going out: it would reach the real lights.
-ipcMain.handle('show:confirm-real-lights', async (_e, { demo, output }) => {
+// Another show while DMX is going out: the demo or a new show would reach the real lights, and any show makes them go dark.
+ipcMain.handle('show:confirm-real-lights', async (_e, { demo, dark, output }) => {
+  if (dark) { // another show, while lights are on
+    const d = await dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Open Show', 'Cancel'], defaultId: 1, cancelId: 1,
+      message: 'Your real lights will go dark. Open the other show?',
+      detail: `DMX is connected (${output}).\n\nThe lights that are on now go dark, and moving heads go to their zero position, until a cue or a Live button in the other show sets them.\n\nTo keep some light on stage, choose Cancel and turn on House lights first. They stay on for the lights in the other show.`,
+    });
+    return d.response === 0;
+  }
   const r = await dialog.showMessageBox(win, {
     type: 'warning', buttons: [demo ? 'Open Demo Show' : 'Make New Show', 'Cancel'], defaultId: 1, cancelId: 1,
     message: demo ? 'The demo will play on your real lights. Open it?' : 'Your real lights will follow the new show. Make one?',

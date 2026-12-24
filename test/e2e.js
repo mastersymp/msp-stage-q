@@ -1,7 +1,8 @@
 // Electron end-to-end smoke test: node_modules/.bin/electron test/e2e.js
 // Loads the real app, adds a generated WAV, builds a look + timeline, plays it,
 // and checks Art-Net output on 127.0.0.1 follows the audio position.
-const { app, BrowserWindow } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow } = electron;
 const path = require('path');
 const fs = require('fs');
 const dgram = require('dgram');
@@ -48,6 +49,10 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 app.setVersion(require('../package.json').version);
 require('../main.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Opening another show while lights are on asks first (checked in test/real-lights.js): carry on here.
+const box = electron.dialog.showMessageBox;
+let askedDark = 0;
+electron.dialog.showMessageBox = async (w, o) => (o.buttons[0] === 'Open Show' ? (askedDark++, { response: 0 }) : box.call(electron.dialog, w, o));
 const results = [];
 const check = (name, ok, info = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name} ${info}`); if (process.env.E2E_LIVE) console.log(results[results.length - 1].slice(0, 160)); };
 
@@ -1538,7 +1543,7 @@ app.whenReady().then(async () => {
       await js(`(() => { const r = [...document.querySelectorAll('#start .sq-row')].find((x) => x.querySelector('.sq-name').textContent === 'My Show'); r.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); })()`);
       await sleep(800);
       const back = await js(`({ open: !document.querySelector('#start').classList.contains('hidden'), path: window.__msp.S.filePath })`);
-      check('double-clicking a recent show opens it', !back.open && back.path === path.join(showDir, 'My Show.stageq'), JSON.stringify(back));
+      check('double-clicking a recent show opens it', askedDark > 0 && !back.open && back.path === path.join(showDir, 'My Show.stageq'), JSON.stringify(back));
     }
     // crash recovery: unsaved changes come back after a restart
     await js(`window.__msp.mutate(() => { window.__msp.S.show.scenes[0].name = 'Unsaved name'; })`);
