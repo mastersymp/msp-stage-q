@@ -40,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.p.outputs.desktop }}
+      builds: ${{ steps.b.outputs.builds }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -56,6 +57,19 @@ jobs:
           else
             echo "desktop=true" >> "$GITHUB_OUTPUT"
           fi
+      # Four Mac builds on different GitHub runner pools. Each one makes BOTH the
+      # Intel and Apple Silicon .dmg; the release uses whichever finishes, because
+      # GitHub's Mac pools often cancel jobs for lack of capacity.
+      # By day hardly any Mac is free, so a pull request then builds for Windows only, and
+      # mac-builds.yml builds it for both in the evening. Main and builds by hand never wait.
+      - id: b
+        run: |
+          mac='{"os":"macos-15-intel","script":"dist:mac"},{"os":"macos-latest","script":"dist:mac"},{"os":"macos-15","script":"dist:mac"},{"os":"macos-26-intel","script":"dist:mac"},'
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "$(node -p "require('./tools/mac-builds').goodHour(new Date())")" = "false" ]; then
+            echo "Hardly any Mac is free at this hour: Windows only for now, Mac this evening"
+            mac=''
+          fi
+          echo "builds=[$mac{\"os\":\"windows-latest\",\"script\":\"dist:win\"}]" >> "$GITHUB_OUTPUT"
 
   build:
     needs: [test, plan]
@@ -63,20 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Four Mac builds on different GitHub runner pools. Each one makes BOTH the
-          # Intel and Apple Silicon .dmg; the release uses whichever finishes, because
-          # GitHub's Mac pools often cancel jobs for lack of capacity.
-          - os: macos-15-intel
-            script: dist:mac
-          - os: macos-latest
-            script: dist:mac
-          - os: macos-15
-            script: dist:mac
-          - os: macos-26-intel
-            script: dist:mac
-          - os: windows-latest
-            script: dist:win
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

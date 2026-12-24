@@ -47,6 +47,8 @@ npm run dist:win   # build .exe installer (on Windows)
 
 Every push to `main` builds both installers in GitHub Actions and publishes them as a GitHub Release named after the `version` in `package.json`. Bump the version to cut a new release.
 
+**Mac builds.** GitHub rarely has a Mac free by day, so a pull request pushed between 4 AM and 5 PM Jamaica time builds for Windows only. `.github/workflows/mac-builds.yml` builds it for both at about 5:45 PM, 8:15 PM, 11:15 PM or 2:15 AM. To build for Mac sooner, run "Build installers" by hand on the branch.
+
 **Test version.** `npm run dist:test` builds "MSP StageQ Test", a separate app that installs beside StageQ, with its own settings and no updates (`tools/test-version.js`). Give a pull request the label `test version` and GitHub builds it for Mac and Windows, without releasing anything.
 
 **Stable and beta.** Every new release is published as a beta (a GitHub pre-release). `channels.json` names the stable version. To make a beta stable, change `stable` to its version and merge to `main`: the same installers become the "latest" release, with no rebuild (`tools/sync-channels.js`).
