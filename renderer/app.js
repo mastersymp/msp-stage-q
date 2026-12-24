@@ -2,7 +2,7 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout,
+  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout, blackoutReach,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
@@ -2937,8 +2937,9 @@ function renderPatch() {
     <h3>Patch</h3>
     <p class="muted small" id="patch-universes">${Array.from({ length: nU }, (_, i) => `Universe ${i + 1}: ${channelsUsed(S.show.fixtures, i + 1)} of 512 channels used`).join(' · ')}
       ${nU < MAX_UNIVERSES ? '<button class="link" id="patch-add-univ">+ Add a universe</button>' : ''}</p>
+    ${darkNote()}
     <table class="patch">
-      <thead><tr><th>Name</th><th>Type</th>${many ? '<th>Universe</th>' : ''}<th>Address</th><th>Uses</th><th>Channels</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Type</th>${many ? '<th>Universe</th>' : ''}<th>Address</th><th>Uses</th><th>Channels</th><th>Goes dark with Blackout</th><th></th></tr></thead>
       <tbody>
       ${S.show.fixtures.map((fx) => `<tr data-fx="${fx.id}">
         <td><input data-pf="name" value="${esc(fx.name)}" /></td>
@@ -2947,8 +2948,9 @@ function renderPatch() {
         <td><input data-pf="address" type="number" min="1" max="512" value="${fx.address}" class="num" /></td>
         <td>${fx.address}–${fx.address + fixtureFootprint(fx) - 1}</td>
         <td class="muted">${fixtureChannels(fx).map(esc).join(', ')}</td>
+        <td>${darkCell(fx)}</td>
         <td><button data-act="edit-ch" class="link">${fx.ranges && Object.keys(fx.ranges).length ? 'Channels ✓' : 'Channels…'}</button> <button data-act="del-fx" class="link">Remove</button></td>
-      </tr>`).join('') || '<tr><td colspan="7" class="muted">No fixtures patched</td></tr>'}
+      </tr>`).join('') || '<tr><td colspan="9" class="muted">No fixtures patched</td></tr>'}
       </tbody>
     </table>
     ${renderChannelEditor()}`;
@@ -2958,6 +2960,35 @@ function renderPatch() {
 // ---------------------------------------------------------------- fixture library (Open Fixture Library data, bundled)
 
 const patchUi = { profile: 'library', q: '', cat: '', key: '', mode: 0, edit: null };
+
+// ---- "Goes dark with Blackout": the person's say for lights whose channels StageQ doesn't know
+// A light that Blackout leaves completely on.
+const staysOn = (fx) => fx.darkOnBlackout !== true && blackoutReach(fx) === 'none';
+// ...because all its channels are plain ("Ch 1"), rather than a hazer, relay or programme with a name.
+const isPlainLight = (fx) => fixtureChannels(fx).every((n) => /^(ch(annel)? ?\d+)?$/i.test(String(n ?? '').trim()));
+
+function darkCell(fx) {
+  const reach = blackoutReach(fx), can = reach === 'none' || reach === 'part', on = reach === 'all' || (can && fx.darkOnBlackout === true);
+  const why = {
+    all: 'StageQ knows how to turn this light off, so Blackout always does.',
+    part: 'Blackout already turns off its brightness and colours, but its other channels, such as built-in programmes, can keep it lit. Tick to set those to 0 too.',
+    none: "StageQ doesn't know what turns this one off, so Blackout leaves it as it is. Tick to set all its channels to 0 in a Blackout (not Pan and Tilt, if they're named). Shift-click to tick several in a row.",
+    never: "None of this one's channels is known to turn it off at 0.",
+  }[reach];
+  return `<label title="${esc(why)}"><input type="checkbox" data-pf="dark" aria-label="Goes dark with Blackout: ${esc(fx.name)}" ${on ? 'checked' : ''} ${can ? '' : 'disabled'} />${reach === 'part' && !on ? ' <span class="muted small">Partly</span>' : ''}</label>`;
+}
+
+function darkNote() {
+  const stay = S.show.fixtures.filter(staysOn), plain = stay.filter(isPlainLight).length;
+  if (!stay.length) return '';
+  const one = stay.length === 1;
+  return `<p class="small" id="patch-dark"><b>Blackout and Panic leave ${stay.length} of these on</b>, because StageQ can't tell what ${one ? 'its' : 'their'} channels do. Tick <b>Goes dark with Blackout</b> for ${one ? 'it if it' : 'each one that'} should turn off. Leave out a moving light with plain channels (it could swing) and a relay (it could cut the power to something).
+    ${plain ? `<button class="link" id="patch-dark-all">Tick ${plain === 1 ? 'the one' : `all ${plain}`} with plain channels</button>` : ''}</p>`;
+}
+
+function setDark(list, on) {
+  mutate(() => { for (const f of list) { if (on) f.darkOnBlackout = true; else delete f.darkOnBlackout; } }, { render: false });
+}
 
 // Fixtures that are the same type as fx (same model/profile and channel list).
 const sameTypeAs = (fx) => S.show.fixtures.filter((f) => fixtureTypeName(f) === fixtureTypeName(fx) && fixtureChannels(f).join('|') === fixtureChannels(fx).join('|'));
@@ -5240,6 +5271,15 @@ function wireEvents() {
       const others = S.show.fixtures.filter((f) => f !== fx);
       const clash = patchConflicts([...others.filter((f) => universeOf(f) === u), { ...fx, universe: u }]).some((c) => c[1] === fx.name || c[0] === fx.name);
       mutate(() => { fx.universe = u; if (clash) fx.address = nextFreeAddress(others, fixtureFootprint(fx), u); }, { render: false });
+    } else if (t.dataset.pf === 'dark') {
+      // Shift-click: the same for every light from the last one clicked to this one
+      const all = S.show.fixtures, to = all.indexOf(fx), last = pp._shift ? all.findIndex((f) => f.id === patchUi.lastDark) : -1;
+      const row = last < 0 ? [fx] : all.slice(Math.min(last, to), Math.max(last, to) + 1);
+      setDark(row.filter((f) => ['none', 'part'].includes(blackoutReach(f))), t.checked);
+      patchUi.lastDark = fx.id;
+      renderPatch();
+      [...pp.querySelectorAll('tr[data-fx]')].find((r) => r.dataset.fx === fx.id)?.querySelector('[data-pf="dark"]').focus(); // so Tab and Space carry on from here
+      return;
     } else if (t.dataset.pf === 'name') mutate(() => { fx.name = t.value; }, { render: false });
     renderPatch();
   });
@@ -5250,6 +5290,14 @@ function wireEvents() {
   });
   pp.addEventListener('click', (e) => {
     const t = e.target;
+    if (t.dataset.pf === 'dark') { pp._shift = e.shiftKey; return; } // the change event that follows doesn't say
+    if (t.id === 'patch-dark-all') {
+      const plain = S.show.fixtures.filter((f) => staysOn(f) && isPlainLight(f));
+      setDark(plain, true);
+      renderPatch();
+      toast(`${plain.length} light${plain.length === 1 ? '' : 's'} will go dark with Blackout. Undo puts ${plain.length === 1 ? 'it' : 'them'} back.`);
+      return;
+    }
     if (t.id === 'rig-save') { saveLightingTemplate(); return; }
     if (t.id === 'patch-dmx') { openSettingsSection('dmx'); return; }
     if (t.id === 'patch-add-univ') { addUniverse(); renderPatch(); return; }

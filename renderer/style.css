@@ -222,7 +222,7 @@ label.live.on { background: #c62828; color: #fff; border-color: #c62828; }
 #patch-panel, #settings-panel { flex: 1; padding: 6px 16px 16px; overflow: auto; display: block; }
 h3 { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 2px; color: var(--ch); margin: 18px 0 10px; }
 .banner.error { background: color-mix(in srgb, var(--danger) 15%, var(--panel)); color: var(--danger); padding: 8px 10px; border-radius: 5px; margin: 10px 0; }
-table.patch input:not(.num) { width: 180px; }
+table.patch input:not(.num, [type=checkbox]) { width: 180px; }
 .settings-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
 #dmx-monitor { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; }
 #dmx-monitor .cell { background: var(--panel2); border-radius: 2px; height: 30px; padding: 2px 3px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }

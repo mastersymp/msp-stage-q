@@ -608,6 +608,36 @@ app.whenReady().then(async () => {
     check('panic turns off library lights with other channel names, and movers hold', po.lit.slice(0, 4).join() === '200,200,200,200' && po.dark.slice(0, 4).join() === '0,0,0,200' && po.dark.slice(10, 13).join() === '200,200,0' && /lights blacked out\. Press B/.test(po.says), JSON.stringify(po));
     po = await panicWith([libBar, { id: 'boPlain', name: 'Plain light', profile: 'custom', address: 420, channels: ['Ch 1', 'Ch 2'] }]);
     check('panic names a light that may still be on', po.dark.slice(20, 22).join() === '200,200' && /May still be on: Plain light$/.test(po.says), JSON.stringify(po));
+    po = await panicWith([{ id: 'boPlain', name: 'Plain light', profile: 'custom', address: 420, channels: ['Ch 1', 'Ch 2'], darkOnBlackout: true }]);
+    check('panic turns off a plain light ticked "Goes dark with Blackout"', po.lit.slice(20, 22).join() === '200,200' && po.dark.slice(20, 22).join() === '0,0' && /lights blacked out\. Press B/.test(po.says), JSON.stringify(po));
+    // The tick on the Patch page: one light, a run with Shift, all the plain ones, and Undo.
+    const tk = await js(`(async () => {
+      const m = window.__msp; window.__tkWas = m.S.show.fixtures;
+      const mk = (i, channels, extra) => ({ id: 'tk' + i, name: 'Light ' + i, profile: 'custom', address: 300 + i * 10, channels, ...extra });
+      m.S.show.fixtures = [mk(1, ['Dimmer', 'Red']), mk(2, ['Ch 1', 'Ch 2']), mk(3, ['Ch 1', 'Ch 2']), mk(4, ['Haze', 'Fan']), mk(5, ['Red', 'Green', 'Blue', 'Mode']), mk(6, ['Ch 1']), mk(7, ['Pan', 'Tilt'])];
+      document.querySelector('#tabs button[data-tab="patch"]').click();
+      const box = (i) => document.querySelector('#patch-panel tr[data-fx="tk' + i + '"] [data-pf="dark"]');
+      const out = { start: [1, 2, 3, 4, 5, 6, 7].map((i) => (box(i).disabled ? 'x' : 'o') + (box(i).checked ? 1 : 0)).join(' '), note: document.querySelector('#patch-dark').textContent };
+      document.querySelector('#patch-dark').scrollIntoView();
+      await new Promise((r) => setTimeout(r, 200));
+      return out;
+    })()`);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/patch-dark.png', img.toPNG()));
+    Object.assign(tk, await js(`(() => {
+      const m = window.__msp, out = {};
+      const box = (i) => document.querySelector('#patch-panel tr[data-fx="tk' + i + '"] [data-pf="dark"]');
+      const ids = () => m.S.show.fixtures.filter((f) => f.darkOnBlackout).map((f) => f.id.slice(2)).join('');
+      const click = (i, shiftKey = false) => box(i).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey }));
+      click(2); out.one = ids(); out.focus = document.activeElement === box(2);
+      click(5, true); out.run = ids();
+      click(5); out.off = ids();
+      document.querySelector('#patch-dark-all').click(); out.all = ids(); out.left = !!document.querySelector('#patch-dark');
+      m.undo(); m.renderPatch(); out.undo = ids();
+      return out;
+    })()`));
+    check('Goes dark with Blackout: ticked on Patch one at a time, in a run, or all plain lights', tk.start === 'x1 o0 o0 o0 o0 o0 x0' && /leave 4 of these on/.test(tk.note) && /all 3 with plain/.test(tk.note)
+      && tk.one === '2' && tk.focus && tk.run === '2345' && tk.off === '234' && tk.all === '2346' && !tk.left && tk.undo === '234', JSON.stringify(tk));
+    await js(`(() => { const m = window.__msp; m.S.show.fixtures = window.__tkWas; m.S.undo.splice(-4); m.S.redo = []; m.S.sceneCache.clear(); m.renderPatch(); })()`);
     await js(`(() => { const m = window.__msp; m.S.sandbox = { held: new Uint8Array(m.S.lastFrame.length).fill(9), toRig: false }; })()`);
     po = await panicWith([libBar]);
     check('panic in the sandbox says the real lights are held', /real lights are still on/.test(po.says) && po.dark[0] === 9, JSON.stringify(po));

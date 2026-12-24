@@ -18,7 +18,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
   - Up to 16 universes, each on its own output (USB and network can be mixed)
   - A constant 40 Hz refresh, plus a 512-channel monitor
 - **SMPTE LTC out.** Pick any output on your audio interface and a frame rate (24, 25, 29.97 DF or 30). Each cue has its own start timecode, and the LTC is rendered sample-locked to the song.
-- **Grand master and blackout.** Both only touch intensity and colour channels (and a shutter, on lights with no dimmer), so movers don't drop.
+- **Grand master and blackout.** Both only touch intensity and colour channels (and a shutter, on lights with no dimmer), so movers don't drop. For lights with plain channels, hazers and relays, tick *Goes dark with Blackout* on the Patch page to have all their channels go to 0 too.
 - **Tablet / phone remote.** Settings → Remote control serves a remote page over WiFi or LAN. Scan the QR code on an iPad, Android tablet or phone to get the cue list, GO, stop, pause, panic and the Live buttons. An 8-number pairing code keeps others out.
 - **Show files** (`.stageq`, JSON; older `.mspshow` files still open) with undo/redo, plus autosave if the app closes unexpectedly.
 - **Demo show.** Open Demo Show (start screen or File menu) opens a short show with songs, a one-universe rig with moving heads and light bars, and lighting already cued, to try StageQ out. It's built by `node tools/build-demo.mjs` from `demo/`. Demo songs by Omar Symister Music, produced by MasterSym Productions (see `demo/README.md`).
