@@ -1,6 +1,6 @@
 // 2D virtual stage: draws every patched fixture with the colour and intensity
 // it is receiving in the live DMX frame, as a front view with beams falling to the floor.
-import { dmxIndex, fixtureChannels, channelRanges } from './engine.js';
+import { dmxIndex, fixtureChannels, channelRanges, lightRole, outputChannels } from './engine.js';
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
 import { drawFront } from './set-front.js';
@@ -27,7 +27,8 @@ export function fixtureLight(fx, frame) {
   const get = (re) => { const i = chs.findIndex((n) => re.test(n)); return i < 0 ? null : frame[dmxIndex(fx, i)] ?? 0; };
   let r = get(/^red( ?1)?$/i), g = get(/^green( ?1)?$/i), b = get(/^blue( ?1)?$/i);
   const w = get(/^(white|warm ?white|cool ?white)$/i), a = get(/^amber$/i), uv = get(/^uv$/i);
-  const dim = get(/^(dimmer|intensity|master)$/i);
+  let dim = get(/^(dimmer|intensity|master)$/i);
+  if (dim === null) { const i = chs.findIndex((n) => lightRole(n) === 'dimmer'); if (i >= 0) dim = frame[dmxIndex(fx, i)] ?? 0; } // "Dimmer Master"
   const hasColour = r !== null || g !== null || b !== null || w !== null || a !== null;
   const plain = !hasColour;
   if (!hasColour) { r = g = b = 255; } // plain dimmer: warm white
@@ -46,6 +47,9 @@ export function fixtureLight(fx, frame) {
       let hi = 0;
       chs.forEach((n, i) => { if (!skip.test(n)) hi = Math.max(hi, frame[dmxIndex(fx, i)] ?? 0); });
       level = fog !== null ? fog / 255 : chs.length === 1 ? hi / 255 : hi > 0 ? 1 : 0;
+      // "Red Master" and the like, or only a shutter: as bright as those are, and dark in a blackout
+      const { scale, off } = outputChannels(fx);
+      if (off.length) { hi = Math.max(0, ...off.map((i) => frame[dmxIndex(fx, i)] ?? 0)); level = scale.length ? hi / 255 : hi > 0 ? 1 : 0; }
     }
   }
   // cyan / magenta / yellow flags take colour out of a white lamp

@@ -1,7 +1,8 @@
 // Electron end-to-end smoke test: node_modules/.bin/electron test/e2e.js
 // Loads the real app, adds a generated WAV, builds a look + timeline, plays it,
 // and checks Art-Net output on 127.0.0.1 follows the audio position.
-const { app, BrowserWindow } = require('electron');
+const electron = require('electron');
+const { app, BrowserWindow } = electron;
 const path = require('path');
 const fs = require('fs');
 const dgram = require('dgram');
@@ -48,6 +49,10 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 app.setVersion(require('../package.json').version);
 require('../main.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Opening another show while lights are on asks first (checked in test/real-lights.js): carry on here.
+const box = electron.dialog.showMessageBox;
+let askedDark = 0;
+electron.dialog.showMessageBox = async (w, o) => (o.buttons[0] === 'Open Show' ? (askedDark++, { response: 0 }) : box.call(electron.dialog, w, o));
 const results = [];
 const check = (name, ok, info = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name} ${info}`); if (process.env.E2E_LIVE) console.log(results[results.length - 1].slice(0, 160)); };
 
@@ -585,6 +590,28 @@ app.whenReady().then(async () => {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'H' });
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'B' });
     await sleep(1300);
+    // Library lights whose channels have other names, as an older show has them saved, and lights Blackout can't turn off.
+    const panicWith = async (fixtures) => {
+      await js(`(() => { const m = window.__msp; m.S.show.fixtures.push(...${JSON.stringify(fixtures)}); m.S.lightSource = { type: 'static' }; m.S.look.fill(200, 399, 440); })()`);
+      await sleep(300);
+      const lit = Array.from(last.slice(399, 440));
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      await sleep(400);
+      const r = { lit, dark: Array.from(last.slice(399, 440)), says: await js(`document.querySelector('#toast').textContent`) };
+      await js(`(() => { const m = window.__msp; document.querySelector('#blackout-btn').click(); m.S.look.fill(0, 399, 440); m.S.show.fixtures.splice(-${fixtures.length}); })()`);
+      await sleep(200);
+      return r;
+    };
+    const libBar = { id: 'boBar', name: 'Old bar', profile: 'library', address: 400, channels: ['Red Master', 'Green Master', 'Blue Master', 'Strobe Master'] };
+    const libSpot = { id: 'boSpot', name: 'Old spot', profile: 'library', address: 410, channels: ['Pan', 'Tilt', 'Shutter'], defaults: { 2: 4 } };
+    let po = await panicWith([libBar, libSpot]);
+    check('panic turns off library lights with other channel names, and movers hold', po.lit.slice(0, 4).join() === '200,200,200,200' && po.dark.slice(0, 4).join() === '0,0,0,200' && po.dark.slice(10, 13).join() === '200,200,0' && /lights blacked out\. Press B/.test(po.says), JSON.stringify(po));
+    po = await panicWith([libBar, { id: 'boPlain', name: 'Plain light', profile: 'custom', address: 420, channels: ['Ch 1', 'Ch 2'] }]);
+    check('panic names a light that may still be on', po.dark.slice(20, 22).join() === '200,200' && /May still be on: Plain light$/.test(po.says), JSON.stringify(po));
+    await js(`(() => { const m = window.__msp; m.S.sandbox = { held: new Uint8Array(m.S.lastFrame.length).fill(9), toRig: false }; })()`);
+    po = await panicWith([libBar]);
+    check('panic in the sandbox says the real lights are held', /real lights are still on/.test(po.says) && po.dark[0] === 9, JSON.stringify(po));
+    await js(`(() => { window.__msp.S.sandbox = null; })()`); await sleep(200);
     const bkFile = await js(`(async () => { await window.__msp.backupNow('test'); return window.msp.backupDir(); })()`);
     const bks = fs.existsSync(bkFile) ? fs.readdirSync(bkFile).filter((f) => f.endsWith('.stageq')) : [];
     check('backup written to disk', bks.length > 0, bks.join(', '));
@@ -1538,7 +1565,7 @@ app.whenReady().then(async () => {
       await js(`(() => { const r = [...document.querySelectorAll('#start .sq-row')].find((x) => x.querySelector('.sq-name').textContent === 'My Show'); r.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); })()`);
       await sleep(800);
       const back = await js(`({ open: !document.querySelector('#start').classList.contains('hidden'), path: window.__msp.S.filePath })`);
-      check('double-clicking a recent show opens it', !back.open && back.path === path.join(showDir, 'My Show.stageq'), JSON.stringify(back));
+      check('double-clicking a recent show opens it', askedDark > 0 && !back.open && back.path === path.join(showDir, 'My Show.stageq'), JSON.stringify(back));
     }
     // crash recovery: unsaved changes come back after a restart
     await js(`window.__msp.mutate(() => { window.__msp.S.show.scenes[0].name = 'Unsaved name'; })`);

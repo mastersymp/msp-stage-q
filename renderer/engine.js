@@ -65,12 +65,117 @@ export function resizeLevels(levels, size) {
   return out;
 }
 
-// Which channel indices (within the fixture) the grand master should scale.
+// The channels effects, brightness lines and the colour tools use as a fixture's brightness. Blackout and
+// the grand master reach more lights than this: see outputChannels.
 export function masterChannels(fx) {
   const chs = fixtureChannels(fx);
   const dim = chs.map((n, i) => (INTENSITY.test(n) ? i : -1)).filter((i) => i >= 0);
   if (dim.length) return dim;
   return chs.map((n, i) => (COLOR.test(n) ? i : -1)).filter((i) => i >= 0);
+}
+
+// ---------------------------------------------------------------- Blackout and grand master
+// What a channel does to the light, worked out from its name, for Blackout and the grand master.
+//
+// Fixtures from the library (and imported ones) don't all call their channels Dimmer, Red, Green...:
+// "Dimmer Master", "Red All Zones", "Layer 2 Blue", "Intensity Left". Saved shows keep those names.
+// Only names that are nothing but a brightness or a colour, plus which part of the light it is, count.
+// "Dimmer Curve", "Strobe Master", "Red Gobo", "Fog Intensity" and "Switch 1" don't.
+
+const COLOUR = /\b(warm ?white|cool ?white|cold ?white|red|green|blue|white|amber|uv|lime|indigo|cyan|magenta|yellow)\b/;
+// Which part of the light: a word, or a number such as 3, 1/4, 1+2, 2v or 2h.
+const PART = /\b(master|all|zones?|emulated|leds?|lasers?|spot|group|layer|pixels?|pars?|derby|background|cent(er|re)|outer|inner|(top|bottom|middle)-(left|right)|left|right|l|r|\d+[vh]?)\b|[\d+/\-\s]+/g;
+
+function read(name) {
+  // "Dimmer / Program Speed" has a second job in some of the light's own modes; the first is what counts.
+  const [first, second] = String(name || '').toLowerCase().split(' / ').map((s) => s.trim());
+  // "Pars / Derby Red" is one name for two parts, not two jobs.
+  const n = second && /^(pars?|derby)$/.test(first) ? second : first;
+  if (/^(dimmer|intensity|master)$/.test(n)) return second ? 'shared' : 'dimmer';
+  const colour = n.match(COLOUR);
+  if (colour) {
+    const rest = n.replace(COLOUR, ' ').replace(/\bintensity\b/, ' ').replace(PART, '');
+    if (!rest) return /^(cyan|magenta|yellow)$/.test(colour[0]) ? 'cmy' : 'colour';
+    return /^(strobe|shutter)$/.test(rest) ? 'closes' : null; // "White Strobe", "Laser Red Shutter"
+  }
+  if (/\b(dimmer|intensity|master)\b/.test(n)) {
+    const part = n.replace(/\b(dimmer|intensity)\b/, ' ');
+    if (part === n && !/\d/.test(n)) return null; // a Master that says nothing about brightness
+    if (part.replace(PART, '')) return null;
+    if (second) return 'shared';
+    return /^\s*(master|all)?\s*$/.test(part) ? 'dimmer' : 'part';
+  }
+  return /^flash light( \d+)? shutter$/.test(n) ? 'closes' : null;
+}
+
+// A damaged show can hold a name of any length, and names are read for every frame in a blackout.
+const shortName = (n) => String(n ?? '').slice(0, 200);
+const known = new Map();
+// 'dimmer'  the whole light's brightness          'part'    the brightness of one part of it
+// 'shared'  a dimmer that is something else in some modes
+// 'colour'  the level of one colour               'cmy'     cyan, magenta or yellow: a level, or a flag in white light
+// 'closes'  a shutter or strobe named after what it opens: 0 is off
+// null      anything else
+export function lightRole(name) {
+  name = shortName(name);
+  let r = known.get(name);
+  if (r === undefined) {
+    if (known.size > 5000) known.clear();
+    known.set(name, r = read(name));
+  }
+  return r;
+}
+
+// Shutters and the like that turn the light off at 0, going by what the fixture says 0 does. Channels
+// that pick a mode or a programme are left alone even when their 0 is off.
+function closesAtZero(fx, name, i) {
+  if (!/^(shutter|strobe|lasers?|.*\bleds?|.*\bcolou?rs)$/i.test(name)) return false;
+  if (/^shutter$/i.test(name) && fx.defaults && fx.defaults[i] > 0) return true; // the library opens it because it's closed at 0
+  const at0 = rangeAt(channelRanges(fx, i), 0);
+  return at0 >= 0 && /^(closed|blackout|dimmer$)/i.test(channelRanges(fx, i)[at0][2]);
+}
+
+// What Blackout and the grand master do to a fixture, as channel indices within it:
+//   scale: what the grand master turns down
+//   off:   what goes to 0 for Blackout, or with the grand master at 0. Empty when StageQ can't tell how
+//          to turn the light off, so it may stay on.
+//   whole: `off` turns off the whole light, whatever its other channels are doing
+// Movement, relays, haze and mode channels are in neither.
+export function outputChannels(fx) {
+  const chs = fixtureChannels(fx).map(shortName);
+  const exact = chs.map((n, i) => (INTENSITY.test(n) ? i : -1)).filter((i) => i >= 0);
+  let scale = exact, off = exact, whole = exact.length > 0;
+  if (!whole) {
+    const at = { dimmer: [], part: [], shared: [], colour: [], cmy: [], closes: [] };
+    chs.forEach((n, i) => { const r = lightRole(n); if (r) at[r].push(i); else if (closesAtZero(fx, n, i)) at.closes.push(i); });
+    // Lights that mix by hue, saturation and value: the value is the brightness.
+    const hsv = ['hue', 'saturation', 'value'].map((c) => chs.findIndex((n) => n.toLowerCase() === c));
+    if (hsv.every((i) => i >= 0)) at.dimmer.push(hsv[2]);
+    // Cyan, magenta and yellow with no other colour are flags in white light: 0 lets it all out.
+    const flags = !at.colour.length && ['cyan', 'magenta', 'yellow'].every((c) => chs.some((n) => n.toLowerCase().startsWith(c)));
+    const colours = flags ? at.colour : at.colour.concat(at.cmy);
+    scale = at.dimmer.length ? at.dimmer : colours.length ? colours.concat(at.part) : at.part.length ? at.part : at.shared;
+    off = [...at.dimmer, ...at.part, ...at.shared, ...colours, ...at.closes];
+    whole = at.dimmer.length > 0 || (at.closes.length > 0 && chs.length === 1) || at.closes.some((i) => /^shutter$/i.test(chs[i]));
+  }
+  // The fine half of a 16-bit dimmer or colour would leave a glimmer.
+  const fine = chs.map((n, i) => (/ fine( \d+)?( \/ .*)?$/i.test(n) ? i : -1)).filter((i) => i >= 0);
+  if (fine.length) {
+    const names = new Set(off.map((i) => chs[i].toLowerCase()));
+    off = off.concat(fine.filter((i) => names.has(chs[i].toLowerCase().replace(/ fine( \d+)?( \/ .*)?$/, ''))));
+  }
+  return { scale, off, whole };
+}
+
+// The fixtures that may still be lit (or running) in `frame`, a frame with Blackout on: the ones Blackout
+// can't turn off, and the ones with a programme of their own going. Position doesn't count.
+export function litInBlackout(fixtures, frame) {
+  return fixtures.filter((fx) => {
+    const { off, whole } = outputChannels(fx), chs = fixtureChannels(fx).map(shortName);
+    if (whole) return chs.some((n, i) => /\blaser/i.test(n) && frame[dmxIndex(fx, i)] > 0); // the dimmer may not cover it
+    return chs.some((n, i) => frame[dmxIndex(fx, i)] > 0 && !/^\(unused\)$|^(pan|tilt)\b|speed|focus|zoom/i.test(n)
+      && (!off.length || /macro|program|preset|\bauto|\bshows?\b|\bmode|function|effect|\bsound|pattern|colou?r/i.test(n)));
+  });
 }
 
 // Returns [[dmxIndex0, value], ...] for every channel the scene sets.
@@ -146,16 +251,14 @@ export function finalizeFrame(look, fixtures, master, blackout) {
       if (a >= 0 && out[a] === 0) out[a] = v;
     }
   }
-  if (blackout) {
-    // Blackout zeroes intensity/colour channels only, so movers don't swing home.
-    for (const fx of fixtures) for (const ci of masterChannels(fx)) {
-      const a = dmxIndex(fx, ci); if (a >= 0) out[a] = 0;
-    }
-    return out;
-  }
-  if (master < 1) {
-    for (const fx of fixtures) for (const ci of masterChannels(fx)) {
-      const a = dmxIndex(fx, ci); if (a >= 0) out[a] = Math.round(out[a] * master);
+  // Both only touch the channels that make light, so movers don't swing home.
+  if (blackout || master < 1) {
+    const dark = blackout || master <= 0;
+    for (const fx of fixtures) {
+      const ch = outputChannels(fx);
+      for (const ci of dark ? ch.off : ch.scale) {
+        const a = dmxIndex(fx, ci); if (a >= 0) out[a] = dark ? 0 : Math.round(out[a] * master);
+      }
     }
   }
   return out;
