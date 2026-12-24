@@ -79,7 +79,8 @@ test('the briefing says what did not come in, by comparing the show with the fil
   p.stage.set.items = [{ id: 'k', kind: 'riser', name: 'Riser' }, { id: 'q', kind: 'hologram', name: 'Hologram' }, 'rubbish'];
   p.stage.trusses = [{ id: 't', x: 0.5 }, 5]; p.stage.backdrop = 'https://example.com/a.png'; p.plot.notes = 3;
   const b = briefing(applyPlot(show({ ...plain('m', 'C', 90, 4), channels: ['Dimmer', 'Red', 'Green', 'Blue'] }), p).show, p, lib);
-  assert.deepEqual(b.bad.map((c) => c.title), ['Lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in", '3 labels, areas or arrows stayed in StageM']);
+  assert.deepEqual(b.bad.map((c) => c.title), ['Lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in"]);
+  assert.equal(b.stays, '3 labels, areas or arrows are only for the drawing, so they stay in StageM.');
   assert.match(b.bad[2].text, /^1 light, 1 piece of gear, 1 truss\./);
   assert.deepEqual(b.check.map((c) => c.title), ['1 light has no address in StageM', 'Addresses differ from the plot']);
   assert.match(b.check[1].text, /C \(universe 1, address 90 here; universe 1, address 40 on the plot\)/);

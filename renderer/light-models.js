@@ -109,7 +109,7 @@ export const contentsOf = (data) => ({
 
 // What the person should know once a plot is open. `show` is the show with the plot in it, `sent` is contentsOf the file.
 // `moves` are the new lights that were given another address (see overlapMoves), `byAddress` the lights applyPlot matched by address alone. Everything here is worked out by comparing the two, not from what opening it was meant to do. Returns
-// { ok: [text], check: [{ title, text }], bad: [{ title, text }], lights: [{ type, n, names, channels, at }] }.
+// { ok: [text], check: [{ title, text }], bad: [{ title, text }], stays (what is meant to stay in StageM, or ''), lights: [{ type, n, names, channels, at }] }.
 export function briefing(show, data, lib, sent = contentsOf(data), moves = [], byAddress = []) {
   const list = (Array.isArray(data.fixtures) ? data.fixtures : []).filter((f) => f && typeof f === 'object');
   const plot = new Map(list.map((f) => [String(f.id), f])), ids = (k) => new Set((Array.isArray(data.plot?.[k]) ? data.plot[k] : []).map(String)), away = ids('notHere'), auto = ids('autoAddress');
@@ -160,6 +160,6 @@ export function briefing(show, data, lib, sent = contentsOf(data), moves = [], b
   if (boxes.length) add(bad, 'Gear shown as plain boxes', `${some(boxes.map((o) => o.name || 'Unnamed'))}. This StageQ has no drawing for ${boxes.length === 1 ? 'it' : 'them'}.`);
   if (sent.picture && !show.stage?.backdrop) add(bad, "The backdrop picture didn't come in", 'Add it again in the Stage page.');
   const notes = Math.round(Number(data.plot?.notes)) || 0;
-  if (notes > 0) add(bad, notes === 1 ? '1 label, area or arrow stayed in StageM' : `${notes} labels, areas or arrows stayed in StageM`, 'They are only for the drawing.');
-  return { ok, check, bad, lights: lights.map(({ fx, ...g }) => g) };
+  const stays = notes > 0 ? `${notes === 1 ? '1 label, area or arrow is only for the drawing, so it stays' : `${notes} labels, areas or arrows are only for the drawing, so they stay`} in StageM.` : '';
+  return { ok, check, bad, stays, lights: lights.map(({ fx, ...g }) => g) };
 }

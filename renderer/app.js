@@ -355,8 +355,7 @@ function undo() {
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
-  markDirty(); renderAll();
-  toast('Undo');
+  afterHistory('Undo');
 }
 function redo() {
   if (!S.redo.length) return;
@@ -365,8 +364,12 @@ function redo() {
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
+  afterHistory('Redo');
+}
+function afterHistory(what) {
   markDirty(); renderAll();
-  toast('Redo');
+  if ($('#tab-stage').classList.contains('active')) renderStage(); // its controls and panel show the stage that came back
+  toast(what);
 }
 
 function updateTitle() {
@@ -4476,6 +4479,7 @@ function showBriefing(title, counts, b) {
       ${part('bad', '✗', "Didn't come in right", b.bad.map(item))}
       ${part('check', '!', 'Check these', b.check.map(item))}
       ${part('ok', '✓', 'Came in correctly', [...b.ok, ...describeLights(counts)].map((x) => `<li>${esc(x)}</li>`))}
+      ${b.stays ? `<p class="muted small">${esc(b.stays)}</p>` : ''}
       ${b.lights.length ? `<table class="patch"><thead><tr><th>Lights on the plot</th><th>Model</th><th>Channels</th><th>DMX start</th></tr></thead><tbody>${b.lights.slice(0, 60).map((g) => `<tr><td>${g.n} × ${esc(g.names.slice(0, 3).join(', '))}${g.names.length > 3 ? '…' : ''}</td><td>${esc(g.type)}</td><td>${g.channels}</td><td>${esc(where(g.at))}</td></tr>`).join('')}</tbody></table>` : ''}
     </div>
     <div class="row-end">${b.lights.length ? '<button type="submit" value="patch">Go to Patch</button>' : ''} <button type="submit" value="ok" class="primary" autofocus>Done</button></div>

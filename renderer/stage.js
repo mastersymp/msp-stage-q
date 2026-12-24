@@ -269,7 +269,7 @@ export class StageView {
       if (!fx.stage) continue;
       const dx = (fx.stage.x - p.x) * W, dy = (fx.stage.y - p.y) * H;
       const d = Math.hypot(dx, dy);
-      if (d < 18 && d < bd) { best = fx; bd = d; }
+      if (d < 18 && (d < bd || (d === bd && nearness(fx) > nearness(best)))) { best = fx; bd = d; } // of two in line, the one drawn in front
     }
     return best;
   }
@@ -481,8 +481,8 @@ export class StageView {
     g.globalCompositeOperation = 'source-over';
     g.font = '10px Figtree, system-ui, sans-serif';
     g.textAlign = 'center';
-    for (const fx of fixtures) {
-      if (!fx.stage) continue;
+    const names = [];
+    for (const fx of fixtures.filter((f) => f.stage).sort((a, b) => nearness(a) - nearness(b))) { // the nearest on top
       const L = fixtureLight(fx, frame);
       const s = fx.stage;
       const x = s.x * W, y = s.y * H;
@@ -492,10 +492,13 @@ export class StageView {
       const top = drawFixtureIcon(g, s.shape || 'par', x, y, lit, edge, isSel ? 2 : 1, mountOf(s, stage) === 'floor', L);
       g.lineWidth = 1;
       if (stage.showLabels !== false) {
-        g.fillStyle = '#9aa3b2';
-        g.fillText(fx.name, x, top - 4);
+        names.push({ text: fx.name, x, y: top - 4, w: g.measureText(fx.name).width });
       }
     }
+    g.fillStyle = '#9aa3b2';
+    g.strokeStyle = 'rgba(12,12,10,0.8)'; g.lineWidth = 3; g.lineJoin = 'round'; // so a truss behind a name doesn't cross it out
+    for (const n of stackNames(names.reverse())) { g.strokeText(n.text, n.x, n.y); g.fillText(n.text, n.x, n.y); }
+    g.lineWidth = 1; g.lineJoin = 'miter';
     this.drawLabels(g, stage, W, H);
     this.drawAimMarkers(g);
     g.textAlign = 'left';
@@ -906,6 +909,24 @@ function paintInAir(g, lt, { haze, realistic, unit, W, H }) {
     }
     default: break;
   }
+}
+
+// How near the audience a light is, for lights that line up seen from the front.
+const nearness = (fx) => Number(fx.stage.z) || 0;
+
+// Names that would print over each other, as on two trusses at one height, go in a pile instead.
+// Each { x (its middle), y (its baseline), w } keeps its place if it can, the first ones first, or moves up a line at a time.
+const NAME_LINE = 12;
+export function stackNames(names) {
+  if (names.length > 400) return names; // too many to read anyway
+  const put = [];
+  for (const n of names) {
+    const hit = (y) => put.some((o) => Math.abs(o.y - y) < NAME_LINE - 1 && Math.abs(o.x - n.x) < (o.w + n.w) / 2 + 2);
+    let y = n.y;
+    for (let i = 0; i < 8 && hit(y) && y - NAME_LINE > 8; i++) y -= NAME_LINE;
+    put.push({ ...n, y });
+  }
+  return put;
 }
 
 function shade(hex, amt) {

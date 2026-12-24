@@ -1725,7 +1725,10 @@ app.whenReady().then(async () => {
         const on = await wait(() => points() > 5000); tick.click(); const off = await wait(() => points() < 1000); tick.click();
         document.querySelector('#stage-canvas-wrap [data-m="2d"]').click(); return { failed: v.failed, on, off }; })()`);
       check('the gear and room are in the 3D view, and can be hidden', !d3.failed && d3.on > 5000 && d3.off < 1000, JSON.stringify(d3));
+      const panel = () => js(`(() => { const t = document.querySelector('#stage-props').textContent; return { plot: /From StageM/.test(t), width: Number(document.querySelector('#stage-props [data-ss="w"]').value) }; })()`), opened = await panel();
       await js(`(() => { const m = window.__msp; for (let i = 0; i < 5 && m.S.show.stage.set; i++) m.undo(); })()`);
+      const undone = await panel();
+      check('the Stage tab shows the old stage after undo', opened.plot && !undone.plot && undone.width !== opened.width, JSON.stringify([opened, undone]));
       check('undo takes the plot out again', await js(`(() => { const s = window.__msp.S.show; return s.fixtures.length === 2 && !s.stage.set && s.fixtures[0].stage.x === 0.5; })()`));
       // Lights whose model was typed in StageM: the person checks the model and picks the mode first.
       const typed = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'stagem-church.stageqlights'), 'utf8')), file = path.join(os.tmpdir(), `msp-models-${process.pid}.stageqlights`);
