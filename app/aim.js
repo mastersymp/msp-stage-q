@@ -6,6 +6,7 @@
 import { fixtureChannels, dmxIndex } from './engine.js';
 import { trussDepthAt } from './truss.js';
 import { typeOf } from './looks.js';
+import { setOf, insidePoly, backWallZ } from './stage-set.js';
 
 export const DEFAULT_SIZE = { w: 12, d: 8, h: 6 };
 export const DEFAULT_PAN = 540;
@@ -132,8 +133,15 @@ export function beamHit(pos, dir, stage) {
   const S = stageSize(stage);
   let t = Infinity, surface = 'air';
   const tryPlane = (tt, name) => { if (tt > 1e-4 && tt < t) { t = tt; surface = name; } };
-  if (dir[1] < -1e-6) tryPlane(-pos[1] / dir[1], 'floor');
-  if (dir[2] < -1e-6) tryPlane(-pos[2] / dir[2], 'wall');
+  // With a stage set the deck has its real shape: past its edge, light lands on the lower audience floor.
+  const set = setOf(stage), back = backWallZ(stage);
+  if (dir[1] < -1e-6) {
+    const tf = -pos[1] / dir[1];
+    if (set && !insidePoly(pos[0] + dir[0] * tf, pos[2] + dir[2] * tf, set.deck.pts)) tryPlane((-set.deck.h - pos[1]) / dir[1], 'audience');
+    else tryPlane(tf, 'floor');
+  }
+  if (back !== null && dir[2] < -1e-6) tryPlane((back - pos[2]) / dir[2], 'wall');
+  else if (dir[2] < -1e-6) tryPlane((-8 - pos[2]) / dir[2], 'air');
   if (dir[1] > 1e-6) tryPlane((S.h * 1.25 - pos[1]) / dir[1], 'air');
   if (Math.abs(dir[0]) > 1e-6) tryPlane(((dir[0] > 0 ? 1 : -1) * S.w * 0.75 - pos[0]) / dir[0], 'air');
   if (dir[2] > 1e-6) tryPlane((S.d + 8 - pos[2]) / dir[2], 'air');

@@ -1,8 +1,9 @@
 // 2D virtual stage: draws every patched fixture with the colour and intensity
 // it is receiving in the live DMX frame, as a front view with beams falling to the floor.
-import { dmxIndex, fixtureChannels, channelRanges } from './engine.js';
+import { dmxIndex, fixtureChannels, channelRanges, lightRole, outputChannels } from './engine.js';
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
+import { drawFront } from './set-front.js';
 
 import { SHAPES, guessType, lookKind, drawGobo, goboIndex, rayAngles, DERBY_COLOURS, LASER_COLOURS } from './looks.js';
 export { SHAPES };
@@ -26,7 +27,8 @@ export function fixtureLight(fx, frame) {
   const get = (re) => { const i = chs.findIndex((n) => re.test(n)); return i < 0 ? null : frame[dmxIndex(fx, i)] ?? 0; };
   let r = get(/^red( ?1)?$/i), g = get(/^green( ?1)?$/i), b = get(/^blue( ?1)?$/i);
   const w = get(/^(white|warm ?white|cool ?white)$/i), a = get(/^amber$/i), uv = get(/^uv$/i);
-  const dim = get(/^(dimmer|intensity|master)$/i);
+  let dim = get(/^(dimmer|intensity|master)$/i);
+  if (dim === null) { const i = chs.findIndex((n) => lightRole(n) === 'dimmer'); if (i >= 0) dim = frame[dmxIndex(fx, i)] ?? 0; } // "Dimmer Master"
   const hasColour = r !== null || g !== null || b !== null || w !== null || a !== null;
   const plain = !hasColour;
   if (!hasColour) { r = g = b = 255; } // plain dimmer: warm white
@@ -45,6 +47,9 @@ export function fixtureLight(fx, frame) {
       let hi = 0;
       chs.forEach((n, i) => { if (!skip.test(n)) hi = Math.max(hi, frame[dmxIndex(fx, i)] ?? 0); });
       level = fog !== null ? fog / 255 : chs.length === 1 ? hi / 255 : hi > 0 ? 1 : 0;
+      // "Red Master" and the like, or only a shutter: as bright as those are, and dark in a blackout
+      const { scale, off } = outputChannels(fx);
+      if (off.length) { hi = Math.max(0, ...off.map((i) => frame[dmxIndex(fx, i)] ?? 0)); level = scale.length ? hi / 255 : hi > 0 ? 1 : 0; }
     }
   }
   // cyan / magenta / yellow flags take colour out of a white lamp
@@ -268,7 +273,7 @@ export class StageView {
       if (!fx.stage) continue;
       const dx = (fx.stage.x - p.x) * W, dy = (fx.stage.y - p.y) * H;
       const d = Math.hypot(dx, dy);
-      if (d < 18 && d < bd) { best = fx; bd = d; }
+      if (d < 18 && (d < bd || (d === bd && nearness(fx) > nearness(best)))) { best = fx; bd = d; } // of two in line, the one drawn in front
     }
     return best;
   }
@@ -467,6 +472,8 @@ export class StageView {
       if (L.intensity > 0.01) lights.push(geo);
     }
     if (realistic) this.lightSet(g, lights, stage, W, H, floorY, unit);
+    drawFront(g, stage, W, H, floorY, this.setLayers || (this.setLayers = []), realistic ? this._lm : null);
+    this.drawStands(g, fixtures, stage, W, H, floorY);
     this.drawTrusses(g, stage);
 
     // beams, haze, glows (additive)
@@ -478,8 +485,8 @@ export class StageView {
     g.globalCompositeOperation = 'source-over';
     g.font = '10px Figtree, system-ui, sans-serif';
     g.textAlign = 'center';
-    for (const fx of fixtures) {
-      if (!fx.stage) continue;
+    const names = [];
+    for (const fx of fixtures.filter((f) => f.stage).sort((a, b) => nearness(a) - nearness(b))) { // the nearest on top
       const L = fixtureLight(fx, frame);
       const s = fx.stage;
       const x = s.x * W, y = s.y * H;
@@ -489,10 +496,13 @@ export class StageView {
       const top = drawFixtureIcon(g, s.shape || 'par', x, y, lit, edge, isSel ? 2 : 1, mountOf(s, stage) === 'floor', L);
       g.lineWidth = 1;
       if (stage.showLabels !== false) {
-        g.fillStyle = '#9aa3b2';
-        g.fillText(fx.name, x, top - 4);
+        names.push({ text: fx.name, x, y: top - 4, w: g.measureText(fx.name).width });
       }
     }
+    g.fillStyle = '#9aa3b2';
+    g.strokeStyle = 'rgba(12,12,10,0.8)'; g.lineWidth = 3; g.lineJoin = 'round'; // so a truss behind a name doesn't cross it out
+    for (const n of stackNames(names.reverse())) { g.strokeText(n.text, n.x, n.y); g.fillText(n.text, n.x, n.y); }
+    g.lineWidth = 1; g.lineJoin = 'miter';
     this.drawLabels(g, stage, W, H);
     this.drawAimMarkers(g);
     g.textAlign = 'left';
@@ -531,7 +541,7 @@ function beamGeometry(fx, L, W, H, floorY, stage) {
   const hit = beamHit(pos, dir, stage);
   const E = hit.point;
   let ex = (E[0] / S.w + 0.5) * W, ey;
-  if (hit.surface === 'floor' || hit.surface === 'audience') ey = floorY + Math.min(1.08, E[2] / S.d) * (H - floorY);
+  if (hit.surface === 'floor' || hit.surface === 'audience') ey = floorY + Math.max(0, Math.min(1.08, E[2] / S.d)) * (H - floorY);
   else if (hit.surface === 'wall') ey = floorY * (1 - E[1] / S.h);
   else { ex = x + ((E[0] - pos[0]) / S.w) * W; ey = y - ((E[1] - pos[1]) / S.h) * floorY + ((E[2] - pos[2]) / S.d) * (H - floorY); }
   let dx = ex - x, dy = ey - y;
@@ -905,6 +915,24 @@ function paintInAir(g, lt, { haze, realistic, unit, W, H }) {
   }
 }
 
+// How near the audience a light is, for lights that line up seen from the front.
+const nearness = (fx) => Number(fx.stage.z) || 0;
+
+// Names that would print over each other, as on two trusses at one height, go in a pile instead.
+// Each { x (its middle), y (its baseline), w } keeps its place if it can, the first ones first, or moves up a line at a time.
+const NAME_LINE = 12;
+export function stackNames(names) {
+  if (names.length > 400) return names; // too many to read anyway
+  const put = [];
+  for (const n of names) {
+    const hit = (y) => put.some((o) => Math.abs(o.y - y) < NAME_LINE - 1 && Math.abs(o.x - n.x) < (o.w + n.w) / 2 + 2);
+    let y = n.y;
+    for (let i = 0; i < 8 && hit(y) && y - NAME_LINE > 8; i++) y -= NAME_LINE;
+    put.push({ ...n, y });
+  }
+  return put;
+}
+
 function shade(hex, amt) {
   const n = parseInt((hex || '#000000').slice(1), 16);
   const f = (v) => Math.max(0, Math.min(255, v + amt));
@@ -942,6 +970,17 @@ function lattice(g, a, b, th, type, col) {
   }
   g.stroke();
 }
+
+// The stands of lights that stand on one (StageM's "Stand" mount).
+StageView.prototype.drawStands = function drawStands(g, fixtures, stage, W, H, floorY) {
+  g.save(); g.strokeStyle = '#6d7583'; g.lineWidth = 2;
+  for (const fx of fixtures) {
+    if (!fx.stage || !fx.stage.stand) continue;
+    const S = stageSize(stage), p = fixturePos(fx, stage), x = fx.stage.x * W, y = fx.stage.y * H, foot = Math.min(H - 2, y + (p[1] / S.h) * floorY), r = (0.4 / S.w) * W;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x, foot); g.moveTo(x - r, foot); g.lineTo(x, foot - r); g.lineTo(x + r, foot); g.stroke();
+  }
+  g.restore();
+};
 
 StageView.prototype.drawTrusses = function drawTrusses(g, stage) {
   const list = stage.trusses || [];
