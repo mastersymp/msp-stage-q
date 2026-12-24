@@ -170,6 +170,15 @@ app.whenReady().then(async () => {
       check(`a cue started while choosing a file (${cmd}): asks before opening`, w.length === 1 && lit().dmx === '1:255' && await js(`window.__msp.S.filePath`) === nextShow, { w: w.length, dmx: lit().dmx });
     }
 
+    // A StageM plot as a new show: the same warning, and DMX stays connected.
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, 'fixtures', 'stagem-church.stageqlights')] });
+    await mine('artnet'); const own = await state();
+    w = await menu('new-from-rig'); s = await state();
+    check('DMX connected: a new show from a StageM plot warns, and Cancel changes nothing', w.length === 1 && JSON.stringify(s) === JSON.stringify(own) && await rig() === 'par:1', { w, s, own });
+    w = await menu('new-from-rig', 'Make New Show'); await sleep(2500); s = await state();
+    await js(`document.querySelector('#plot-brief .primary').click()`); packets = 0; await sleep(700);
+    check('carry on: the plot opens in a new show, with DMX still connected and shown', w.length === 1 && s.green && s.outs.join() === 'artnet:0,artnet:1' && packets > 10 && await js(`window.__msp.S.show.fixtures.length === 20 && !!window.__msp.S.show.stage.set`), { s, packets, rig: await rig() });
+
     await js(`window.__msp.S.dmxMenuOut = 0; document.querySelector('#outstatus').click()`); await sleep(500);
     await js(`document.querySelector('#dmx-menu [data-act="disconnect"]').click()`); await sleep(500);
     w = await menu('open-demo'); s = await state(); packets = 0; await sleep(700);

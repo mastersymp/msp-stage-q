@@ -7,6 +7,9 @@ import * as T from './vendor/three.min.js';
 import { fixtureLight, sectionLights, sectionGroups, sectionCount, DEFAULT_STAGE } from './stage.js';
 import { trussEnds, trussCentre } from './truss.js';
 import { fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, mountOf, panTiltDegrees, isMover } from './aim.js';
+import { setOf, setId, backWallZ, polyBox, houseFloor } from './stage-set.js';
+import { buildSet, deckTop, screens } from './set-mesh.js';
+import { paintScreen } from './set-front.js';
 import { typeOf, lookKind, isMoverType, drawGobo, rayAngles, DERBY_COLOURS, LASER_COLOURS } from './looks.js';
 
 const MAX_SPOTS = 12;   // real spotlights (the rest get a painted pool)
@@ -181,6 +184,16 @@ function loadImage(src) {
   return img.complete && img.naturalWidth ? img : null;
 }
 
+// Triangles from set-mesh.js as a three.js shape.
+function trisGeometry(t) {
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(t.pos, 3));
+  geo.setAttribute('normal', new T.Float32BufferAttribute(t.nor, 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(t.col, 3));
+  if (t.uv.length) geo.setAttribute('uv', new T.Float32BufferAttribute(t.uv, 2));
+  return geo;
+}
+
 export class Stage3D {
   constructor(canvas, { editable = false, onSelect, onMove, onAim, key = '' } = {}) {
     this.canvas = canvas;
@@ -208,8 +221,13 @@ export class Stage3D {
 
   // ---------------------------------------------------------------- camera
   defaultCam() {
-    const S = stageSize(this.stage || DEFAULT_STAGE);
-    return { theta: 0, phi: 1.28, r: Math.max(S.w, S.d) * 1.02, t: [0, S.h * 0.36, S.d * 0.5] };
+    const S = stageSize(this.stage || DEFAULT_STAGE), set = setOf(this.stage), r = Math.max(S.w, S.d) * 1.02, y = S.h * 0.36, z = S.d * 0.5;
+    let phi = 1.28;
+    if (set) { // over the heads of a raked audience, not under its floor
+      const over = houseFloor(set, z + r * Math.sin(phi)) + 3 - y;
+      phi = Math.min(phi, Math.acos(Math.max(0, Math.min(0.9, over / r))));
+    }
+    return { theta: 0, phi, r, t: [0, y, z] };
   }
   loadCam() {
     try { const c = JSON.parse(localStorage.getItem(`msp-3d-cam-${this.key}`) || 'null'); if (c && Number.isFinite(c.r)) return c; } catch { /* */ }
@@ -256,9 +274,9 @@ export class Stage3D {
   }
 
   buildSet(stage) {
-    const S = stageSize(stage);
+    const S = stageSize(stage), set = setOf(stage);
     const img = loadImage(stage.backdrop);
-    const key = `${S.w}|${S.d}|${S.h}|${stage.wall}|${stage.floorTone}|${stage.background}|${img ? stage.backdrop.length : 0}`;
+    const key = `${S.w}|${S.d}|${S.h}|${stage.wall}|${stage.floorTone}|${stage.background}|${img ? stage.backdrop.length : 0}|${setId(set)}`;
     if (key === this.setKey) return;
     this.setKey = key;
     for (const o of [...this.setGroup.children]) { this.setGroup.remove(o); o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }
@@ -270,15 +288,17 @@ export class Stage3D {
       this.floorLm = new T.CanvasTexture(c);
     }
     floorMat.lightMap = this.floorLm; floorMat.lightMapIntensity = 2.4;
-    const floor = new T.Mesh(new T.PlaneGeometry(S.w, S.d), floorMat);
-    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, S.d / 2);
+    let floor;
+    if (set) floor = new T.Mesh(trisGeometry(deckTop(set, S)), floorMat); // the deck's real shape
+    else { floor = new T.Mesh(new T.PlaneGeometry(S.w, S.d), floorMat); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, S.d / 2); }
     this.setGroup.add(floor);
+    if (set) this.addSet(set);
     // the room in front of the stage (audience), a little lower and darker
     const house = new T.Mesh(new T.PlaneGeometry(S.w * 3, 24), new T.MeshStandardMaterial({ color: 0x15161a, roughness: 1 }));
     house.rotation.x = -Math.PI / 2; house.position.set(0, -0.9, S.d + 12);
-    this.setGroup.add(house);
+    if (!set) this.setGroup.add(house);
     const lip = new T.Mesh(new T.PlaneGeometry(S.w, 0.9), new T.MeshStandardMaterial({ color: 0x111215, roughness: 1 }));
-    lip.position.set(0, -0.45, S.d); this.setGroup.add(lip);
+    lip.position.set(0, -0.45, S.d); if (!set) this.setGroup.add(lip);
     let wallMat;
     if (img) {
       const tex = new T.Texture(img); tex.colorSpace = T.SRGBColorSpace; tex.needsUpdate = true;
@@ -295,12 +315,16 @@ export class Stage3D {
     }
     wallMat.lightMap = this.wallLm;
     wallMat.lightMapIntensity = 4.5;
-    const wall = new T.Mesh(new T.PlaneGeometry(S.w, S.h), wallMat);
-    wall.position.set(0, S.h / 2, 0); this.setGroup.add(wall);
+    // In a StageM room the backdrop is the room's own back wall; a backdrop picture stays stage-sized, in front of it.
+    const backZ = backWallZ(stage), wide = set && set.room.walls && set.room.pts && !img ? polyBox(set.room.pts) : null;
+    const F = this.wallFrame = wide ? { x: wide.x0, w: wide.x1 - wide.x0, y: -set.deck.h, h: set.room.top + set.deck.h } : { x: -S.w / 2, w: S.w, y: 0, h: S.h };
+    const wall = new T.Mesh(new T.PlaneGeometry(F.w, F.h), wallMat);
+    wall.position.set(F.x + F.w / 2, F.y + F.h / 2, (backZ || 0) + (set ? 0.01 : 0));
+    wall.visible = backZ !== null; this.setGroup.add(wall);
     // black masking at the sides. It carries on past the front of the stage, along the audience
     // floor, so in a wide panel the room reaches both edges of the picture.
     const legLen = S.d + 24;
-    for (const sx of [-1, 1]) { // one-sided, so you can see in when you orbit round the side
+    for (const sx of set ? [] : [-1, 1]) { // one-sided, so you can see in when you orbit round the side
       const leg = new T.Mesh(new T.PlaneGeometry(legLen, S.h * 1.1), new T.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 1 }));
       leg.rotation.y = -sx * Math.PI / 2; leg.position.set(sx * S.w / 2, S.h * 0.55, legLen / 2);
       this.setGroup.add(leg);
@@ -310,8 +334,21 @@ export class Stage3D {
     this.wallTint = img ? new T.Color(0.85, 0.85, 0.85) : new T.Color(stage.wall || DEFAULT_STAGE.wall);
   }
 
+  // The gear, room and steps of a StageM plot: one mesh, plus a picture for each LED wall and screen.
+  addSet(set) {
+    const gear = new T.Mesh(trisGeometry(buildSet(set)), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.05 }));
+    this.setGroup.add(gear);
+    for (const s of screens(set).slice(0, 40)) {
+      const c = document.createElement('canvas'); c.width = 512; c.height = Math.max(16, Math.min(1024, Math.round((512 * s.h) / s.w)));
+      paintScreen(c.getContext('2d'), 0, 0, c.width, c.height, s.o.name, s.o.kind !== 'ledwall');
+      const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace;
+      const m = new T.Mesh(new T.PlaneGeometry(s.w, s.h), new T.MeshBasicMaterial({ map: tex }));
+      m.position.set(s.x, s.y, s.z); m.rotation.y = s.turn; this.setGroup.add(m);
+    }
+  }
+
   buildFixtures(fixtures, stage) {
-    const key = fixtures.map((f) => f.stage ? `${f.id}:${f.stage.shape}:${sectionCount(f)}:${f.name}:${mountOf(f.stage, stage)}:${f.stage.y.toFixed(3)}:${(f.stage.z ?? '').toString()}:${f.stage.x.toFixed(3)}` : '').join('|') + `|${stage.showLabels !== false}|${JSON.stringify(stage.size || {})}|${JSON.stringify(stage.trusses || [])}|${stage.floor}`;
+    const key = fixtures.map((f) => f.stage ? `${f.stage.stand ? 's' : ''}${f.id}:${f.stage.shape}:${sectionCount(f)}:${f.name}:${mountOf(f.stage, stage)}:${f.stage.y.toFixed(3)}:${(f.stage.z ?? '').toString()}:${f.stage.x.toFixed(3)}` : '').join('|') + `|${stage.showLabels !== false}|${JSON.stringify(stage.size || {})}|${JSON.stringify(stage.trusses || [])}|${stage.floor}`;
     if (key === this.fxKey) return;
     this.fxKey = key;
     for (const o of [...this.fxGroup.children]) { o.traverse((m) => { if (m.userData.dispose) m.geometry.dispose(); }); this.fxGroup.remove(o); }
@@ -323,6 +360,12 @@ export class Stage3D {
       const it = this.makeFixture(fx, labels);
       this.items.set(fx.id, it);
       this.fxGroup.add(it.root);
+      if (fx.stage.stand) { // on a stand: a pole and three legs down to the floor
+        const [x, y, z] = fixturePos(fx, stage);
+        const bar = (a, b) => { const A = new T.Vector3(...a), B = new T.Vector3(...b), m = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, Math.max(0.01, A.distanceTo(B)), 8), this.bodyMat); m.position.copy(A).add(B).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(UP, B.sub(A).normalize()); m.userData.dispose = true; this.fxGroup.add(m); };
+        bar([x, y, z], [x, 0, z]);
+        for (let i = 0; i < 3; i++) bar([x, 0.45, z], [x + Math.cos(i * 2.094) * 0.42, 0, z + Math.sin(i * 2.094) * 0.42]);
+      }
     }
     const trusses = Array.isArray(stage.trusses) ? stage.trusses : [];
     for (const t of trusses) this.fxGroup.add(this.makeTruss(t, stage));
@@ -741,7 +784,8 @@ export class Stage3D {
     const g = soft.g;
     const W = c.width, H = c.height, S = stageSize(stage);
     if (stage.realistic !== false) {
-      const X = (x) => (x / S.w + 0.5) * W, Y = (y) => (1 - y / S.h) * H, R = (m) => (m / S.w) * W;
+      const B = this.wallFrame || { x: -S.w / 2, w: S.w, y: 0, h: S.h };
+      const X = (x) => ((x - B.x) / B.w) * W, Y = (y) => (1 - (y - B.y) / B.h) * H, R = (m) => (m / B.w) * W;
       for (const l of lit) {
         const rgb = `${Math.round(l.col.r * 255)},${Math.round(l.col.g * 255)},${Math.round(l.col.b * 255)}`;
         const c0 = (a) => `rgba(${rgb},${Math.max(0, Math.min(1, a))})`;
@@ -774,9 +818,9 @@ export class Stage3D {
           const bI = l.I / (1 + E.z * 0.35);
           const br = Math.max(R(2.2), R(l.rad) * 3.2);
           const bx = X(E.x);
-          const b = g.createRadialGradient(bx, H, 0, bx, H, br);
+          const b = g.createRadialGradient(bx, Y(0), 0, bx, Y(0), br);
           b.addColorStop(0, c0(0.6 * bI)); b.addColorStop(1, c0(0));
-          g.fillStyle = b; g.beginPath(); g.arc(bx, H, br, 0, Math.PI * 2); g.fill();
+          g.fillStyle = b; g.beginPath(); g.arc(bx, Y(0), br, 0, Math.PI * 2); g.fill();
         }
         // a beam that hits the wall: a bright, soft-edged spot
         if (l.surface === 'wall') {

@@ -29,6 +29,9 @@ import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
+import { isPlot, applyPlot, overlapMoves, describeLights, describePlot } from './stage-plot.js';
+import { modelsToPick, libraryLight, briefing, contentsOf } from './light-models.js';
+import { tidySet, describeSet, colour } from './stage-set.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
@@ -352,8 +355,7 @@ function undo() {
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
-  markDirty(); renderAll();
-  toast('Undo');
+  afterHistory('Undo');
 }
 function redo() {
   if (!S.redo.length) return;
@@ -362,14 +364,18 @@ function redo() {
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
+  afterHistory('Redo');
+}
+function afterHistory(what) {
   markDirty(); renderAll();
-  toast('Redo');
+  if ($('#tab-stage').classList.contains('active')) renderStage(); // its controls and panel show the stage that came back
+  toast(what);
 }
 
 function updateTitle() {
   const name = S.filePath ? stripExt(basename(S.filePath)) : (S.show.name || 'Untitled show');
   // e.g. "test (edited) — MSP StageQ 0.13.1"
-  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
+  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : window.msp.test ? 'MSP StageQ Test' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
   $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
 }
 
@@ -4127,7 +4133,7 @@ function loadShowData(data, filePath) {
   data = tidyShow(data);
   stopAll(0);
   const base = newShow();
-  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: { ...DEFAULT_STAGE, ...(data.stage || {}), trusses: Array.isArray(data.stage?.trusses) ? data.stage.trusses : [], labels: Array.isArray(data.stage?.labels) ? data.stage.labels : [] }, settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
+  S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: cleanStage(data.stage), settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
   // Shows from before the button grid: every button touched its neighbours, so don't make them take turns.
   if (data.live && data.live.touchExclusive === undefined && (data.live.buttons || []).length > 1) S.show.live.touchExclusive = false;
   layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
@@ -4385,17 +4391,209 @@ async function saveLightingTemplate() {
   toast(`Saved lighting template ${basename(r.path)} (${describeTemplate({ fixtures: tpl.fixtures.length, scenes: tpl.scenes.length, chases: tpl.chases.length, effects: tpl.effects.length, buttons: (tpl.live.buttons || []).length })})`);
 }
 
-async function loadLightingTemplate(intoNewShow = false) {
+// The stage of a show or template as the views want it.
+const cleanStage = (stage) => ({
+  ...DEFAULT_STAGE, ...(stage || {}),
+  trusses: Array.isArray(stage?.trusses) ? stage.trusses : [], labels: Array.isArray(stage?.labels) ? stage.labels : [],
+  ...(stage?.set ? { set: tidySet(stage.set) } : {}),
+  // A damaged colour would stop the stage views from drawing.
+  ...Object.fromEntries(['background', 'wall', 'floorTone'].map((k) => [k, colour(stage?.[k]) || DEFAULT_STAGE[k]])),
+});
+
+// A whole StageM plot: the gear and room, and where the lights are. Unlike a template it keeps
+// the show's own lights (see stage-plot.js), so cues, looks and automation go on working.
+async function openPlot(data, name, intoNewShow, sent, keep = null) {
+  const title = String(data.plot.name || name).slice(0, 80), bar = plotProgress(title, 5);
+  try {
+    await bar.step('Reading the plot');
+    const plan = applyPlot(intoNewShow ? newShow() : S.show, data);
+    if (!plan.show.stage.set) { toast('This StageM plot is damaged (no stage in it).', 'error'); return false; }
+    if (!intoNewShow && (hasLighting(S.show) || S.show.stage.set)) {
+      const spread = plan.counts.added ? S.show.effects.filter((e) => !(e.fixtures || []).length).length : 0; // effects with no lights picked run on all of them
+      const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.",
+        ...(spread ? [`${spread} effect${spread === 1 ? ' runs' : 's run'} on all lights, so ${spread === 1 ? 'it' : 'they'} will spread over the new ones too and look different. To prevent that, choose the lights for ${spread === 1 ? 'it' : 'them'} on the Scenes & FX page first.`] : []), '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
+      if (!(await window.msp.confirmRigReplace(title, '', detail))) return false;
+    }
+    await bar.step("Looking up the lights' models");
+    const lib = await loadFixtureLib();
+    const models = await pickModels(title, intoNewShow ? newShow() : S.show, data, lib);
+    if (!models) return false;
+    await bar.step('Placing the lights');
+    const trial = applyPlot(intoNewShow ? newShow() : S.show, data, models), moves = await pickMoves(overlapMoves(trial.show, trial.added));
+    if (!moves) return false;
+    if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
+    const was = JSON.stringify(S.show.stage.set ? S.show.stage.size : 0);
+    const { show, counts } = applyPlot(S.show, data, models), to = new Map(moves.map((m) => [m.id, m.to]));
+    for (const f of show.fixtures) if (to.has(String(f.id))) [f.universe, f.address] = to.get(String(f.id));
+    if (JSON.stringify(show.stage.size) !== was) for (const d of [stageDual, miniDual, fxDual, liveDual]) if (d) d.refit(); // another stage: look at all of it
+    mutate(() => {
+      S.show = { ...show, stage: cleanStage(show.stage) };
+      stageSelected = null; // what's on from the Live page stays on: its lights and looks are still here
+    }, { noUndo: intoNewShow });
+    if (intoNewShow) { S.undo = []; S.redo = []; }
+    await bar.step(stageDual.mode === '3d' ? 'Building the stage in 3D' : 'Drawing the stage');
+    $('#tabs button[data-tab="stage"]').click();
+    stageDual.draw(S.show.fixtures, S.lastFrame, S.show.stage);
+    await bar.step('Checking what came in');
+    const brief = briefing(S.show, data, lib, sent, moves, counts.byAddress);
+    await bar.done();
+    showBriefing(title, counts, brief);
+    return true;
+  } finally { bar.close(); }
+}
+
+// New lights that run into another light's channels, often because the mode picked is longer than the plot allowed.
+// Returns the moves to make (none, if the person keeps the plot's addresses), or null to stop opening.
+async function pickMoves(moves) {
+  if (!moves.length) return [];
+  const one = moves.length === 1, dlg = document.createElement('dialog');
+  const place = ([u, a]) => `Universe ${u}, address ${a}`;
+  dlg.id = 'plot-moves';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'plot-moves-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="plot-moves-title">${one ? 'A new light runs' : `${moves.length} new lights run`} into other DMX channels</h3>
+    <p class="muted small">StageQ can move ${one ? 'it to a free address' : 'them to free addresses'}. Then set the new ${one ? 'address on the real light' : 'addresses on the real lights'}, and in StageM. Lights that were already in your show don't change.</p>
+    <div class="model-rows"><table class="patch"><thead><tr><th>New light</th><th>Channels</th><th>On the plot</th><th>Free address</th></tr></thead><tbody>${moves.slice(0, 500).map((m) => `<tr><td>${esc(m.name)}</td><td>${m.channels}</td><td>${place(m.from)}</td><td><b>${place(m.to)}</b></td></tr>`).join('')}</tbody></table>
+      ${moves.length > 500 ? `<p class="muted small">${moves.length - 500} more are not listed.</p>` : ''}</div>
+    <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="keep">Keep the plot's</button> <button type="submit" value="move" class="primary">Move to free addresses</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const pick = await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue), { once: true }));
+  dlg.remove();
+  return pick === 'move' ? moves : pick === 'keep' ? [] : null;
+}
+
+// The bar shown while a plot opens. It moves when a step has really finished, so a small plot goes by in a moment.
+function plotProgress(title, steps) {
+  const dlg = document.createElement('dialog');
+  dlg.id = 'plot-progress';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'plot-progress-title');
+  dlg.innerHTML = `<form><h3 id="plot-progress-title">Opening ${esc(title)}</h3><progress max="${steps}" value="0" aria-labelledby="plot-progress-title"></progress><p class="small" role="status"></p></form>`;
+  dlg.addEventListener('cancel', (e) => e.preventDefault()); // each step is short, and stopping halfway would leave half a plot
+  document.body.append(dlg);
+  dlg.showModal();
+  let n = -1;
+  // Let the window draw before the next step keeps it busy (a hidden window never draws, so don't wait for long).
+  const painted = () => new Promise((go) => { const t = setTimeout(go, 100); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); go(); })); });
+  const show = (text) => { n++; $('progress', dlg).value = n; $('[role="status"]', dlg).textContent = text; return painted(); };
+  return { step: (what) => show(`Step ${n + 2} of ${steps}: ${what}…`), done: () => show('Done'), close: () => dlg.remove() };
+}
+
+// Models typed in StageM: which real fixture each is. Returns plot light id -> what to set, or null to stop opening.
+const MODEL_ROWS = 40;
+async function pickModels(title, show, data, lib) {
+  if (!data.plot.models) return new Map();
+  const all = modelsToPick(show, data, lib), rows = all.slice(0, MODEL_ROWS);
+  if (!rows.length) return new Map();
+  const byKey = new Map(lib.map((f) => [f.k, f]));
+  const option = (f, g) => `<option value="${esc(f.k)}" ${g.f === f ? 'selected' : ''}>${esc(f.m)} ${esc(f.n)}</option>`;
+  const every = [...lib].sort((a, b) => `${a.m} ${a.n}`.localeCompare(`${b.m} ${b.n}`));
+  const dlg = document.createElement('dialog');
+  dlg.id = 'model-pick';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'model-pick-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="model-pick-title">Which lights are these?</h3>
+    <p class="muted small">${esc(title)} names these lights' models. Check each model, and pick the mode set on the light itself. The wrong one sends the wrong DMX. Lights you leave out get plain numbered channels, and Blackout and Panic can leave them on.</p>
+    <div class="model-rows">${rows.map((g, i) => `<fieldset data-row="${i}">
+      <legend>${esc(g.text)}</legend>
+      <p class="muted small">${g.ids.length} light${g.ids.length === 1 ? '' : 's'} with ${g.channels} channel${g.channels === 1 ? '' : 's'}: ${esc(g.names.slice(0, 4).join(', '))}${g.names.length > 4 ? '…' : ''}${g.ids.length > 1 ? `<br><b>Your choice applies to all ${g.ids.length}.</b> If they need different modes, give them different DMX channel counts in StageM.` : ''}</p>
+      <label>Model <select data-pick="model" ${i ? '' : 'autofocus'}><option value="">Leave as plain channels</option>
+        ${g.found.length ? `<optgroup label="Closest">${g.found.map((x) => option(x.f, g)).join('')}</optgroup>` : ''}
+        <optgroup label="All fixtures" data-all></optgroup></select></label>
+      <label>Mode <select data-pick="mode"></select></label>
+      <p class="small model-note" role="status"></p>
+    </fieldset>`).join('')}</div>
+    ${all.length > rows.length ? `<p class="muted small">${all.length - rows.length} more kinds of light get plain channels.</p>` : ''}
+    <div class="row-end"><button type="button" id="model-cancel">Cancel</button> <button type="submit" value="ok" class="primary">Open plot</button></div>
+  </form>`;
+  const note = (el, g) => {
+    const f = byKey.get($('[data-pick="model"]', el).value), mode = $('[data-pick="mode"]', el).value, n = f && mode !== '' ? f.modes[mode].c.length : 0;
+    $('.model-note', el).classList.toggle('differs', n > 0 && n !== g.channels);
+    $('.model-note', el).textContent = !f ? (g.found.length ? 'The closest matches are at the top of the list.' : 'Not found in the fixture library. Pick it from the list, or leave it.')
+      : mode === '' ? 'Pick the mode, or these lights get plain channels.'
+        : n > g.channels ? `This mode uses ${n} channels and the plot allows ${g.channels}. If that makes lights overlap, StageQ offers free addresses next.`
+          : n < g.channels ? `This mode uses ${n} channels and the plot has ${g.channels}.` : '';
+  };
+  const modes = (el, g, chosen) => {
+    const f = byKey.get($('[data-pick="model"]', el).value), sel = $('[data-pick="mode"]', el);
+    sel.disabled = !f;
+    sel.innerHTML = f ? `<option value="">Choose the mode…</option>${f.modes.map((m, i) => `<option value="${i}" ${i === chosen ? 'selected' : ''}>${esc(m.n || m.s)} (${m.c.length}ch)</option>`).join('')}` : '<option value="">No model picked</option>';
+    note(el, g);
+  };
+  for (const el of $$('[data-row]', dlg)) {
+    const g = rows[el.dataset.row], model = $('[data-pick="model"]', el);
+    modes(el, g, g.mode);
+    // The whole library goes in when the list is first used: hundreds of names in every row is slow to build.
+    const fill = () => { const box = $('[data-all]', el); if (!box.children.length) box.innerHTML = every.map((f) => option(f, {})).join(''); };
+    model.addEventListener('pointerdown', fill); model.addEventListener('focus', fill);
+    model.addEventListener('change', () => modes(el, g, suggestMode(byKey.get(model.value), g.channels)));
+    $('[data-pick="mode"]', el).addEventListener('change', () => note(el, g));
+  }
+  document.body.append(dlg);
+  $('#model-cancel', dlg).onclick = () => dlg.close('');
+  dlg.showModal();
+  const ok = await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue === 'ok'), { once: true }));
+  const out = new Map();
+  if (ok) for (const el of $$('[data-row]', dlg)) {
+    const f = byKey.get($('[data-pick="model"]', el).value), mode = $('[data-pick="mode"]', el).value;
+    if (f && mode !== '') for (const id of rows[el.dataset.row].ids) out.set(id, libraryLight(f, f.modes[mode]));
+  }
+  dlg.remove();
+  return ok ? out : null;
+}
+// After a plot is opened: what came in, what to check before running lights from it, and what didn't come in.
+function showBriefing(title, counts, b) {
+  const dlg = document.createElement('dialog');
+  dlg.id = 'plot-brief';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'plot-brief-title');
+  // "Universe 1, address 1, 15, 29; universe 2, address 1"
+  const where = (at) => { const first = at.slice(0, 6), by = [...new Set(first.map(([u]) => u))]; return `${by.map((u, i) => `${i ? 'u' : 'U'}niverse ${u}, address ${first.filter((x) => x[0] === u).map((x) => x[1]).join(', ')}`).join('; ')}${at.length > 6 ? '…' : ''}`; };
+  const part = (cls, mark, head, rows) => (rows.length ? `<section class="brief ${cls}"><h4><span aria-hidden="true">${mark}</span> ${head}</h4><ul>${rows.slice(0, 40).join('')}</ul></section>` : '');
+  const item = (c) => `<li><b>${esc(c.title)}</b> ${esc(c.text)}</li>`;
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="plot-brief-title">Opened ${esc(title)}</h3>
+    <div class="model-rows">
+      ${part('bad', '✗', "Didn't come in right", b.bad.map(item))}
+      ${part('check', '!', 'Check these', b.check.map(item))}
+      ${part('ok', '✓', 'Came in correctly', [...b.ok, ...describeLights(counts)].map((x) => `<li>${esc(x)}</li>`))}
+      ${b.stays ? `<p class="muted small">${esc(b.stays)}</p>` : ''}
+      ${b.lights.length ? `<table class="patch"><thead><tr><th>Lights on the plot</th><th>Model</th><th>Channels</th><th>DMX start</th></tr></thead><tbody>${b.lights.slice(0, 60).map((g) => `<tr><td>${g.n} × ${esc(g.names.slice(0, 3).join(', '))}${g.names.length > 3 ? '…' : ''}</td><td>${esc(g.type)}</td><td>${g.channels}</td><td>${esc(where(g.at))}</td></tr>`).join('')}</tbody></table>` : ''}
+    </div>
+    <div class="row-end">${b.lights.length ? '<button type="submit" value="patch">Go to Patch</button>' : ''} <button type="submit" value="ok" class="primary" autofocus>Done</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => { dlg.remove(); if (dlg.returnValue === 'patch') $('#tabs button[data-tab="patch"]').click(); }, { once: true });
+  dlg.showModal();
+}
+// The only mode with this many channels, or none.
+const suggestMode = (f, n) => { const fits = (f?.modes || []).map((m, i) => (m.c.length === n ? i : -1)).filter((i) => i >= 0); return fits.length === 1 ? fits[0] : -1; };
+
+async function loadLightingTemplate(...how) {
+  const was = S.show;
+  try { return await readLightingFile(...how); } catch (e) { // a damaged file nothing above it noticed
+    if (window.msp.log) window.msp.log('error', 'show', `lighting file: ${String(e?.stack || e).slice(0, 2000)}`);
+    toast(S.show === was ? "This file is damaged and couldn't be opened. Your show hasn't changed." : 'This file is damaged and only partly opened. Press Undo, or open your show again.', 'error');
+    return false;
+  }
+}
+async function readLightingFile(intoNewShow = false, plotWanted = false) {
   if (!window.msp.openRig) return;
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
   const keep = intoNewShow ? await askRealLights(false) : null;
   if (keep === false || (intoNewShow && !(await confirmDiscard()))) return false;
-  const r = await window.msp.openRig();
+  const r = await window.msp.openRig(plotWanted);
   if (!r) return false;
-  const bad = checkTemplate(r.data);
+  const sent = contentsOf(r.data);
+  const bad = r.error || checkTemplate(r.data);
   if (bad) { toast(bad, 'error'); return false; }
   r.data = tidyShow(r.data);
   const name = stripExt(basename(r.path));
+  if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow, sent, keep);
   const preview = applyTemplate(newShow(), r.data).counts;
   if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
   if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
@@ -4403,7 +4601,7 @@ async function loadLightingTemplate(intoNewShow = false) {
   let held;
   mutate(() => {
     const base = newShow();
-    S.show = { ...show, live: { ...base.live, ...show.live }, stage: { ...DEFAULT_STAGE, ...show.stage, trusses: Array.isArray(show.stage.trusses) ? show.stage.trusses : [], labels: Array.isArray(show.stage.labels) ? show.stage.labels : [] } };
+    S.show = { ...show, live: { ...base.live, ...show.live }, stage: cleanStage(show.stage) };
     layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
     S.selectedFixtures.clear();
     if (!S.show.scenes.some((x) => x.id === S.selectedSceneId)) S.selectedSceneId = S.show.scenes[0]?.id || null;
@@ -4427,6 +4625,7 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
+  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast('Finish opening the plot first.'); return; }
   if (cmd === 'new') startNewShow();
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
@@ -4435,6 +4634,7 @@ async function onMenu(cmd) {
   else if (cmd === 'save-as') saveShow(true);
   else if (cmd === 'save-rig') saveLightingTemplate();
   else if (cmd === 'load-rig') loadLightingTemplate(false);
+  else if (cmd === 'open-plot') loadLightingTemplate(false, true);
   else if (cmd === 'new-from-rig') loadLightingTemplate(true);
   else if (cmd === 'add-audio') addAudioFiles(await window.msp.openAudioDialog());
   else if (cmd === 'panic') panic();
@@ -4553,6 +4753,11 @@ function onKey(e) {
   // Report a Bug is open: typing goes to it (Esc closes it; press Esc again to panic).
   if (!$('#bug-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeBugReport(); } return; }
   if (!$('#test-dlg').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); closeTestDialog(); } return; }
+  if ($('.plot-dlg')) { // a plot's lights are being picked or listed: typing goes there, and Esc closes it (press Esc again to panic)
+    const asking = $$('.plot-dlg').some((d) => d.id !== 'plot-progress'), combo = comboFromEvent(e);
+    if (findAction(keymap, combo) === 'panic' && !(asking && combo === 'Escape')) { e.preventDefault(); panic(); }
+    return;
+  }
   if (!$('#help').classList.contains('hidden') && e.key === 'Escape' && !e.repeat) { e.preventDefault(); closeHelp(); return; }
   if (startScreen && startScreen.isOpen()) { startScreen.onKey(e); return; }
   if (/^Arrow/.test(e.key) && e.target.classList && e.target.classList.contains('cw-wheel') && !e.metaKey && !e.ctrlKey && !e.altKey) return; // nudges the colour wheel
@@ -5266,12 +5471,7 @@ function wireEvents() {
         mutate(() => {
           const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
           for (const [i, at] of slots.entries()) {
-            const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile: 'library', ...at, channels: [...pick.m.c],
-              model: { manufacturer: pick.f.m, name: pick.f.n, mode: pick.m.s || pick.m.n, key: pick.f.k, ...(pick.f.cat ? { cat: [...pick.f.cat] } : {}) } };
-            if (pick.m.d) fx.defaults = { ...pick.m.d };
-            if (pick.m.r && pick.f.rt) fx.ranges = libRanges(pick.f, pick.m);
-            if (pick.f.pt) fx.pt = [...pick.f.pt];
-            if (pick.f.ba) fx.beamDeg = pick.f.ba;
+            const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, ...at, ...libraryLight(pick.f, pick.m) };
             S.show.fixtures.push(fx);
           }
           defaultPlacementAppend();
@@ -5456,6 +5656,8 @@ function renderStage() {
   $('#stage-floortone').value = st.floorTone || DEFAULT_STAGE.floorTone;
   $('#stage-wall').disabled = !!st.backdrop;
   $('#stage-backdrop-clear').classList.toggle('hidden', !st.backdrop);
+  $('#stage-set-wrap').classList.toggle('hidden', !st.set);
+  $('#stage-set').checked = st.showSet !== false;
   $('#stage-backdrop').textContent = st.backdrop ? 'Change image…' : 'Backdrop image…';
   renderStageProps();
 }
@@ -5528,6 +5730,7 @@ function renderStageProps() {
   const size = stageSize(st);
   if (!fx) {
     el.innerHTML = `<div class="muted">Click a fixture to set its type, aim and beam width.</div>
+      ${st.set ? `<h3>From StageM</h3><p class="muted small"><b>${esc(st.set.name || 'Stage plot')}</b>: ${esc(describeSet(st.set))}. To change it, edit the plot in StageM and open it here again.</p><button data-set="remove">Remove the stage set</button>` : ''}
       <h3>Stage size</h3>
       <div class="grid col">
         <label>Width <span><input data-ss="w" type="number" min="2" max="60" step="0.5" value="${size.w}" class="num" /> m</span></label>
@@ -5632,6 +5835,7 @@ function makeStageDual(v2, key, opts3d) {
     v2, key, wrap,
     get v3() { return v3; },
     mode: localStorage.getItem(`msp-stage-mode-${key}`) === '3d' ? '3d' : '2d',
+    refit() { localStorage.removeItem(`msp-3d-cam-${key}`); if (v3) v3.cam = null; }, // back to the audience view, for whatever stage is drawn next
     view() { return this.mode === '3d' && v3 && !v3.failed ? v3 : v2; },
     set(mode) {
       this.mode = mode;
@@ -5752,6 +5956,7 @@ function wireStage() {
   });
   tb.addEventListener('change', (e) => {
     if (e.target.id === 'stage-labels') { S.show.stage.showLabels = e.target.checked; markDirty(); }
+    if (e.target.id === 'stage-set') { S.show.stage.showSet = e.target.checked; markDirty(); }
     if (e.target.id === 'stage-real') { S.show.stage.realistic = e.target.checked; markDirty(); }
     if (e.target.id === 'stage-backdrop-file') {
       const f = e.target.files && e.target.files[0]; e.target.value = '';
@@ -5805,6 +6010,7 @@ function wireStage() {
     selectTruss(add[add.length - 1].id);
   });
   $('#stage-props').addEventListener('click', (e) => {
+    if (e.target.closest('button[data-set]')) { mutate(() => { delete S.show.stage.set; }, { render: false }); renderStage(); return; }
     const lb = e.target.closest('button[data-label]');
     if (lb) {
       const l = selectedLabel(); if (!l) return;
@@ -5950,10 +6156,10 @@ function isBeta() {
   if (IS_WEB || !cur || !window.msp.stableVersion) return false;
   return isNewer(cur, window.msp.stableVersion) && isNewer(cur, localStorage.getItem('msp-stable-version') || window.msp.stableVersion);
 }
-const betaTag = () => (isBeta() ? '<span class="beta-tag">Beta</span>' : '');
+const betaTag = () => (window.msp.test ? '<span class="beta-tag">Test</span>' : isBeta() ? '<span class="beta-tag">Beta</span>' : '');
 function showVersion() {
   if (!window.msp.version) return;
-  if ($('#sp-ver')) $('#sp-ver').textContent = `Version ${window.msp.version}${isBeta() ? ' beta' : ''}`;
+  if ($('#sp-ver')) $('#sp-ver').textContent = `Version ${window.msp.version}${window.msp.test ? ' test' : isBeta() ? ' beta' : ''}`;
   if ($('#hdr-ver')) $('#hdr-ver').innerHTML = `v${esc(window.msp.version)}${betaTag()}`;
   if ($('#about-beta')) $('#about-beta').innerHTML = betaTag();
 }
@@ -6011,6 +6217,7 @@ function offerBeta(b, manual) {
 async function checkForUpdates(manual) {
   if (IS_STORE) return null;
   const msg = (t) => { if ($('#update-msg')) $('#update-msg').textContent = t; };
+  if (window.msp.test) { msg('This is a test version. It does not update.'); return null; }
   if (IS_WEB) {
     // StageQ GO: ask the download site which version is newest.
     msg('Checking…');

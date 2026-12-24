@@ -1718,6 +1718,101 @@ app.whenReady().then(async () => {
         && (await js(`window.__msp.S.show.cues.filter((c) => c.type === 'audio').every((c) => c.file.includes('My Demo'))`)), JSON.stringify({ suggested, copied }));
       dialog.showSaveDialog = realSave; dialog.showMessageBox = realBox;
     }
+    // A whole StageM plot opens in a show: its lights and looks keep working, and the gear is there in 2D and 3D.
+    {
+      const realOpen = dialog.showOpenDialog, realBox = dialog.showMessageBox;
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, 'fixtures', 'stagem-church.stageqlights')] });
+      await js(`window.__steps = []; new MutationObserver(() => { const p = document.querySelector('#plot-progress progress'); if (p && window.__steps.at(-1) !== p.value) window.__steps.push(p.value); }).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })`);
+      let asked = '';
+      dialog.showMessageBox = async (_w, o) => { asked = `${o.message} ${o.detail}`; return { response: 0 }; };
+      await js(`(() => { const m = window.__msp; m.loadShowData({ format: 'msp-show', version: 1, cues: [], settings: {},
+        fixtures: [{ id: 'mine', name: 'Front 1', profile: 'custom', channels: ['Dimmer', 'Red', 'Green', 'Blue'], address: 401, stage: { x: 0.5, y: 0.2, shape: 'par' } }, { id: 'other', name: 'House wash', channels: ['Dimmer'], address: 410, stage: { x: 0.1, y: 0.2, shape: 'par' } }],
+        scenes: [{ id: 's', name: 'Red', values: { mine: { 0: 200, 1: 255 }, other: { 0: 90 } } }], live: { buttons: [{ id: 'b', ref: 's', label: 'Red', mode: 'latch', pos: 0 }] } }, null); })()`);
+      const out = `(async () => { const m = window.__msp; m.pressLive('b'); await new Promise((r) => setTimeout(r, 2500)); const f = [...m.computeLook()].slice(0, 512); m.releaseAllLive(); return f; })()`;
+      await js(`if (window.__msp.S.blackout) document.querySelector('#blackout-btn').click()`); // left on by the panic check
+      const before = await js(out);
+      // A Live look that is on stays on while the plot opens.
+      const lit = () => js(`(() => { const f = [...window.__msp.computeLook()].slice(400, 410); return f; })()`);
+      await js(`window.__msp.pressLive('b')`); await sleep(2500); const on = await lit();
+      await js(`window.__msp.onMenu('open-plot').then(() => 0)`);
+      for (let i = 0; i < 50 && !(await js(`!!window.__msp.S.show.stage.set`)); i++) await sleep(100);
+      const brief = await js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); const d = document.querySelector('#plot-brief'), t = d.textContent; d.querySelector('.primary').click(); for (let i = 0; i < 100 && document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); return { t, gone: !document.querySelector('#plot-brief') }; })()`);
+      const still = await lit(); await js(`window.__msp.releaseAllLive()`);
+      check('a Live look that is on stays on when a plot opens', on[0] > 0 && JSON.stringify(on) === JSON.stringify(still), JSON.stringify([on, still]));
+      const steps = await js('window.__steps');
+      check('a progress bar moves through the steps while the plot opens', JSON.stringify(steps) === '[0,1,2,3,4,5]' && await js(`!document.querySelector('#plot-progress')`), JSON.stringify(steps));
+      check('a briefing says what came in', /Came in correctly.*1 LED wall/s.test(brief.t) && /have no model/.test(brief.t) && brief.gone, brief.t.replace(/\s+/g, ' ').slice(0, 300));
+      const plot = await js(`(() => { const s = window.__msp.S.show; return { ids: s.fixtures.slice(0, 2).map((f) => [f.id, f.address]), n: s.fixtures.length, items: s.stage.set.items.length, x: s.fixtures[0].stage.x, tick: !document.querySelector('#stage-set-wrap').classList.contains('hidden') }; })()`);
+      const after = await js(out);
+      check('a StageM plot opens in the show, after asking', /Test church/.test(asked) && plot.items === 29 && plot.n === 21 && plot.x !== 0.5 && plot.tick, JSON.stringify(plot));
+      check('the show’s own lights keep their looks and DMX channels', before[400] > 0 && before[401] > 0 && JSON.stringify(before) === JSON.stringify(after) && JSON.stringify(plot.ids) === '[["mine",401],["other",410]]', JSON.stringify({ ids: plot.ids, before: before.slice(400, 410), after: after.slice(400, 410) }));
+      // Lights with only numbered channels ignore Blackout, as the briefing says. Naming one "Dimmer" in Patch, as it advises, fixes that.
+      const dark = await js(`(async () => { const m = window.__msp, S = m.S, f = S.show.fixtures.find((x) => x.profile === 'custom' && !x.model && x.id !== 'mine' && x.channels.length > 4), wait = (ms) => new Promise((r) => setTimeout(r, ms)), a = f.address - 1;
+        S.show.scenes.push({ id: 'plain', name: 'Plain', values: { [f.id]: { 0: 210, 1: 90 } } }); S.show.live.buttons.push({ id: 'pb', ref: 'plain', label: 'Plain', mode: 'latch', pos: 1 }); S.sceneCache.clear();
+        m.pressLive('pb'); await wait(2500); const lit = S.lastFrame[a]; document.querySelector('#blackout-btn').click(); await wait(1500); const before = S.lastFrame[a];
+        document.querySelector('#tabs [data-tab="patch"]').click(); await wait(300); document.querySelector('#patch-panel tr[data-fx="' + f.id + '"] [data-act="edit-ch"]').click(); await wait(200);
+        document.querySelector('#ch-editor .ce-name').value = 'Dimmer'; document.querySelector('#ce-save').click(); await wait(1500); const after = S.lastFrame[a];
+        document.querySelector('#blackout-btn').click(); m.releaseAllLive(); m.undo(); S.show.scenes.pop(); S.show.live.buttons.pop(); document.querySelector('#tabs [data-tab="stage"]').click(); return { lit, before, after }; })()`);
+      check('Blackout leaves a light with numbered channels on, the briefing says so, and naming its Dimmer in Patch fixes it', dark.lit === 210 && dark.before === 210 && dark.after === 0 && /Blackout and Panic can leave \d+ lights on/.test(brief.t), JSON.stringify(dark));
+      const d3 = await js(`(async () => { const m = window.__msp, tick = document.querySelector('#stage-set'); document.querySelector('#stage-canvas-wrap [data-m="3d"]').click();
+        const v = m.stageDual.v3, points = () => (v.setGroup ? v.setGroup.children.reduce((n, o) => n + (o.geometry ? o.geometry.attributes.position.count : 0), 0) : 0);
+        const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 100)); return points(); };
+        const on = await wait(() => points() > 5000); tick.click(); const off = await wait(() => points() < 1000); tick.click();
+        document.querySelector('#stage-canvas-wrap [data-m="2d"]').click(); return { failed: v.failed, on, off }; })()`);
+      check('the gear and room are in the 3D view, and can be hidden', !d3.failed && d3.on > 5000 && d3.off < 1000, JSON.stringify(d3));
+      const panel = () => js(`(() => { const t = document.querySelector('#stage-props').textContent; return { plot: /From StageM/.test(t), width: Number(document.querySelector('#stage-props [data-ss="w"]').value) }; })()`), opened = await panel();
+      await js(`(() => { const m = window.__msp; for (let i = 0; i < 5 && m.S.show.stage.set; i++) m.undo(); })()`);
+      const undone = await panel();
+      check('the Stage tab shows the old stage after undo', opened.plot && !undone.plot && undone.width !== opened.width, JSON.stringify([opened, undone]));
+      check('undo takes the plot out again', await js(`(() => { const s = window.__msp.S.show; return s.fixtures.length === 2 && !s.stage.set && s.fixtures[0].stage.x === 0.5; })()`));
+      // Lights whose model was typed in StageM: the person checks the model and picks the mode first.
+      const typed = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'stagem-church.stageqlights'), 'utf8')), file = path.join(os.tmpdir(), `msp-models-${process.pid}.stageqlights`);
+      typed.plot.models = Object.fromEntries(typed.fixtures.map((f) => [f.id, { make: 'Martin MAC Aura' }]));
+      fs.writeFileSync(file, JSON.stringify(typed));
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+      const rows = async () => { for (let i = 0; i < 100 && (await js(`!!document.querySelector('.plot-dlg')`)); i++) await sleep(100); await js(`window.__msp.onMenu('open-plot').then(() => 0)`); for (let i = 0; i < 50 && !(await js(`!!document.querySelector('#model-pick')`)); i++) await sleep(100); return js(`document.querySelectorAll('#model-pick [data-row]').length`); };
+      const n = await rows();
+      await js(`document.querySelector('#model-cancel').click()`); for (let i = 0; i < 100 && (await js(`!!document.querySelector('#model-pick')`)); i++) await sleep(100);
+      check('a plot with models asks first, and Cancel leaves the show alone', n > 0 && await js(`!window.__msp.S.show.stage.set && window.__msp.S.show.fixtures.length === 2 && !document.querySelector('#model-pick')`), await js(`JSON.stringify([${n}, !!window.__msp.S.show.stage.set, window.__msp.S.show.fixtures.length, !!document.querySelector('#model-pick')])`));
+      await rows();
+      await js(`(() => { for (const s of document.querySelectorAll('#model-pick [data-pick="model"]')) { s.dispatchEvent(new Event('focus')); s.value = 'martin/mac-aura'; s.dispatchEvent(new Event('change')); } for (const s of document.querySelectorAll('#model-pick [data-pick="mode"]')) { s.value = '0'; s.dispatchEvent(new Event('change')); } document.querySelector('#model-pick .primary').click(); })()`);
+      for (let i = 0; i < 50 && !(await js(`!!document.querySelector('#plot-moves')`)); i++) await sleep(100);
+      await js(`document.querySelector('#plot-moves [value="keep"]').click()`);
+      for (let i = 0; i < 50 && !(await js(`!!window.__msp.S.show.stage.set`)); i++) await sleep(100);
+      const picked = await js(`(() => { const f = window.__msp.S.show.fixtures; return { mine: f[0].profile, lib: f.filter((x) => x.profile === 'library' && x.model.name === 'MAC Aura' && x.channels.length === 14).length, n: f.length }; })()`);
+      const modes = await js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('#plot-brief'); i++) await new Promise((r) => setTimeout(r, 100)); const d = document.querySelector('#plot-brief'), t = d.querySelector('.check').textContent; d.querySelector('.primary').click(); return t; })()`);
+      check('the briefing asks to double-check a light with several channel modes', /MAC Aura: is it in the 14-channel mode/.test(modes) && /\(25ch\)/.test(modes), modes.slice(0, 300));
+      check('the picked model is patched, and the show’s own lights keep theirs', picked.mine === 'custom' && picked.lib === picked.n - 2, JSON.stringify(picked));
+      // A longer mode makes new lights overlap: moved only when asked. An address changed in Patch outlives opening the plot again.
+      await js(`window.__msp.undo()`);
+      const longer = async (pick) => { await rows(); await js(`(() => { for (const s of document.querySelectorAll('#model-pick [data-pick="mode"]')) { s.value = '1'; s.dispatchEvent(new Event('change')); } document.querySelector('#model-pick .primary').click(); })()`); return js(`(async () => { const till = async (q) => { for (let i = 0; i < 80 && !document.querySelector(q); i++) await new Promise((r) => setTimeout(r, 100)); return document.querySelector(q); }; const d = await till('#plot-moves'), n = d.querySelectorAll('tbody tr').length; d.querySelector('[value="${pick}"]').click(); const b = await till('#plot-brief'), t = b.textContent; b.querySelector('.primary').click(); for (let i = 0; i < 100 && document.querySelector('.plot-dlg'); i++) await new Promise((r) => setTimeout(r, 100)); return { n, clash: /share DMX channels/.test(t), told: /moved to free/.test(t), own: window.__msp.S.show.fixtures.slice(0, 2).map((f) => f.address).join() }; })()`); };
+      const kept = await longer('keep'); await js(`window.__msp.undo()`);
+      const freed = await longer('move');
+      check('new lights that overlap move to free addresses only when asked', kept.n > 0 && kept.clash && !kept.told && freed.n === kept.n && !freed.clash && freed.told && kept.own === '401,410' && freed.own === '401,410', JSON.stringify([kept, freed]));
+      const again = await js(`(async () => { const m = window.__msp; document.querySelector('#tabs [data-tab="patch"]').click(); await new Promise((r) => setTimeout(r, 300));
+        const set = (i, v) => { const e = document.querySelectorAll('#patch-panel [data-pf="address"]')[i]; e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }; for (let i = 0; i < 100 && document.querySelector('.plot-dlg'); i++) await new Promise((r) => setTimeout(r, 100)); set(0, 480); set(5, 500);
+        const was = m.S.show.fixtures.map((f) => [f.id, f.universe || 1, f.address, f.channels, f.model && f.model.mode]); m.onMenu('open-plot'); let b; for (let i = 0; i < 80 && !(b = document.querySelector('#plot-brief')); i++) await new Promise((r) => setTimeout(r, 100));
+        const t = b.textContent; b.querySelector('.primary').click(); const now = m.S.show.fixtures.map((f) => [f.id, f.universe || 1, f.address, f.channels, f.model && f.model.mode]); return { same: JSON.stringify(was) === JSON.stringify(now), at: [now[0][2], now[5][2]], told: /Addresses differ from the plot/.test(t) }; })()`);
+      check('an address changed in Patch stays when the plot is opened again', again.same && again.at.join() === '480,500' && again.told, JSON.stringify(again));
+      const look = await js(`(async () => { const m = window.__msp; m.pressLive('b'); await new Promise((r) => setTimeout(r, 2500)); const f = [...m.computeLook()].slice(476, 484); m.releaseAllLive(); return f; })()`);
+      check('the light’s look follows it to the new address', look[3] === 200 && look[4] === 255, JSON.stringify(look));
+      // Damaged files: a message instead of silence, and the stage goes on drawing. Esc panics while the progress bar shows, but only closes the briefing.
+      const damaged = await js(`(() => { const w = [], el = document.querySelector('#toast'); window.__toasts = w; new MutationObserver(() => w.push(el.textContent)).observe(el, { childList: true }); return JSON.stringify(window.__msp.S.show); })()`);
+      fs.writeFileSync(file, JSON.stringify(typed).replace('"notHere"', `"deep":${'['.repeat(20000)}${']'.repeat(20000)},"notHere"`));
+      await js(`window.__msp.onMenu('open-plot')`); for (let i = 0; i < 50 && !(await js(`window.__toasts.length`)); i++) await sleep(100);
+      check('a file nested too deep says so and changes nothing', /damaged/.test(await js(`window.__toasts.join()`)) && damaged === await js(`JSON.stringify(window.__msp.S.show)`), await js(`window.__toasts.join()`));
+      delete typed.plot.models; typed.stage.wall = '#12'; typed.stage.floorTone = 'nope'; typed.fixtures[0].profile = 'constructor'; fs.writeFileSync(file, JSON.stringify(typed));
+      const esc = await js(`(async () => { const m = window.__msp, key = () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })), till = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); return f(); };
+        if (m.S.blackout) document.querySelector('#blackout-btn').click(); document.querySelector('#tabs [data-tab="stage"]').click(); m.onMenu('open-plot');
+        await till(() => document.querySelector('#plot-progress')); key(); const during = m.S.blackout; if (during) document.querySelector('#blackout-btn').click();
+        const b = await till(() => document.querySelector('#plot-brief')); await till(() => !document.querySelector('#plot-progress')); key(); const brief = m.S.blackout; b.querySelector('.primary').click(); await till(() => !document.querySelector('.plot-dlg')); key(); const again = m.S.blackout; document.querySelector('#blackout-btn').click();
+        let drew = true; try { m.stageDual.draw(m.S.show.fixtures, m.S.lastFrame, m.S.show.stage); } catch (e) { drew = String(e); } const s = m.S.show.stage; return { during, brief, again, drew, wall: s.wall, floor: s.floorTone }; })()`);
+      check('Esc panics while a plot opens, and closes a window about it first', esc.during && !esc.brief && esc.again, JSON.stringify(esc));
+      check('damaged colours in a plot are left out, and the stage still draws', esc.drew === true && /^#[0-9a-f]{6}$/i.test(esc.wall) && /^#[0-9a-f]{6}$/i.test(esc.floor), JSON.stringify(esc));
+      fs.unlinkSync(file);
+      dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
+      await js(`window.__msp.S.dirty = false`);
+    }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
   } catch (e) {
     check('exception', false, e.stack || String(e));

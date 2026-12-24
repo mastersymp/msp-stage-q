@@ -46,6 +46,8 @@ function dmxLogLine(st) {
 const dmx = new DmxRig();
 let win = null;
 const IS_STORE = store.isStore(app.isPackaged);
+// The test version (tools/test-version.js) is a separate app beside StageQ: it never updates or counts itself.
+const IS_TEST = app.getName() === 'MSP StageQ Test';
 const openStoreUpdates = () => shell.openExternal(store.UPDATES_URL);
 
 function createWindow() {
@@ -55,7 +57,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#0e0e0b',
-    title: 'MSP StageQ',
+    title: IS_TEST ? 'MSP StageQ Test' : 'MSP StageQ',
     icon: path.join(__dirname, 'renderer', 'brand', 'icon-256.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -63,7 +65,7 @@ function createWindow() {
       nodeIntegration: false,
       // A show must keep running (audio + DMX) when the window is in the background.
       backgroundThrottling: false,
-      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`, ...(IS_STORE ? ['--msp-store'] : [])],
+      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`, ...(IS_STORE ? ['--msp-store'] : []), ...(IS_TEST ? ['--msp-test'] : [])],
     },
   });
   // The window only ever shows StageQ itself; web links open in the browser (shell:open-external).
@@ -130,6 +132,7 @@ function buildMenu() {
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenu('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenu('save-as') },
         { type: 'separator' },
+        { label: 'Open StageM Plot…', click: () => sendMenu('open-plot') },
         { label: 'Save Lighting Template…', click: () => sendMenu('save-rig') },
         { label: 'Load Lighting Template…', click: () => sendMenu('load-rig') },
         { label: 'New Show from Lighting Template…', click: () => sendMenu('new-from-rig') },
@@ -366,19 +369,27 @@ ipcMain.handle('rig:save', async (_e, { data, name }) => {
   return { path: r.filePath };
 });
 
-ipcMain.handle('rig:open', async () => {
+const MAX_RIG_BYTES = 60e6; // a big plot with a photo is 1 or 2 MB
+ipcMain.handle('rig:open', async (_e, plot) => {
   const r = await dialog.showOpenDialog(win, {
-    title: 'Load lighting template',
+    title: plot ? 'Open a StageM plot' : 'Load lighting template',
     properties: ['openFile'],
-    filters: [{ name: 'MSP StageQ lighting template', extensions: ['stageqlx', 'stageqlights', 'json'] }],
+    filters: [{ name: plot ? 'StageQ file from MSP StageM' : 'MSP StageQ lighting template', extensions: ['stageqlx', 'stageqlights', 'json'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
   let data;
-  try { data = JSON.parse(await fs.readFile(r.filePaths[0], 'utf8')); } catch { data = null; }
+  try {
+    if ((await fs.stat(r.filePaths[0])).size > MAX_RIG_BYTES) return { path: r.filePaths[0], data: null, error: 'This file is too big to be a plot or a lighting template.' };
+    data = JSON.parse(await fs.readFile(r.filePaths[0], 'utf8'));
+  } catch { data = null; }
   return { path: r.filePaths[0], data };
 });
 
-ipcMain.handle('rig:confirm-replace', async (_e, { name, what }) => {
+ipcMain.handle('rig:confirm-replace', async (_e, { name, what, plotDetail }) => {
+  if (plotDetail) {
+    const p = await dialog.showMessageBox(win, { type: 'question', buttons: ['Open Plot', 'Cancel'], defaultId: 0, cancelId: 1, message: `Open the StageM plot "${name}" in this show?`, detail: plotDetail });
+    return p.response === 0;
+  }
   const r = await dialog.showMessageBox(win, {
     type: 'question', buttons: ['Load Template', 'Cancel'], defaultId: 0, cancelId: 1,
     message: `Load "${name}" into this show?`,
@@ -504,6 +515,7 @@ ipcMain.handle('bug:copy', (_e, report) => { clipboard.writeText(String(report |
 // ---------- Counting computers that use StageQ (src/usage-count.js) ----------
 // Only the installed app counts. While developing / testing, MSP_USAGE_URL can point at a local test server.
 function usageUrl() {
+  if (IS_TEST) return '';
   const dev = !app.isPackaged && process.env.MSP_USAGE_URL;
   const url = app.isPackaged ? bugReport.BUG_REPORT_URL : dev;
   return bugReport.isAllowedUrl(url, { allowLocal: !!dev }) ? url : '';
@@ -564,6 +576,7 @@ ipcMain.handle('backup:dir', () => backupDir());
 ipcMain.handle('update:open-store', () => IS_STORE && openStoreUpdates());
 ipcMain.handle('update:latest', async (_e, beta) => {
   if (IS_STORE) return { error: 'The Microsoft Store updates this version.' };
+  if (IS_TEST) return { error: 'The test version does not update.' };
   try {
     const { release, stable, newest } = await updater.findRelease(net, !!beta);
     return { tag_name: release.tag_name, html_url: release.html_url, prerelease: !!release.prerelease, stable: stable.tag_name, newestBeta: newest && newest.prerelease ? { tag_name: newest.tag_name, html_url: newest.html_url } : null };
@@ -576,6 +589,7 @@ ipcMain.handle('backup:reveal', () => shell.openPath(store.realPath(backupDir())
 let updating = false;
 ipcMain.handle('update:install', async (e, beta) => {
   if (IS_STORE) return { error: 'The Microsoft Store updates this version.' };
+  if (IS_TEST) return { error: 'The test version does not update.' };
   if (updating) return { error: 'An update is already downloading.' };
   updating = true;
   try {

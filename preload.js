@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('msp', {
   version: verArg ? verArg.split('=')[1] : '',
   stableVersion: stableArg ? stableArg.split('=')[1] : '', // the stable version when this one was built
   store: process.argv.includes('--msp-store'), // the Microsoft Store version
+  test: process.argv.includes('--msp-test'), // the separate test version
   openStoreUpdates: () => ipcRenderer.invoke('update:open-store'),
   openAudioDialog: () => ipcRenderer.invoke('dialog:open-audio'),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
@@ -27,8 +28,8 @@ contextBridge.exposeInMainWorld('msp', {
   saveShow: (filePath, data, saveAs) => ipcRenderer.invoke('show:save', { filePath, data, saveAs }),
   onCopyProgress: (fn) => ipcRenderer.on('show:copy-progress', (_e, p) => fn(p)),
   saveRig: (data, name) => ipcRenderer.invoke('rig:save', { data, name }),
-  openRig: () => ipcRenderer.invoke('rig:open'),
-  confirmRigReplace: (name, what) => ipcRenderer.invoke('rig:confirm-replace', { name, what }),
+  openRig: (plot) => ipcRenderer.invoke('rig:open', !!plot),
+  confirmRigReplace: (name, what, plotDetail) => ipcRenderer.invoke('rig:confirm-replace', { name, what, plotDetail }),
   confirmDiscard: () => ipcRenderer.invoke('show:confirm-discard'),
   confirmRealLights: (what) => ipcRenderer.invoke('show:confirm-real-lights', what),
   confirmStop: () => ipcRenderer.invoke('show:confirm-stop'),
