@@ -2,7 +2,7 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels,
+  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
@@ -792,8 +792,19 @@ function panic() {
   if (prefs.panicLights !== false) {
     releaseAllLive(); S.layers.clear();
     setBlackout(true);
-    toast(S.house ? 'Panic: audio stopped, lights blacked out (House lights still on)' : 'Panic: audio stopped and lights blacked out. Press B (Blackout) to bring them back.');
+    const [msg, kind] = panicMessage();
+    toast(msg, kind);
   } else toast('Panic: all audio stopped');
+}
+
+// Says what Panic really did to the lights: some can't be turned off by Blackout.
+function panicMessage() {
+  if (S.sandbox && !S.sandbox.toRig && S.sandbox.held.some((v) => v > 0)) return ['Panic: audio stopped. The real lights are still on: the sandbox is holding their look. Tick Send to rig to black them out.', 'error'];
+  if (S.house) return ['Panic: audio stopped, lights blacked out (House lights still on)'];
+  const on = litInBlackout(S.show.fixtures, computeShowLook()).map((f) => f.name);
+  if (!on.length) return ['Panic: audio stopped and lights blacked out. Press B (Blackout) to bring them back.'];
+  const names = on.length > 3 ? `${on.slice(0, 2).join(', ')} and ${on.length - 2} more` : on.join(', ');
+  return [`Panic: audio stopped, but Blackout can't turn everything off. May still be on: ${names}`, 'error'];
 }
 
 // ---------------------------------------------------------------- house lights

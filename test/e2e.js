@@ -585,6 +585,28 @@ app.whenReady().then(async () => {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'H' });
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'B' });
     await sleep(1300);
+    // Library lights whose channels have other names, as an older show has them saved, and lights Blackout can't turn off.
+    const panicWith = async (fixtures) => {
+      await js(`(() => { const m = window.__msp; m.S.show.fixtures.push(...${JSON.stringify(fixtures)}); m.S.lightSource = { type: 'static' }; m.S.look.fill(200, 399, 440); })()`);
+      await sleep(300);
+      const lit = Array.from(last.slice(399, 440));
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      await sleep(400);
+      const r = { lit, dark: Array.from(last.slice(399, 440)), says: await js(`document.querySelector('#toast').textContent`) };
+      await js(`(() => { const m = window.__msp; document.querySelector('#blackout-btn').click(); m.S.look.fill(0, 399, 440); m.S.show.fixtures.splice(-${fixtures.length}); })()`);
+      await sleep(200);
+      return r;
+    };
+    const libBar = { id: 'boBar', name: 'Old bar', profile: 'library', address: 400, channels: ['Red Master', 'Green Master', 'Blue Master', 'Strobe Master'] };
+    const libSpot = { id: 'boSpot', name: 'Old spot', profile: 'library', address: 410, channels: ['Pan', 'Tilt', 'Shutter'], defaults: { 2: 4 } };
+    let po = await panicWith([libBar, libSpot]);
+    check('panic turns off library lights with other channel names, and movers hold', po.lit.slice(0, 4).join() === '200,200,200,200' && po.dark.slice(0, 4).join() === '0,0,0,200' && po.dark.slice(10, 13).join() === '200,200,0' && /lights blacked out\. Press B/.test(po.says), JSON.stringify(po));
+    po = await panicWith([libBar, { id: 'boPlain', name: 'Plain light', profile: 'custom', address: 420, channels: ['Ch 1', 'Ch 2'] }]);
+    check('panic names a light that may still be on', po.dark.slice(20, 22).join() === '200,200' && /May still be on: Plain light$/.test(po.says), JSON.stringify(po));
+    await js(`(() => { const m = window.__msp; m.S.sandbox = { held: new Uint8Array(m.S.lastFrame.length).fill(9), toRig: false }; })()`);
+    po = await panicWith([libBar]);
+    check('panic in the sandbox says the real lights are held', /real lights are still on/.test(po.says) && po.dark[0] === 9, JSON.stringify(po));
+    await js(`(() => { window.__msp.S.sandbox = null; })()`); await sleep(200);
     const bkFile = await js(`(async () => { await window.__msp.backupNow('test'); return window.msp.backupDir(); })()`);
     const bks = fs.existsSync(bkFile) ? fs.readdirSync(bkFile).filter((f) => f.endsWith('.stageq')) : [];
     check('backup written to disk', bks.length > 0, bks.join(', '));
