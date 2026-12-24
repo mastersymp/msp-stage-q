@@ -83,18 +83,21 @@ function createWindow() {
   });
 }
 
-function sendMenu(cmd) { if (win) win.webContents.send('menu', cmd); }
+// Everything that tells the window something goes through here. StageQ keeps running for a moment
+// after its window has closed (letting go of DMX, phones disconnecting), and writing to it then throws.
+function toWindow(channel, ...args) { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args); }
+function sendMenu(cmd) { toWindow('menu', cmd); }
 
 // File → Open Recent: the same list as the start screen.
 function recentMenu() {
   const items = recent.items.slice(0, 15).map((e) => ({
     label: e.name, sublabel: path.dirname(e.path),
-    click: () => { if (win) win.webContents.send('show:open-recent', e.path); },
+    click: () => { toWindow('show:open-recent', e.path); },
   }));
   return [
     ...(items.length ? items : [{ label: 'No recent shows', enabled: false }]),
     { type: 'separator' },
-    { label: 'Clear Menu', enabled: items.length > 0, click: async () => { await recent.clear().catch(() => {}); buildMenu(); if (win) win.webContents.send('recent:changed'); } },
+    { label: 'Clear Menu', enabled: items.length > 0, click: async () => { await recent.clear().catch(() => {}); buildMenu(); toWindow('recent:changed'); } },
   ];
 }
 
@@ -263,7 +266,7 @@ ipcMain.handle('recent:clear', async () => { await recent.clear(); buildMenu(); 
 const showArg = (args) => args.slice(1).find((a) => /\.(stageq|mspshow)$/i.test(a) && !a.startsWith('-')) || null;
 let launchFile = process.platform === 'win32' || process.platform === 'linux' ? showArg(process.argv) : null;
 function openFromOutside(file) {
-  if (win && !win.isDestroyed() && win.__booted) win.webContents.send('show:open-recent', file);
+  if (win && !win.isDestroyed() && win.__booted) toWindow('show:open-recent', file);
   else launchFile = file;
 }
 app.on('open-file', (e, file) => { e.preventDefault(); openFromOutside(file); });
@@ -332,7 +335,7 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
   let audio = null;
   if (data.audioFolder) {
     audio = await showFolder.collectAudio(data, path.dirname(target), (done, total, name) => {
-      if (win && !win.isDestroyed()) win.webContents.send('show:copy-progress', { done, total, name, moving: moveAudio });
+      toWindow('show:copy-progress', { done, total, name, moving: moveAudio });
     }, { move: moveAudio });
     audio.moved = moveAudio;
     showFolder.applyMap(data, audio.map);
@@ -446,13 +449,13 @@ ipcMain.handle('dmx:disconnect', () => { log('info', 'dmx', 'disconnected by han
 // Notice a USB interface being unplugged / plugged back in, and reconnect by itself.
 dmx.startWatch((st) => {
   log(st.connected ? 'info' : 'warn', 'dmx', st.connected ? `${dmxLogLine(st)} (reconnected)` : dmxLogLine(st));
-  if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', st);
+  toWindow('dmx:status-changed', st);
 });
 
 // Windows can take a while to tell an interface's name: show it when it comes in.
 DmxOutputManager.namesFound = async () => {
   const st = await dmx.updateNames();
-  if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', { ...st, newNames: true });
+  toWindow('dmx:status-changed', { ...st, newNames: true });
 };
 
 // ---------- Log + bug reports ----------
@@ -597,8 +600,8 @@ const remote = new RemoteServer({
   dir: path.join(__dirname, 'remote'),
   stageDir: path.join(__dirname, 'renderer'),
   log: (level, msg) => log(level, 'remote', msg),
-  onCommand: (cmd, from) => { if (win) win.webContents.send('remote:cmd', cmd, from); },
-  onClients: (clients, change) => { if (win) win.webContents.send('remote:clients', clients, change || null); },
+  onCommand: (cmd, from) => { toWindow('remote:cmd', cmd, from); },
+  onClients: (clients, change) => { toWindow('remote:clients', clients, change || null); },
 });
 let remoteAddr = ''; // address the QR code uses (picked in Settings)
 async function remoteStatus() {
