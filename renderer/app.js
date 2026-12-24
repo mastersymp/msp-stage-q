@@ -1246,9 +1246,12 @@ function lightingTick() {
 
 // ---------------------------------------------------------------- sandbox
 
+// The grand master and Blackout in what's going out now. House lights override both.
+const sentAt = () => (houseAmount() >= 0.999 ? { master: 1, blackout: false } : { master: S.master, blackout: S.blackout });
+
 function enterSandbox() {
   if (S.sandbox) return;
-  S.sandbox = { snapshot: snapshot(), held: Uint8Array.from(S.lastFrame), toRig: false, dirty: S.dirty, undoLen: S.undo.length };
+  S.sandbox = { snapshot: snapshot(), held: Uint8Array.from(S.lastFrame), heldAt: sentAt(), toRig: false, dirty: S.dirty, undoLen: S.undo.length };
   $('#sandbox-rig').checked = false;
   updateSandboxUi();
   toast('Sandbox on: the rig is held, and nothing is kept unless you choose Keep changes');
@@ -4203,8 +4206,10 @@ async function liveOutputs() {
 // Something is on, or about to be: any channel away from its resting value (it can be a light with plain
 // channels, a hazer or a relay), a cue with lighting is playing, or a Live button is on.
 function lightsOn() {
-  const sent = S.sandbox && !S.sandbox.toRig ? S.sandbox.held : S.lastFrame;
-  const rest = finalizeFrame(new Float32Array(sent.length), S.show.fixtures, 1, false);
+  const held = S.sandbox && !S.sandbox.toRig, sent = held ? S.sandbox.held : S.lastFrame;
+  // Blackout and the grand master at 0 close a shutter that rests open, so rest is with the same ones.
+  const at = held ? S.sandbox.heldAt : sentAt();
+  const rest = finalizeFrame(new Float32Array(sent.length), S.show.fixtures, at.master, at.blackout);
   return S.layers.size > 0 || [...S.runs.keys()].some((id) => hasLights(cueById(id))) || sent.some((v, i) => v !== rest[i]);
 }
 // What the real lights are on, if opening another show would make them go dark (clearOldLights); else ''.
@@ -4667,7 +4672,7 @@ function wireEvents() {
   $('#sandbox-btn').addEventListener('click', () => (S.sandbox ? leaveSandbox(true) : enterSandbox()));
   $('#sandbox-keep').addEventListener('click', () => leaveSandbox(true));
   $('#sandbox-discard').addEventListener('click', () => leaveSandbox(false));
-  $('#sandbox-rig').addEventListener('change', (e) => { if (S.sandbox) { S.sandbox.toRig = e.target.checked; if (!e.target.checked) S.sandbox.held = Uint8Array.from(S.lastFrame); updateSandboxUi(); } });
+  $('#sandbox-rig').addEventListener('change', (e) => { if (S.sandbox) { S.sandbox.toRig = e.target.checked; if (!e.target.checked) { S.sandbox.held = Uint8Array.from(S.lastFrame); S.sandbox.heldAt = sentAt(); } updateSandboxUi(); } });
   $('#help-close').addEventListener('click', closeHelp);
   // Support (donation) links: only these exact links open in the browser.
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-ext]'); if (b) { e.preventDefault(); window.msp.openExternal(b.dataset.ext); } });

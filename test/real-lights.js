@@ -102,6 +102,21 @@ app.whenReady().then(async () => {
     answer = 'Open Show'; wc.send('show:open-recent', nextShow); await sleep(1500);
     check('carrying on opens it, dark', lit().dmx === '' && await js(`window.__msp.S.filePath`) === nextShow, lit());
     w = await menu('open'); check('no question when no lights are on', !w.length, w);
+    // A light with only a shutter rests with it open; Blackout and the grand master at 0 close it. Dark either way: no question.
+    const spots = path.join(tmp, 'Spots.stageq');
+    fs.writeFileSync(spots, JSON.stringify({ format: 'msp-show', version: 1, fixtures: [{ id: 'sp', name: 'Spot', profile: 'library', universe: 1, address: 1, channels: ['Pan', 'Tilt', 'Shutter'], defaults: { 2: 4 } }, { id: 'pl', name: 'Plain', profile: 'custom', universe: 1, address: 11, channels: ['Ch 1'] }], scenes: [], chases: [], effects: [], cues: [], live: { buttons: [] }, settings: { output: { type: 'artnet', host: HOST, universe: 0 } } }));
+    const asksWhen = async (set) => {
+      open(spots); await menu('open', 'Open Show'); await js(`(() => { const m = window.__msp, S = m.S; ${set} })()`); await sleep(400);
+      const dmx = lit().dmx, n = (await menu('open')).length;
+      await js(`(() => { const S = window.__msp.S; S.blackout = false; S.master = 1; S.sandbox = null; S.look.fill(0); })()`); await sleep(300);
+      return `${dmx}|${n}`;
+    };
+    const asks = { rest: await asksWhen(''), blackout: await asksWhen('S.blackout = true;'), master0: await asksWhen('S.master = 0;'), plainOn: await asksWhen('S.blackout = true; S.look[10] = 200;'), shutterOn: await asksWhen('S.look[2] = 200;') };
+    check('a closed shutter in Blackout or with the grand master at 0 is not asked about; a light still on is', JSON.stringify(asks) === JSON.stringify({ rest: '3:4|0', blackout: '|0', master0: '|0', plainOn: '11:200|1', shutterOn: '3:200|1' }), asks);
+    open(spots); await menu('open', 'Open Show'); await js(`(() => { window.__msp.S.blackout = true; })()`); await sleep(300);
+    await js(`document.querySelector('#fx-sandbox').click()`); await sleep(200); await js(`(() => { window.__msp.S.blackout = false; })()`); await sleep(300);
+    const heldDark = lit().dmx === '' && await js(`!!window.__msp.S.sandbox && window.__msp.S.lastFrame[2] === 4`); // on screen it's back at rest
+    w = await menu('open'); check('nor when the sandbox is holding the real lights dark', heldDark && !w.length, { w, heldDark });
     open(nextShow); await menu('open'); await go(); await sleep(300);
     check('the next show\'s first cue is only its own look', lit().dmx === '1:255', lit());
     await oldLook(); await js(`(() => { const m = window.__msp; m.S.look.fill(0); m.S.show.cues[0].fade = 4; m.fireCue(m.S.show.cues[0]); })()`); await sleep(500); was = lit().dmx;

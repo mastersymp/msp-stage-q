@@ -107,6 +107,8 @@ function read(name) {
   return /^flash light( \d+)? shutter$/.test(n) ? 'closes' : null;
 }
 
+// A damaged show can hold a name of any length, and names are read for every frame in a blackout.
+const shortName = (n) => String(n ?? '').slice(0, 200);
 const known = new Map();
 // 'dimmer'  the whole light's brightness          'part'    the brightness of one part of it
 // 'shared'  a dimmer that is something else in some modes
@@ -114,6 +116,7 @@ const known = new Map();
 // 'closes'  a shutter or strobe named after what it opens: 0 is off
 // null      anything else
 export function lightRole(name) {
+  name = shortName(name);
   let r = known.get(name);
   if (r === undefined) {
     if (known.size > 5000) known.clear();
@@ -138,7 +141,7 @@ function closesAtZero(fx, name, i) {
 //   whole: `off` turns off the whole light, whatever its other channels are doing
 // Movement, relays, haze and mode channels are in neither.
 export function outputChannels(fx) {
-  const chs = fixtureChannels(fx).map(String);
+  const chs = fixtureChannels(fx).map(shortName);
   const exact = chs.map((n, i) => (INTENSITY.test(n) ? i : -1)).filter((i) => i >= 0);
   let scale = exact, off = exact, whole = exact.length > 0;
   if (!whole) {
@@ -167,9 +170,9 @@ export function outputChannels(fx) {
 // can't turn off, and the ones with a programme of their own going. Position doesn't count.
 export function litInBlackout(fixtures, frame) {
   return fixtures.filter((fx) => {
-    const { off, whole } = outputChannels(fx);
-    if (whole) return fixtureChannels(fx).some((n, i) => /\blaser/i.test(n) && frame[dmxIndex(fx, i)] > 0); // the dimmer may not cover it
-    return fixtureChannels(fx).some((n, i) => frame[dmxIndex(fx, i)] > 0 && !/^\(unused\)$|^(pan|tilt)\b|speed|focus|zoom/i.test(n)
+    const { off, whole } = outputChannels(fx), chs = fixtureChannels(fx).map(shortName);
+    if (whole) return chs.some((n, i) => /\blaser/i.test(n) && frame[dmxIndex(fx, i)] > 0); // the dimmer may not cover it
+    return chs.some((n, i) => frame[dmxIndex(fx, i)] > 0 && !/^\(unused\)$|^(pan|tilt)\b|speed|focus|zoom/i.test(n)
       && (!off.length || /macro|program|preset|\bauto|\bshows?\b|\bmode|function|effect|\bsound|pattern|colou?r/i.test(n)));
   });
 }

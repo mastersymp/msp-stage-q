@@ -90,3 +90,12 @@ test('the stage view shows these lights dark in a blackout and dimmed by the gra
   assert.equal(at(spot, 1, false, new Float32Array(512).fill(5)), 1);
   assert.equal(at(light(['Ch 1', 'Ch 2']), 1, true), 1); // still lit, and shown so
 });
+
+test('a damaged show with a huge channel name does not slow the lights', () => {
+  const big = 100000;
+  const fixtures = ['x', 'led ', '1', ' ', 'red ', 'dimmer 1+', ' fine', ' / '].map((s, i) => light([s.repeat(big / s.length), `Dimmer ${s.repeat(big / s.length)}`], { address: 1 + i * 2 }));
+  const t = performance.now();
+  litInBlackout(fixtures, finalizeFrame(full(), fixtures, 1, true));
+  for (const fx of fixtures) fixtureLight(fx, new Uint8Array(512));
+  assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)} ms`);
+});
