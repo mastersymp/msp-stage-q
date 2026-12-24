@@ -11,7 +11,7 @@
 // 5 PM to 4 AM in Jamaica, which is UTC-5 all year.
 const goodHour = (date) => { const h = (date.getUTCHours() + 19) % 24; return h >= 17 || h < 4; };
 
-const MAX_TRIES = 4; // Mac builds of the same code, so a fault in it can't build for ever
+const MAX_TRIES = 4; // evening builds of the same code, so a fault in it can't build for ever
 
 const isMac = (job) => /^build \(mac/.test(job.name);
 
@@ -23,11 +23,14 @@ function hasBothMacs(run) {
 }
 
 // What to do, from the "Build installers" runs of the pull request's newest code, newest first, each
-// with the jobs of all its attempts: [{ id, status, run_attempt, jobs: [{ name, conclusion }] }].
+// with the jobs of all its attempts: [{ id, event, status, run_attempt, jobs: [{ name, conclusion }] }].
 // Returns null (nothing), { build: true } (start a build) or { rerun: id } (run what failed again).
-function nextStep(runs) {
+function nextStep(all) {
+  // Never a tag's or main's run: running that again could publish a release.
+  const runs = all.filter((r) => r.event === 'pull_request' || r.event === 'workflow_dispatch');
   if (runs.some((r) => r.status !== 'completed') || runs.some(hasBothMacs)) return null;
-  const tried = runs.filter((r) => r.jobs.some(isMac));
+  // A run started by hand or in the evening counts even if its tests failed before any Mac build.
+  const tried = runs.filter((r) => r.event === 'workflow_dispatch' || r.jobs.some(isMac));
   if (tried.reduce((n, r) => n + r.run_attempt, 0) >= MAX_TRIES) return null;
   return tried.length ? { rerun: tried[0].id } : { build: true };
 }
@@ -48,7 +51,7 @@ async function main() {
     if (!pr.head.repo || pr.head.repo.full_name !== repo) continue; // only this repository's own branches
     const { workflow_runs: list } = await call(`actions/workflows/build.yml/runs?head_sha=${pr.head.sha}&per_page=100`);
     const runs = [];
-    for (const r of list) runs.push({ id: r.id, status: r.status, run_attempt: r.run_attempt, jobs: (await call(`actions/runs/${r.id}/jobs?filter=all&per_page=100`)).jobs });
+    for (const r of list) if (r.head_branch === pr.head.ref) runs.push({ id: r.id, event: r.event, status: r.status, run_attempt: r.run_attempt, jobs: (await call(`actions/runs/${r.id}/jobs?filter=all&per_page=100`)).jobs });
     const step = nextStep(runs);
     console.log(`#${pr.number} ${pr.head.sha.slice(0, 7)}: ${!step ? 'nothing to do' : step.build ? 'starting a build' : `running what failed in ${step.rerun} again`}`);
     if (!step || dry) continue;

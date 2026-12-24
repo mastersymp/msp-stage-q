@@ -13,8 +13,8 @@ test('Mac builds run from 5 PM to 4 AM in Jamaica', () => {
 });
 
 test('builds each Mac installer once, and tries again only what is missing', () => {
-  const run = (id, conclusions, more) => ({ id, status: 'completed', run_attempt: 1, jobs: Object.entries(conclusions).map(([name, conclusion]) => ({ name: `build (${name})`, conclusion })), ...more });
-  const day = run(1, { windows: 'success' });
+  const run = (id, conclusions, more) => ({ id, event: 'workflow_dispatch', status: 'completed', run_attempt: 1, jobs: Object.entries(conclusions).map(([name, conclusion]) => ({ name: `build (${name})`, conclusion })), ...more });
+  const day = run(1, { windows: 'success' }, { event: 'pull_request' });
   assert.deepEqual(nextStep([]), { build: true });
   assert.deepEqual(nextStep([day]), { build: true }, 'Windows only');
   assert.equal(nextStep([run(2, { windows: 'success', 'mac-x64': 'success', 'mac-arm64': 'success' }), day]), null, 'has both');
@@ -22,6 +22,10 @@ test('builds each Mac installer once, and tries again only what is missing', () 
   assert.deepEqual(nextStep([run(2, half), day]), { rerun: 2 }, 'one got no Mac');
   assert.equal(nextStep([run(2, half, { status: 'in_progress' }), day]), null, 'still building');
   assert.equal(nextStep([run(2, half, { run_attempt: MAX_TRIES }), day]), null, 'gives up');
+  assert.deepEqual(nextStep([run(2, half, { event: 'push' }), day]), { build: true }, "never a tag's run, which could publish");
+  const testsFailed = (run_attempt) => ({ id: 4, event: 'workflow_dispatch', status: 'completed', run_attempt, jobs: [{ name: 'test', conclusion: 'failure' }, { name: 'build', conclusion: 'skipped' }] });
+  assert.deepEqual(nextStep([testsFailed(1), day]), { rerun: 4 });
+  assert.equal(nextStep([testsFailed(MAX_TRIES), day]), null, 'gives up on failing tests too');
   // A second attempt lists the jobs of both.
   const both = run(2, half, { run_attempt: 2 });
   both.jobs.push({ name: 'build (mac-arm64)', conclusion: 'success' });
