@@ -665,7 +665,7 @@ function onRunEnded(run, why) {
       S.look = timelineLook(S.lightSource.base, cueEvents(c), run.end, scenesById(), S.show.fixtures, S.sceneCache);
       if (hasLightAuto(c)) S.look = applyLightAuto(S.look, c.lightAuto, run.end, S.show.fixtures);
     }
-    S.lightSource = { type: 'static' };
+    S.lightSource = { type: 'static', was: S.lightSource, ended: why === 'ended' };
   }
   renderCueList();
   if (why === 'ended' && c && c.follow === 'follow') fireNext(c);
@@ -878,7 +878,7 @@ function computeShowLook() {
   if (src.type === 'fade') {
     const el = performance.now() / 1000 - src.start;
     S.look = fadeLook(src.from, src.target, el, src.dur);
-    if (el >= src.dur) S.lightSource = { type: 'static' };
+    if (el >= src.dur) S.lightSource = { type: 'static', was: src };
   } else if (src.type === 'timeline') {
     const run = S.runs.get(src.cueId);
     const c = cueById(src.cueId);
@@ -4093,9 +4093,13 @@ function stepRig(show, other, back) {
   markSwap(other, n);
   const outs = (s) => JSON.stringify([s.settings.output, s.settings.moreOutputs || []]);
   const moved = outs(show) !== outs(S.show);
-  if (!back) rigSwaps.set(n, clearOldLights({ playing: true }));
-  else if (held && S.lightSource === held.dark) { // not if a cue has taken the lights since
-    S.look = held.look; S.lightSource = held.source;
+  // The lights still come from `src`: it's running, or it's over and its last look holds.
+  const from = (src) => !!src && (S.lightSource === src || S.lightSource.was === src);
+  if (!back) { if (!held || !from(held.left)) rigSwaps.set(n, clearOldLights({ playing: true })); } // Undo left them to a cue: so does Redo
+  else if (held && (!from(held.dark) || S.lightSource.ended)) rigSwaps.set(n, { left: S.lightSource.was || S.lightSource }); // a cue has taken the lights since
+  else if (held) {
+    S.look = held.look;
+    S.lightSource = held.source.type === 'timeline' && !S.runs.has(held.source.cueId) ? { type: 'static' } : held.source; // stopped since: hold its look
     if (!S.layers.size) S.layers = held.layers;
     if (!S.livePos || !S.livePos.size) S.livePos = held.livePos;
     markLiveDirty();
@@ -4153,7 +4157,8 @@ function openedShow(r) {
 }
 async function openRecentFromMenu(p) {
   if (S.performing) { lockedToast(); return; }
-  if (S.runs.size && !(await window.msp.confirmStop())) return;
+  // The question about the lights going dark, which comes next, covers this one too.
+  if (S.runs.size && !(await goesDark()) && !(await window.msp.confirmStop())) return;
   // The start screen can only open shows on its list; one double-clicked for the first time isn't there yet.
   if (startScreen && startScreen.isOpen() && startScreen.entry(p)) { startScreen.open(p); return; }
   const r = await openShowPath(p);
@@ -4165,13 +4170,14 @@ async function openRecentFromMenu(p) {
   else toast(`Could not open "${name}": ${r.error}`, 'error');
 }
 async function openShowDialog() {
-  if (!(await askGoDark()) || !(await confirmDiscard())) return false;
+  const dark = await askGoDark();
+  if (!dark || !(await confirmDiscard())) return false;
   let r;
   try { r = await window.msp.openShow(); } catch (e) {
     toast(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
     return false;
   }
-  if (!r) return false;
+  if (!r || !(await askGoDark(dark))) return false; // a cue may have been started from the phone meanwhile
   openedShow(r);
   return true;
 }
@@ -4183,17 +4189,23 @@ async function liveOutputs() {
   const first = live[0], name = !first ? '' : first.type === 'enttec' ? first.deviceName || 'USB DMX interface' : first.type === 'artnet' ? 'Art-Net' : 'sACN';
   return { list, live, name: live.length > 1 ? `${live.length} universes` : name };
 }
-// Something is lit, or about to be: a cue with lighting is playing, or a Live button is on.
+// Something is on, or about to be: any channel away from its resting value (it can be a light with plain
+// channels, a hazer or a relay), a cue with lighting is playing, or a Live button is on.
 function lightsOn() {
   const sent = S.sandbox && !S.sandbox.toRig ? S.sandbox.held : S.lastFrame;
-  return S.layers.size > 0 || [...S.runs.keys()].some((id) => hasLights(cueById(id)))
-    || S.show.fixtures.some((fx) => masterChannels(fx).some((ci) => sent[dmxIndex(fx, ci)] > 0));
+  const rest = finalizeFrame(new Float32Array(sent.length), S.show.fixtures, 1, false);
+  return S.layers.size > 0 || [...S.runs.keys()].some((id) => hasLights(cueById(id))) || sent.some((v, i) => v !== rest[i]);
 }
-// Opening another show makes the lights go dark (clearOldLights). With real lights on, ask first.
-async function askGoDark() {
-  if (IS_WEB || !lightsOn()) return true;
-  const { live, name } = await liveOutputs();
-  return !live.length || window.msp.confirmRealLights({ dark: true, output: name });
+// What the real lights are on, if opening another show would make them go dark (clearOldLights); else ''.
+async function goesDark() {
+  if (IS_WEB || !lightsOn()) return '';
+  return (await liveOutputs()).name;
+}
+// Ask first if they would. Returns false (cancelled), 'asked', or true when there was nothing to ask.
+async function askGoDark(before) {
+  if (before === 'asked') return before;
+  const output = await goesDark();
+  return !output || ((await window.msp.confirmRealLights({ dark: true, playing: S.runs.size > 0, output })) && 'asked');
 }
 // The demo and a new show have no DMX setup of their own, so what is connected now would carry on and get
 // their lighting. Ask first. Returns false (cancelled), or the DMX setup to keep: null when nothing is connected.
@@ -4270,9 +4282,10 @@ function wireTestDialog() {
   $('#test-open').addEventListener('click', () => { const rig = $('#test-dlg input:checked').value; closeTestDialog(); openDiagnostic(rig); });
 }
 async function restoreBackup() {
-  if (!(await askGoDark()) || !(await confirmDiscard())) return false;
+  const dark = await askGoDark();
+  if (!dark || !(await confirmDiscard())) return false;
   const r = await window.msp.openBackup();
-  if (!r) return false;
+  if (!r || !(await askGoDark(dark))) return false;
   loadShowData(r.data, null); S.dirty = true; updateTitle(); toast('Backup opened as an untitled show. Use Save As to keep it.');
   return true;
 }

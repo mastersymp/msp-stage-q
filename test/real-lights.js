@@ -129,6 +129,32 @@ app.whenReady().then(async () => {
     await menu('load-rig'); await go(); await sleep(300); const fired = lit().dmx; await undo('undo');
     check('Undo leaves the lights to a cue fired since', fired === '5:255' && lit().dmx !== was, { fired, now: lit().dmx });
 
+    await undo('redo');
+    check('and so does Redo', lit().dmx === '5:255', lit());
+    // A song's lighting plays on through the template; stopped, then Undo: the old look is back and holds.
+    const timed = () => js(`(() => { const m = window.__msp, c = m.S.show.cues[0]; c.length = 30; c.events = []; m.fireCue(c); })()`);
+    await oldLook(); await timed(); await sleep(400); was = lit().dmx;
+    open(same); await menu('load-rig'); await js(`window.__msp.stopAll(0)`); await sleep(300); const stopped = lit().dmx; await undo('undo');
+    check('Stop all after a template, then Undo: the old lights are back', was !== '' && stopped !== was && lit().dmx === was && await js(`window.__msp.S.runs.size`) === 0, { was, stopped, now: lit().dmx });
+
+    // Anything that's on counts, not only dimmers and colours. A resting value doesn't.
+    const set = (code) => js(`(() => { const S = window.__msp.S; S.look.fill(0); S.livePos && S.livePos.clear(); S.lightSource = { type: 'static' }; ${code} })()`).then(() => sleep(300));
+    await oldLook(); await js(`window.__msp.mutate(() => { window.__msp.S.show.fixtures.push({ id: 'pl', name: 'Plain', profile: 'generic', universe: 1, address: 200, channelNames: ['Ch 1', 'Ch 2'], channels: ['Ch 1', 'Ch 2'] }, { id: 'rs', name: 'Rest', profile: 'rgb', universe: 1, address: 210, defaults: { 0: 40 } }); })`);
+    await js(`window.__msp.S.dirty = false`); open(nextShow);
+    await set(`S.look[200] = 90;`); w = await menu('open'); check('a plain channel that is on: asks', w.length === 1 && /201:90/.test(lit().dmx), { w: w.length, dmx: lit().dmx });
+    await set(`S.look[399] = 90;`); w = await menu('open'); check('an unpatched channel that is on: asks', w.length === 1 && /400:90/.test(lit().dmx), { w: w.length, dmx: lit().dmx });
+    await set(''); const rest = lit().dmx; w = await menu('open'); check('only a resting value: doesn\'t ask', rest === '210:40' && !w.length && await js(`window.__msp.S.filePath`) === nextShow, { rest, w });
+    // A recent show, with a cue playing and unsaved changes: the lights and the changes, no third question.
+    await oldLook(); await timed(); await js(`window.__msp.S.dirty = true`); await sleep(300);
+    asked.length = 0; answer = 'Open Show'; wc.send('show:open-recent', nextShow); await sleep(1500);
+    check('a recent show with a cue playing and unsaved changes asks two questions', asked.length === 2 && /Everything that is playing stops/.test(asked[0].detail) && await js(`window.__msp.S.filePath`) === nextShow, asked.map((o) => o.message));
+    // A cue started from the phone while the file window is open.
+    dialog.showOpenDialog = async () => { await go(); await sleep(400); return { canceled: false, filePaths: [oldShow] }; };
+    for (const cmd of ['open', 'restore-backup']) {
+      await set(''); w = await menu(cmd);
+      check(`a cue started while choosing a file (${cmd}): asks before opening`, w.length === 1 && lit().dmx === '1:255' && await js(`window.__msp.S.filePath`) === nextShow, { w: w.length, dmx: lit().dmx });
+    }
+
     await js(`window.__msp.S.dmxMenuOut = 0; document.querySelector('#outstatus').click()`); await sleep(500);
     await js(`document.querySelector('#dmx-menu [data-act="disconnect"]').click()`); await sleep(500);
     w = await menu('open-demo'); s = await state(); packets = 0; await sleep(700);
