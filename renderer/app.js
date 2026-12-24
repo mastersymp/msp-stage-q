@@ -4419,7 +4419,7 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
     const models = await pickModels(title, intoNewShow ? newShow() : S.show, data, lib);
     if (!models) return false;
     await bar.step('Placing the lights');
-    const trial = applyPlot(intoNewShow ? newShow() : S.show, data, models), moves = await pickMoves(overlapMoves(trial.show, trial.added));
+    const trial = applyPlot(intoNewShow ? newShow() : S.show, data, models), moves = await pickMoves(overlapMoves(trial.show, trial.added, data));
     if (!moves) return false;
     if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
     const was = JSON.stringify(S.show.stage.set ? S.show.stage.size : 0);

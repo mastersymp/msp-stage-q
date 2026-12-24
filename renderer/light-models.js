@@ -3,7 +3,7 @@
 // The wrong model sends the wrong DMX, so nothing here decides on its own. It lists what the text
 // could mean, and suggests a model and mode only when there is a single answer. The person sees
 // every suggestion before the plot opens. A light nobody picks a model for keeps plain channels.
-import { fixtureChannels, fixtureTypeName, outputChannels, patchConflicts, universeOf } from './engine.js';
+import { fixtureChannels, fixtureFootprint, fixtureTypeName, outputChannels, universeOf } from './engine.js';
 import { describeSet } from './stage-set.js';
 import { knownKind } from './set-mesh.js';
 import { matchLights, tidyPlot, sameLight, inWords } from './stage-plot.js';
@@ -104,6 +104,21 @@ const some = (names, n = 4) => names.slice(0, n).join(', ') + (names.length > n 
 const chs = (n) => `${n} channel${n === 1 ? '' : 's'}`;
 const either = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}` : String(list[0]));
 
+// The new lights that share channels with another light, or run past 512, as pairs of names. patchConflicts, on the Patch page, stops at
+// a light's first clash, so it can pass over a new one where the show's own lights overlap already. New lights come last in the show.
+function newClashes(fixtures, fresh) {
+  const before = [], out = [];
+  for (const f of fixtures) {
+    const s = { f, u: universeOf(f), a: Number(f.address), z: Number(f.address) + fixtureFootprint(f) - 1 };
+    if (fresh.has(String(f.id))) {
+      const hit = before.find((o) => o.u === s.u && o.a <= s.z && o.z >= s.a);
+      if (hit) out.push([hit.f.name, f.name]); else if (s.z > 512) out.push([f.name, 'outside universe']);
+    }
+    before.push(s);
+  }
+  return out;
+}
+
 // How much a file holds, counted before anything in it is tidied, to compare with what came in.
 export const contentsOf = (data) => ({
   lights: Array.isArray(data?.fixtures) ? data.fixtures.length : 0,
@@ -135,7 +150,7 @@ export function briefing(show, data, lib, { sent = contentsOf(data), moves = [],
     if (staysLit(f)) lit.push(f);
     if (auto.has(id)) { // the plot's address is made up
       if (got.has(String(f.id))) free.push(`${f.name} (${inWords(universeOf(f), f.address)})`);
-      else (fresh.has(String(f.id)) ? full : kept).push(String(f.name));
+      else (fresh.has(String(f.id)) ? full : kept).push(f);
     } else if (!shifted.has(String(f.id)) && (universeOf(f) !== universeOf(p) || Number(f.address) !== Math.round(Number(p.address)))) (fresh.has(String(f.id)) ? unusable : readdressed).push(`${f.name} (${inWords(universeOf(f), f.address)} here; ${inWords(universeOf(p), p.address)} on the plot)`);
     if (f.profile === 'library' && fixtureChannels(p).length !== n && p.profile !== 'library') differ.push(`${f.name} (${n} here, ${fixtureChannels(p).length} on the plot)`);
   }
@@ -147,7 +162,7 @@ export function briefing(show, data, lib, { sent = contentsOf(data), moves = [],
   if (trusses) ok.push(`${trusses} ${trusses === 1 ? 'truss or tower' : 'trusses and towers'}.`);
   if (seen.size > moved.length) ok.push(`${seen.size - moved.length} light${seen.size - moved.length === 1 ? '' : 's'} where the plot has ${seen.size - moved.length === 1 ? 'it' : 'them'}.`);
   if (count(lights) > count(bare)) ok.push(`${count(lights) - count(bare)} of ${count(lights)} light${count(lights) === 1 ? '' : 's'} with a known type.`);
-  if (kept.length) ok.push(`${some(kept)} ${kept.length === 1 ? 'has' : 'have'} no address in StageM and kept the ${kept.length === 1 ? 'one' : 'ones'} in your show.`);
+  if (kept.length) ok.push(`${some(kept.map((f) => String(f.name)))} ${kept.length === 1 ? 'has' : 'have'} no address in StageM and kept the ${kept.length === 1 ? 'one' : 'ones'} in your show.`);
 
   // what only the person can confirm
   for (const g of lights) {
@@ -164,10 +179,10 @@ export function briefing(show, data, lib, { sent = contentsOf(data), moves = [],
 
   // what didn't come in, or not as it should
   if (lit.length) add(bad, `Blackout and Panic can leave ${lit.length} light${lit.length === 1 ? '' : 's'} on`, `${some(lit.map((f) => String(f.name)))}: StageQ doesn't know which channel is the brightness, so the grand master doesn't dim ${lit.length === 1 ? 'it' : 'them'} either. On the Patch page, click Channels… and name that channel "Dimmer". If there isn't one, name the colour channels "Red", "Green" and "Blue".${lit.some((f) => f.profile === 'library') ? ' A light with a model may have a brightness channel in another mode.' : ''}`);
-  // New lights come last in the show, so clashes the show already had come first, and are left out.
-  const clash = patchConflicts(show.fixtures).slice(patchConflicts(show.fixtures.filter((f) => !fresh.has(String(f.id)))).length);
+  const clash = newClashes(show.fixtures, fresh);
   if (clash.length) add(bad, 'New lights share DMX channels', `${some(clash.map(([a, b]) => `${a} / ${b}`))}. Change the new lights' addresses on the Patch page.`);
-  if (full.length) add(bad, `No free address for ${full.length} new light${full.length === 1 ? '' : 's'}`, `${some(full)}: every universe is full. Make room on the Patch page, then set ${full.length === 1 ? 'its address' : 'their addresses'} there.`);
+  const sizes = new Set(full.map(fixtureFootprint)), one = sizes.size === 1;
+  if (full.length) add(bad, `No free address for ${full.length} new light${full.length === 1 ? '' : 's'}`, `${some(full.map((f) => (one ? String(f.name) : `${f.name} (${chs(fixtureFootprint(f))})`)))}: no universe has ${one ? `${[...sizes][0]} free channel${sizes.has(1) ? '' : 's'}` : 'that many free channels'} in a row. Make room on the Patch page, then set ${full.length === 1 ? 'its address' : 'their addresses'} there.`);
   if (unusable.length) add(bad, "Addresses StageQ can't use", `${some(unusable)}. Set the right ones on the Patch page.`);
   const redo = bare.flatMap((g) => g.names.filter((_, i) => g.fresh[i])); // a light that was there before stays: the cues use it
   if (bare.length) add(bad, `${count(bare)} light${count(bare) === 1 ? ' has' : 's have'} no model`, `${some(bare.flatMap((g) => g.names))}: their channels are only numbered, so colour and movement controls won't work yet. Name the channels on the Patch page.${redo.length ? ` Or remove ${redo.length === count(bare) ? (redo.length === 1 ? 'it' : 'them') : `the new ${redo.length === 1 ? 'one' : 'ones'} (${some(redo)})`} there, type the model in StageM and open the plot again.` : ''}`);

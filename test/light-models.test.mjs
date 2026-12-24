@@ -130,8 +130,31 @@ test('the briefing only tells you to change lights that are new, not ones the sh
   const all = Array.from({ length: 16 }, (_, i) => ({ ...old(`u${i}`, `U${i}`, 1, 512), universe: i + 1 })), q = plot([plain('c', 'Spot 1', 9, 4), plain('e', 'Far', 600, 4)], {}, ['c']);
   const r3 = applyPlot(show(...all), q), b3 = briefing(r3.show, q, lib, r3);
   assert.deepEqual(b3.check, []);
-  assert.match(at(b3, 'bad', /No free address for 1 new light/).text, /^Spot 1: /);
+  assert.match(at(b3, 'bad', /No free address for 1 new light/).text, /^Spot 1: no universe has 4 free channels in a row\. .* set its address there\./);
   assert.match(at(b3, 'bad', /can't use/).text, /^Far \(universe 1, address 512 here; universe 1, address 600 on the plot\)/);
+});
+
+test('a new light on channels the show already shares is still named', () => {
+  // Old 2 overlaps Old 1, so the Patch page's list stops there and never sees that Spot runs into the rest of Old 2.
+  const p = plot([plain('a', 'Spot', 9, 4), plain('b', 'Clear', 40, 4), plain('c', 'Past', 511, 4)], {});
+  const r = applyPlot(show(plain('x', 'Old 1', 1, 4), plain('y', 'Old 2', 3, 10)), p), shared = briefing(r.show, p, lib, r).bad.find((c) => /share/.test(c.title));
+  assert.deepEqual(patchConflicts(r.show.fixtures), [['Old 1', 'Old 2'], ['Past', 'outside universe']]);
+  assert.match(shared.text, /^Old 2 \/ Spot, Past \/ outside universe\. /);
+});
+
+test('an address past 512 is shown as the plot has it, and only lights at the same one stay together', () => {
+  const p = plot([plain('a', 'A', 600, 4), plain('b', 'B', 700, 4), plain('c', 'C', 700, 4)], {}), r = applyPlot(show(), p), moves = overlapMoves(r.show, r.added, p);
+  assert.deepEqual(moves.map((m) => [m.name, m.from, m.to]), [['A', [1, 600], [1, 1]], ['B', [1, 700], [1, 5]], ['C', [1, 700], [1, 5]]]);
+  for (const m of moves) r.show.fixtures.find((f) => f.id === m.id).address = m.to[1];
+  const b = briefing(r.show, p, lib, { ...r, moves });
+  assert.match(b.check.find((c) => /moved/.test(c.title)).text, /^A \(from universe 1, address 600 to address 1\), B \(from universe 1, address 700 to address 5\)/);
+});
+
+test('a light too big for any gap is told so, with its number of channels', () => {
+  const rig = Array.from({ length: 16 }, (_, i) => ({ ...plain(`u${i}`, `U${i}`, 200, 4), universe: i + 1 }));
+  const text = (...sizes) => { const p = plot(sizes.map((n, i) => plain(`p${i}`, `Big ${i + 1}`, 1, n)), {}, sizes.map((_, i) => `p${i}`)), r = applyPlot(show(...rig), p); return briefing(r.show, p, lib, r).bad.find((c) => /^No free/.test(c.title)).text; };
+  assert.match(text(400), /^Big 1: no universe has 400 free channels in a row\./);
+  assert.match(text(400, 390), /^Big 1 \(400 channels\), Big 2 \(390 channels\): no universe has that many free channels in a row\. .* set their addresses there\./);
 });
 
 test('the question and the briefing name lights matched only by DMX address', () => {
