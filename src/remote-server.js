@@ -107,6 +107,7 @@ class RemoteServer {
     this.pin = '';
     this.state = null; // last JSON string from the show
     this.fails = new Map(); // ip -> { n, until }
+    this.joined = 0; // counts remotes, to tell apart two with the same name
     this.error = '';
   }
 
@@ -222,6 +223,7 @@ class RemoteServer {
         clearTimeout(timer);
         ws.authed = true;
         ws.deviceName = String(msg.name || 'Remote').slice(0, 40);
+        ws.remoteId = ++this.joined;
         send({ t: 'welcome' });
         if (this.state) send(this.state);
         if (this.stage) send(this.stage);
@@ -232,12 +234,12 @@ class RemoteServer {
       }
       if (msg.t === 'cmd') {
         const c = cleanCommand(msg);
-        if (c) this.onCommand(c, ws.deviceName);
+        if (c) this.onCommand(c, ws.deviceName, ws.remoteId);
       }
     });
     ws.on('close', () => {
       clearTimeout(timer);
-      if (ws.authed) { this.log('info', `remote left: ${ws.deviceName}`); this.onClients(this.clients(), { left: ws.deviceName }); }
+      if (ws.authed) { this.log('info', `remote left: ${ws.deviceName}`); this.onClients(this.clients(), { left: ws.deviceName, id: ws.remoteId }); }
     });
     ws.on('error', () => {});
   }
