@@ -94,6 +94,12 @@ test('the briefing warns about exactly the lights Blackout leaves on, and what i
   assert.deepEqual([at(1), at(12), at(21), at(22), at(23), at(32)], [200, 0, 0, 0, 0, 200]);
   assert.match(briefing(s, p, lib).bad.find((c) => /Blackout/.test(c.title)).text, /^A, D: /);
   assert.equal(briefing({ ...s, fixtures: [by('b'), by('c'), by('e')] }, p, lib).bad.filter((c) => /Blackout/.test(c.title)).length, 0);
+  // It goes by what Blackout really reaches, whatever the channels are called. Haze and fans aren't lights.
+  const warned = (channels, more = {}) => briefing({ ...s, fixtures: [{ ...by('a'), channels, ...more }] }, p, lib).bad.find((c) => /Blackout/.test(c.title))?.text;
+  for (const c of [['Master Dimmer', 'Ch 2'], ['Red Master', 'Green Master', 'Blue Master'], ['Haze', 'Fan']]) assert.equal(warned(c), undefined, c.join());
+  const flat = lib.find((f) => f.n === 'Flat Par QA12'), macros = flat.modes.find((m) => m.c.join() === 'Color Macros');
+  assert.match(warned(macros.c, libraryLight(flat, macros)), /brightness channel in another mode/);
+  assert.doesNotMatch(warned(['Ch 1', 'Ch 2']), /another mode/);
 });
 
 test('the briefing lists the addresses that were moved', () => {

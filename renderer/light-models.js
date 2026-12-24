@@ -3,7 +3,7 @@
 // The wrong model sends the wrong DMX, so nothing here decides on its own. It lists what the text
 // could mean, and suggests a model and mode only when there is a single answer. The person sees
 // every suggestion before the plot opens. A light nobody picks a model for keeps plain channels.
-import { fixtureChannels, fixtureTypeName, masterChannels, patchConflicts, universeOf } from './engine.js';
+import { fixtureChannels, fixtureTypeName, outputChannels, patchConflicts, universeOf } from './engine.js';
 import { describeSet } from './stage-set.js';
 import { knownKind } from './set-mesh.js';
 import { matchLights, tidyPlot, sameLight, inWords } from './stage-plot.js';
@@ -96,7 +96,9 @@ export function modelsToPick(show, data, lib) {
 }
 
 // A light Blackout, Panic and the grand master pass over, because nothing says which channel is its brightness or colour.
-const staysLit = (f) => !masterChannels(f).length && fixtureChannels(f).some((c) => /^Ch \d+$/.test(c));
+// Haze, fog and fans aren't lights, and running on through Blackout is right for them.
+const AIR = /\b(haze|hazer|fog|fogger|smoke|fan)\b/i;
+const staysLit = (f) => !outputChannels(f).off.length && !(f.model?.cat || []).concat(fixtureChannels(f)).some((c) => AIR.test(c));
 
 const some = (names, n = 4) => names.slice(0, n).join(', ') + (names.length > n ? ` and ${names.length - n} more` : '');
 const chs = (n) => `${n} channel${n === 1 ? '' : 's'}`;
@@ -127,7 +129,7 @@ export function briefing(show, data, lib, sent = contentsOf(data), moves = [], b
     if (!groups.has(key)) groups.set(key, { type: plain(f) ? 'No model' : fixtureTypeName(f), n: 0, names: [], channels: n, at: [], fx: f });
     const g = groups.get(key); g.n++; g.names.push(String(f.name)); g.at.push([universeOf(f), f.address]);
     if (['x', 'y', 'z'].some((k) => p.stage?.[k] !== undefined && !(Math.abs(Number(p.stage[k]) - Number(f.stage?.[k])) < 0.002))) moved.push(String(f.name));
-    if (staysLit(f)) lit.push(String(f.name));
+    if (staysLit(f)) lit.push(f);
     if (auto.has(id)) free.push(`${f.name} (${inWords(universeOf(f), f.address)})`);
     else if (!shifted.has(String(f.id)) && (universeOf(f) !== universeOf(p) || Number(f.address) !== Math.round(Number(p.address)))) readdressed.push(`${f.name} (${inWords(universeOf(f), f.address)} here; ${inWords(universeOf(p), p.address)} on the plot)`);
     if (f.profile === 'library' && fixtureChannels(p).length !== n && p.profile !== 'library') differ.push(`${f.name} (${n} here, ${fixtureChannels(p).length} on the plot)`);
@@ -155,7 +157,7 @@ export function briefing(show, data, lib, sent = contentsOf(data), moves = [], b
   if (differ.length) add(check, 'Channel counts differ from the plot', `${some(differ)}. StageQ uses the number here.`);
 
   // what didn't come in, or not as it should
-  if (lit.length) add(bad, `Blackout and Panic can leave ${lit.length} light${lit.length === 1 ? '' : 's'} on`, `${some(lit)}: StageQ doesn't know which channel is the brightness, so the grand master doesn't dim ${lit.length === 1 ? 'it' : 'them'} either. On the Patch page, click Channels… and name that channel "Dimmer". If there isn't one, name the colour channels "Red", "Green" and "Blue".`);
+  if (lit.length) add(bad, `Blackout and Panic can leave ${lit.length} light${lit.length === 1 ? '' : 's'} on`, `${some(lit.map((f) => String(f.name)))}: StageQ doesn't know which channel is the brightness, so the grand master doesn't dim ${lit.length === 1 ? 'it' : 'them'} either. On the Patch page, click Channels… and name that channel "Dimmer". If there isn't one, name the colour channels "Red", "Green" and "Blue".${lit.some((f) => f.profile === 'library') ? ' A light with a model may have a brightness channel in another mode.' : ''}`);
   const clash = patchConflicts(show.fixtures);
   if (clash.length) add(bad, 'Lights share DMX channels', `${some(clash.map(([a, b]) => `${a} / ${b}`))}. Change their addresses on the Patch page.`);
   if (bare.length) add(bad, `${count(bare)} light${count(bare) === 1 ? ' has' : 's have'} no model`, `${some(bare.flatMap((g) => g.names))}: their channels are only numbered, so colour and movement controls won't work yet. Name the channels on the Patch page. Or remove ${count(bare) === 1 ? 'it' : 'them'} there, type the model in StageM and open the plot again.`);
