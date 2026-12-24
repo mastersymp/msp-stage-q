@@ -4415,7 +4415,7 @@ async function pickModels(title, show, data, lib) {
   dlg.setAttribute('aria-labelledby', 'model-pick-title');
   dlg.innerHTML = `<form method="dialog">
     <h3 id="model-pick-title">Which lights are these?</h3>
-    <p class="muted small">${esc(title)} names these lights' models. Check each model, and pick the mode set on the light itself. The wrong one sends the wrong DMX. Lights you leave out get plain numbered channels.</p>
+    <p class="muted small">${esc(title)} names these lights' models. Check each model, and pick the mode set on the light itself. The wrong one sends the wrong DMX. Lights you leave out get plain numbered channels, and Blackout and Panic can leave them on.</p>
     <div class="model-rows">${rows.map((g, i) => `<fieldset data-row="${i}">
       <legend>${esc(g.text)}</legend>
       <p class="muted small">${g.ids.length} light${g.ids.length === 1 ? '' : 's'} with ${g.channels} channel${g.channels === 1 ? '' : 's'}: ${esc(g.names.slice(0, 4).join(', '))}${g.names.length > 4 ? '…' : ''}${g.ids.length > 1 ? `<br><b>Your choice applies to all ${g.ids.length}.</b> If they need different modes, give them different DMX channel counts in StageM.` : ''}</p>

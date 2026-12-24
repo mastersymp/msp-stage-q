@@ -1719,6 +1719,14 @@ app.whenReady().then(async () => {
       const after = await js(out);
       check('a StageM plot opens in the show, after asking', /Test church/.test(asked) && plot.items === 29 && plot.n === 21 && plot.x !== 0.5 && plot.tick, JSON.stringify(plot));
       check('the show’s own lights keep their looks and DMX channels', before[400] > 0 && before[401] > 0 && JSON.stringify(before) === JSON.stringify(after) && JSON.stringify(plot.ids) === '[["mine",401],["other",410]]', JSON.stringify({ ids: plot.ids, before: before.slice(400, 410), after: after.slice(400, 410) }));
+      // Lights with only numbered channels ignore Blackout, as the briefing says. Naming one "Dimmer" in Patch, as it advises, fixes that.
+      const dark = await js(`(async () => { const m = window.__msp, S = m.S, f = S.show.fixtures.find((x) => x.profile === 'custom' && !x.model && x.id !== 'mine' && x.channels.length > 4), wait = (ms) => new Promise((r) => setTimeout(r, ms)), a = f.address - 1;
+        S.show.scenes.push({ id: 'plain', name: 'Plain', values: { [f.id]: { 0: 210, 1: 90 } } }); S.show.live.buttons.push({ id: 'pb', ref: 'plain', label: 'Plain', mode: 'latch', pos: 1 }); S.sceneCache.clear();
+        m.pressLive('pb'); await wait(2500); const lit = S.lastFrame[a]; document.querySelector('#blackout-btn').click(); await wait(1500); const before = S.lastFrame[a];
+        document.querySelector('#tabs [data-tab="patch"]').click(); await wait(300); document.querySelector('#patch-panel tr[data-fx="' + f.id + '"] [data-act="edit-ch"]').click(); await wait(200);
+        document.querySelector('#ch-editor .ce-name').value = 'Dimmer'; document.querySelector('#ce-save').click(); await wait(1500); const after = S.lastFrame[a];
+        document.querySelector('#blackout-btn').click(); m.releaseAllLive(); m.undo(); S.show.scenes.pop(); S.show.live.buttons.pop(); document.querySelector('#tabs [data-tab="stage"]').click(); return { lit, before, after }; })()`);
+      check('Blackout leaves a light with numbered channels on, the briefing says so, and naming its Dimmer in Patch fixes it', dark.lit === 210 && dark.before === 210 && dark.after === 0 && /Blackout and Panic can leave \d+ lights on/.test(brief.t), JSON.stringify(dark));
       const d3 = await js(`(async () => { const m = window.__msp, tick = document.querySelector('#stage-set'); document.querySelector('#stage-canvas-wrap [data-m="3d"]').click();
         const v = m.stageDual.v3, points = () => (v.setGroup ? v.setGroup.children.reduce((n, o) => n + (o.geometry ? o.geometry.attributes.position.count : 0), 0) : 0);
         const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 100)); return points(); };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { findModels, suggest, libraryLight, modelsToPick, briefing } from '../renderer/light-models.js';
 import { applyPlot, overlapMoves, describeLights } from '../renderer/stage-plot.js';
-import { patchConflicts, fixtureChannels } from '../renderer/engine.js';
+import { patchConflicts, fixtureChannels, finalizeFrame } from '../renderer/engine.js';
 
 const lib = JSON.parse(readFileSync(new URL('../renderer/fixtures/library.json', import.meta.url))).fixtures;
 const plain = (id, name, address, n, o = {}) => ({ id, name, universe: 1, address, profile: 'custom', channels: Array.from({ length: n }, (_, i) => `Ch ${i + 1}`), stage: { x: 0.4, y: 0.2, z: 0.5, angle: 20, pitch: 10, shape: 'par' }, ...o });
@@ -68,7 +68,7 @@ test('the briefing lists what came in and asks to check lights with several mode
   const b = briefing(s, p, lib);
   assert.deepEqual(b.lights.map((g) => [g.names[0], g.n, g.channels]), [['Mine', 1, 25], ['A', 1, 14], ['B', 1, 4], ['C', 1, one.modes[0].c.length]]);
   assert.deepEqual(b.check.map((c) => c.title), ['Martin MAC Aura: is it in the 25-channel mode?', 'Martin MAC Aura: is it in the 14-channel mode?', 'Channel counts differ from the plot']);
-  assert.deepEqual(b.bad.map((c) => c.title), ['1 light has no model']);
+  assert.deepEqual(b.bad.map((c) => c.title), ['Blackout and Panic can leave 1 light on', '1 light has no model']);
   assert.match(b.check[1].text, /^A is patched as .* with 14 channels\. This model can also be set to .*\(25ch\)/);
   assert.match(b.check[2].text, /Mine \(25 here, 14 on the plot\)/);
   assert.ok(b.ok.includes('4 lights where the plot has them.'), b.ok.join(' '));
@@ -79,11 +79,21 @@ test('the briefing says what did not come in, by comparing the show with the fil
   p.stage.set.items = [{ id: 'k', kind: 'riser', name: 'Riser' }, { id: 'q', kind: 'hologram', name: 'Hologram' }, 'rubbish'];
   p.stage.trusses = [{ id: 't', x: 0.5 }, 5]; p.stage.backdrop = 'https://example.com/a.png'; p.plot.notes = 3;
   const b = briefing(applyPlot(show({ ...plain('m', 'C', 90, 4), channels: ['Dimmer', 'Red', 'Green', 'Blue'] }), p).show, p, lib);
-  assert.deepEqual(b.bad.map((c) => c.title), ['Lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in"]);
+  assert.deepEqual(b.bad.map((c) => c.title), ['Blackout and Panic can leave 3 lights on', 'Lights share DMX channels', '3 lights have no model', 'Some of the plot did not come in', 'Lights not quite where the plot has them', 'Gear shown as plain boxes', "The backdrop picture didn't come in"]);
   assert.equal(b.stays, '3 labels, areas or arrows are only for the drawing, so they stay in StageM.');
-  assert.match(b.bad[2].text, /^1 light, 1 piece of gear, 1 truss\./);
+  assert.match(b.bad[3].text, /^1 light, 1 piece of gear, 1 truss\./);
   assert.deepEqual(b.check.map((c) => c.title), ['1 light has no address in StageM', 'Addresses differ from the plot']);
   assert.match(b.check[1].text, /C \(universe 1, address 90 here; universe 1, address 40 on the plot\)/);
+});
+
+test('the briefing warns about exactly the lights Blackout leaves on, and what it advises works', () => {
+  const p = plot([plain('a', 'A', 1, 4), plain('b', 'B', 11, 4), plain('c', 'C', 21, 4), plain('d', 'D', 31, 4), plain('e', 'E', 41, 14)], {});
+  const s = applyPlot(show(), p, new Map([['e', libraryLight(aura, aura.modes[0])]])).show, by = (id) => s.fixtures.find((f) => f.id === id);
+  by('b').channels = ['Ch 1', 'Dimmer', 'Ch 3', 'Ch 4']; by('c').channels = ['Red', 'Green', 'Blue', 'Ch 4']; by('d').channels = ['Strobe', 'Ch 2', 'Ch 3', 'Ch 4'];
+  const on = finalizeFrame(new Float32Array(512).fill(200), s.fixtures, 1, true), at = (n) => on[n - 1];
+  assert.deepEqual([at(1), at(12), at(21), at(22), at(23), at(32)], [200, 0, 0, 0, 0, 200]);
+  assert.match(briefing(s, p, lib).bad.find((c) => /Blackout/.test(c.title)).text, /^A, D: /);
+  assert.equal(briefing({ ...s, fixtures: [by('b'), by('c'), by('e')] }, p, lib).bad.filter((c) => /Blackout/.test(c.title)).length, 0);
 });
 
 test('the briefing lists the addresses that were moved', () => {
