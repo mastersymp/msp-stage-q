@@ -614,7 +614,7 @@ const remote = new RemoteServer({
   dir: path.join(__dirname, 'remote'),
   stageDir: path.join(__dirname, 'renderer'),
   log: (level, msg) => log(level, 'remote', msg),
-  onCommand: (cmd, from) => { toWindow('remote:cmd', cmd, from); },
+  onCommand: (cmd, from, id) => { toWindow('remote:cmd', cmd, from, id); },
   onClients: (clients, change) => { toWindow('remote:clients', clients, change || null); },
 });
 let remoteAddr = ''; // address the QR code uses (picked in Settings)

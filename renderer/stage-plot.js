@@ -96,13 +96,16 @@ function freeAddress(taken, u, n) {
 // New lights from a plot whose channels run into another light's, or past 512, and a free address for each:
 // [{ id, name, channels, from: [universe, address], to }]. Lights that were in the show before are never on the list.
 // New lights of one type at exactly the same address are meant to run together, so they stay together.
-export function overlapMoves(show, added) {
+// `data` is the plot as it was sent: `from` is the address written there, which can be past 512.
+export function overlapMoves(show, added, data) {
+  const sent = new Map((Array.isArray(data?.fixtures) ? data.fixtures : []).filter((f) => f && typeof f === 'object').map((f) => [String(f.id), f]));
+  const wrote = (f) => { const a = Math.round(num(sent.get(String(f.plotId ?? f.id))?.address, f.address, -Infinity, Infinity)); return [uni(f), a > 512 ? a : Number(f.address)]; };
   const fresh = new Set(added), span = (f) => [uni(f), Number(f.address), Number(f.address) + fixtureChannels(f).length - 1];
   const hits = (s, list) => s[2] > 512 || list.some((t) => t[0] === s[0] && s[1] <= t[2] && s[2] >= t[1]);
   const taken = show.fixtures.filter((f) => !fresh.has(String(f.id))).map(span), units = new Map();
   for (const f of show.fixtures) {
     if (!fresh.has(String(f.id))) continue;
-    const s = span(f), key = JSON.stringify([s, fixtureTypeName(f)]);
+    const s = span(f), key = JSON.stringify([s, wrote(f), fixtureTypeName(f)]);
     if (!units.has(key)) units.set(key, { s, list: [] });
     units.get(key).list.push(f);
   }
@@ -112,7 +115,7 @@ export function overlapMoves(show, added) {
     const n = s[2] - s[1] + 1, to = freeAddress(taken, s[0], n);
     if (!to) return [];
     taken.push([to[0], to[1], to[1] + n - 1]);
-    return list.map((f) => ({ id: String(f.id), name: String(f.name), channels: n, from: [s[0], s[1]], to }));
+    return list.map((f) => ({ id: String(f.id), name: String(f.name), channels: n, from: wrote(f), to }));
   });
 }
 
@@ -155,18 +158,18 @@ export function applyPlot(show, data, models = new Map()) {
   const taken = out.fixtures.map((f) => [uni(f), Number(f.address), Number(f.address) + fixtureChannels(f).length - 1]);
   const span = (f) => [uni(f), Number(f.address), Number(f.address) + fixtureChannels(f).length - 1];
   for (const f of added) if (!auto.has(String(f.id))) taken.push(span(f));
-  const ids = new Set(out.fixtures.map((f) => String(f.id)));
+  const ids = new Set(out.fixtures.map((f) => String(f.id))), given = []; // given: the new lights that got a free address
   for (const f of added) {
     if (ids.has(String(f.id))) { f.plotId = String(f.id); let n = 2; while (ids.has(`${f.id}-${n}`)) n++; f.id = `${f.id}-${n}`; }
     ids.add(String(f.id));
     if (auto.has(String(f.plotId ?? f.id))) {
       const spot = freeAddress(taken, 1, fixtureChannels(f).length);
-      if (spot) [f.universe, f.address] = spot;
+      if (spot) { [f.universe, f.address] = spot; given.push(String(f.id)); }
       taken.push(span(f));
     }
     out.fixtures.push(f); counts.added++;
   }
-  return { show: out, counts, added: added.map((f) => String(f.id)) };
+  return { show: out, counts, added: added.map((f) => String(f.id)), given };
 }
 
 const lights = (n) => `${n} light${n === 1 ? '' : 's'}`;
