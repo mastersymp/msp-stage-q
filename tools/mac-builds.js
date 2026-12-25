@@ -2,7 +2,7 @@
 // From 11 to 24 December 2026, builds started from 5 PM to 4 AM Jamaica time got a Mac 138 times
 // out of 139, and at other hours 40 times out of 142. A build without a Mac waits 15 minutes and fails.
 // Pull requests build for Windows straight away. .github/workflows/mac-builds.yml runs this in the
-// evening, for each open pull request without both Mac installers. The first time it starts a full
+// evening, for each open pull request without Mac installers. The first time it starts a full
 // build (Mac and Windows, so one run has every installer a release needs). After that it runs only
 // what failed or got no Mac again, in the same run.
 //   GH_TOKEN=... GITHUB_REPOSITORY=owner/repo node tools/mac-builds.js [--dry-run]
@@ -13,14 +13,10 @@ const goodHour = (date) => { const h = (date.getUTCHours() + 19) % 24; return h 
 
 const MAX_TRIES = 4; // evening builds of the same code, so a fault in it can't build for ever
 
-const isMac = (job) => /^build \(mac/.test(job.name);
+const isMac = (job) => /^build \(macos-/.test(job.name);
 
-// Whether a run made both Mac installers. A branch from before each installer had its own build
-// has jobs named after the machine, such as "build (macos-15, dist:mac)", and each makes both.
-function hasBothMacs(run) {
-  const done = run.jobs.filter((j) => isMac(j) && j.conclusion === 'success').map((j) => j.name);
-  return done.some((n) => n.startsWith('build (macos-')) || ['build (mac-x64)', 'build (mac-arm64)'].every((n) => done.includes(n));
-}
+// Every Mac build makes both Mac installers, so one that worked is enough.
+const hasMacs = (run) => run.jobs.some((j) => isMac(j) && j.conclusion === 'success');
 
 // What to do, from the "Build installers" runs of the pull request's newest code, newest first, each
 // with the jobs of all its attempts: [{ id, event, status, run_attempt, jobs: [{ name, conclusion }] }].
@@ -28,7 +24,7 @@ function hasBothMacs(run) {
 function nextStep(all) {
   // Never a tag's or main's run: running that again could publish a release.
   const runs = all.filter((r) => r.event === 'pull_request' || r.event === 'workflow_dispatch');
-  if (runs.some((r) => r.status !== 'completed') || runs.some(hasBothMacs)) return null;
+  if (runs.some((r) => r.status !== 'completed') || runs.some(hasMacs)) return null;
   // A run started by hand or in the evening counts even if its tests failed before any Mac build.
   const tried = runs.filter((r) => r.event === 'workflow_dispatch' || r.jobs.some(isMac));
   if (tried.reduce((n, r) => n + r.run_attempt, 0) >= MAX_TRIES) return null;
