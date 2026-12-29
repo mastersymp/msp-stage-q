@@ -693,7 +693,7 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('.cw-secs [data-sec="1"]').click()`);
     await cwDrag([[0, 0]]); // the middle: white
     const sec = await cwVals();
-    check('picking a section colours only that section, white on its white LED', sec.cwbar[6] === 0 && sec.cwbar[9] === 255 && sec.cwbar[2] === 255 && sec.cwbar[5] === 0 && sec.fx1[1] === 255 && sec.fx1[2] === 0, JSON.stringify(sec));
+    check('picking a section colours only that section of the bar, white on its white LED, and the other ticked lights', sec.cwbar[6] <= 3 && sec.cwbar[9] === 255 && sec.cwbar[2] === 255 && sec.cwbar[5] === 0 && sec.fx1[1] >= 250 && sec.fx1[2] >= 250, JSON.stringify(sec));
     await js(`document.querySelector('.cw-secs [data-sec="all"]').click()`);
     const cwUi = await js(`(async () => {
       const hex = document.querySelector('.cw-hex'); hex.value = '#0000ff'; hex.dispatchEvent(new Event('change', { bubbles: true }));
@@ -722,6 +722,36 @@ app.whenReady().then(async () => {
     await sleep(150);
     const nud = await cwVals();
     check('arrow keys nudge the wheel and nothing else', nud.fx1[3] === 255 && nud.fx1[1] > 0 && nud.fx1[2] > 0 && (await js(`window.__msp.S.selectedCueId`)) === cueSel, JSON.stringify(nud.fx1));
+    // The picker stays in reach at the bottom of a long list of cards, and each bar keeps its own ticked sections.
+    const reach = await js(`(async () => { const m = window.__msp, S = m.S, ed = document.querySelector('#scene-editor'), $ = (q) => document.querySelector(q);
+      m.mutate(() => { S.show.fixtures.push({ ...S.show.fixtures.find((f) => f.id === 'cwbar'), id: 'cwbar2', name: 'Light bar 2', address: 260 }); }); m.renderSceneEditor();
+      const wait = () => new Promise((r) => setTimeout(r, 60)), click = async (q) => { $(q).click(); await wait(); };
+      const type = (q, v) => { const b = $(q); b.focus(); b.value = v; b.dispatchEvent(new Event('change', { bubbles: true })); return document.activeElement === b; };
+      const vals = () => JSON.parse(JSON.stringify(S.show.scenes.find((x) => x.id === 'cwtest').values));
+      if ($('.fx-card[data-fx="cwdim"] .fx-sel').checked) await click('.fx-card[data-fx="cwdim"] .fx-sel');
+      ed.scrollTop = ed.scrollHeight - ed.clientHeight - 100; await wait();
+      const top0 = ed.scrollTop, cardTop = () => $('.fx-card[data-fx="cwbar2"]').getBoundingClientRect().top, card0 = cardTop();
+      await click('.fx-card[data-fx="cwbar"] [data-sec="0"]'); await click('.fx-card[data-fx="cwbar2"] [data-sec="2"]');
+      const p = $('#colour-panel').getBoundingClientRect(), e = ed.getBoundingClientRect();
+      const inView = p.top >= e.top - 1 && p.bottom < e.bottom && $('.cw-wheel').contains(document.elementFromPoint(p.left + 60, p.top + p.height / 2));
+      const before = vals(), says = $('.cw-target').textContent, some = $('#colour-panel [data-sec="0"]').className, ticked = S.selectedFixtures.has('cwbar2'), undo = S.undo.length;
+      const kept = type('.cw-hex', '#102030') && type('.cw-rgb[data-c="0"]', '200') && type('.cw-rgb[data-c="1"]', '999');
+      const steps = S.undo.length - undo, hex = $('.cw-hex').value, rgb = [...document.querySelectorAll('.cw-rgb')].map((b) => b.value).join();
+      $('.cw-rgb[data-c="1"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+      const nudged = $('.cw-hex').value, after = vals(); type('.cw-rgb[data-c="2"]', 'x'); const bad = $('.cw-rgb[data-c="2"]').value;
+      await wait(); const moved = cardTop() - card0;
+      await click('#colour-panel [data-sec="1"]'); const both = $('.cw-target').textContent; await click('#colour-panel [data-sec="all"]'); const all = $('.cw-target').textContent;
+      // section 2 ticked on the first bar only: its Red fader leaves the other bar's other sections alone
+      await click('.fx-card[data-fx="cwbar"] [data-sec="1"]'); const v0 = vals().cwbar2, f = [...document.querySelectorAll('.fx-card[data-fx="cwbar"] .fader')].find((x) => x.offsetParent && x.dataset.name === 'Red').querySelector('input[type=range]');
+      f.value = 99; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); await wait();
+      const v1 = vals(), lone = { own: [2, 6, 10, 14].map((i) => v1.cwbar[i] === 99), other: [2, 6, 10, 14].map((i) => v1.cwbar2[i] !== v0[i]), six: v1.cwbar2[6] };
+      return { top0, moved, lone, inView, says, some, ticked, kept, steps, hex, rgb, nudged, bad, both, all, before, after }; })()`);
+    const same = (id, from, to) => { for (let i = from; i < to; i++) if (((reach.before[id] || {})[i]) !== ((reach.after[id] || {})[i])) return false; return true; };
+    check('the colour picker stays in view at the bottom of the cards, and says what it colours', reach.top0 > 100 && Math.abs(reach.moved) < 10 && reach.inView && reach.ticked
+      && /Light bar \(section 1\)/.test(reach.says) && /Light bar 2 \(section 3\)/.test(reach.says) && reach.some === 'some' && /Light bar \(sections 1, 2\).*Light bar 2 \(sections 2, 3\)/.test(reach.both) && !/section/.test(reach.all), JSON.stringify(reach));
+    check('a section ticked on one bar: its fader moves only that section on the other ticked bars', JSON.stringify(reach.lone) === JSON.stringify({ own: [false, true, false, false], other: [false, true, false, false], six: 99 }), JSON.stringify(reach.lone));
+    check('typed red, green and blue colour each bar\'s own ticked sections, and match the hex box', reach.kept && reach.steps === 3 && reach.hex === '#c8ff30' && reach.rgb === '200,255,48' && reach.nudged === '#c8f530' && reach.bad === '48'
+      && same('cwbar', 6, 18) && same('cwbar2', 2, 10) && same('cwbar2', 14, 18) && !same('cwbar', 2, 6) && !same('cwbar2', 10, 14) && reach.after.fx1[1] === 200 && reach.after.fx1[2] === 245 && reach.after.fx1[3] === 48, JSON.stringify(reach.after));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/colour-wheel.png', img.toPNG()));
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^cw/.test(f.id)); S.show.scenes = S.show.scenes.filter((x) => x.id !== 'cwtest'); }); S.selectedFixtures.clear(); S.selectedSceneId = 'rtest'; m.renderAll(); document.querySelector('#tabs button[data-tab="show"]').click(); })()`);
     await sleep(150);

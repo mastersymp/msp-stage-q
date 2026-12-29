@@ -2280,6 +2280,7 @@ function renderSceneEditor() {
       <label class="live ${S.sceneLive ? 'on' : ''}" title="Also send this to the real lights (the stage view on the right always shows it)"><input type="checkbox" id="scene-live" ${S.sceneLive ? 'checked' : ''}/> Send to rig</label>
       <button id="scene-clear">Clear look</button>
     </div>
+    ${tickTools()}
     ${colourPanel(sc)}
     <div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look ("–"), so those channels are left to whatever else is running; that's different from 0, which sets the channel to 0. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look); the ✕ under a fader takes just that one out. Dimmers show as ${prefs.dimmerRaw ? 'DMX 0-255 (Settings → Appearance switches to %)' : '% (0% = DMX 0, 100% = DMX 255)'}. Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>
     <div id="param-edit" class="param-edit muted small"></div>
@@ -2289,35 +2290,61 @@ function renderSceneEditor() {
   refreshFaderLabels(sc);
 }
 
-// ---- colour wheel: colour and dimmer for the ticked fixtures
+// ---- colour picker: colour and dimmer for the ticked fixtures and light bar sections. It stays at
+// the top of the editor while the fixture cards scroll under it.
 
 const tickedFixtures = () => S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
-const wheelSections = new Set(); // light bar sections the wheel and faders work on; empty = all of them together
-const everyFader = new Set();    // light bars showing each section's own faders instead of one set (fixture ids)
+const barSections = new Map(); // fixture id -> Set of ticked sections (from 0); none or empty = all of them together
+const everyFader = new Set();  // light bars showing each section's own faders instead of one set (fixture ids)
 
-const sectionsIn = (list) => Math.max(0, ...list.map((f) => colourChannels(fixtureChannels(f)).sections));
-// The picked sections as a Set, or null for the whole light.
-function pickedSections(list = tickedFixtures()) {
-  const n = sectionsIn(list);
-  const on = n > 1 ? [...wheelSections].filter((k) => k < n) : [];
+const colourSections = (fx) => colourChannels(fixtureChannels(fx)).sections;
+const sectionsIn = (list) => Math.max(0, ...list.map(colourSections));
+// The ticked sections of one light as a Set, or null for the whole light.
+function pickedSections(fx) {
+  const ticked = barSections.get(fx.id);
+  if (!ticked || !ticked.size) return null;
+  const n = colourSections(fx), on = n > 1 ? [...ticked].filter((k) => k < n) : [];
   return on.length ? new Set(on) : null;
+}
+// Click section `k` ('all' for the whole light) on every light in `list`: on for all of them, or off if it is on already.
+function tickSection(list, k) {
+  const bars = list.filter((f) => colourSections(f) > (k === 'all' ? 1 : Math.max(k, 1)));
+  if (k === 'all') { for (const f of bars) barSections.delete(f.id); return; }
+  const off = bars.every((f) => pickedSections(f)?.has(k));
+  for (const f of bars) {
+    const on = new Set(pickedSections(f));
+    if (off) on.delete(k); else on.add(k);
+    barSections.set(f.id, on);
+  }
 }
 const lookValues = (sc, fx) => (sc.values && sc.values[fx.id]) || {};
 
-// A light bar shows one set of colour faders for the picked sections. Which channels fader `i` of
-// `fx` moves on fixture `to`, or null when it only moves itself.
-const togetherChannels = (fx, i, to = fx) => (everyFader.has(fx.id) ? null : linkedChannels(fixtureChannels(fx), i, fixtureChannels(to), pickedSections([fx])));
+// A light bar shows one set of colour faders for its ticked sections. Which channels fader `i` of
+// `fx` moves on fixture `to`, or null when it only moves itself. Each bar moves its own ticked sections;
+// one with none ticked moves the same sections as `fx`.
+const togetherChannels = (fx, i, to = fx) => (everyFader.has(fx.id) ? null
+  : linkedChannels(fixtureChannels(fx), i, fixtureChannels(to), pickedSections(to) || pickedSections(fx)));
 // The set's faders are the first picked section's; the other sections' are hidden.
 const faderHidden = (fx, i) => { const at = togetherChannels(fx, i); return !!at && at[0] !== i; };
-const sectionButtons = (n, only) => `<button data-sec="all" class="${only ? '' : 'on'}">All</button>
-          ${Array.from({ length: n }, (_, k) => `<button data-sec="${k}" class="${only && only.has(k) ? 'on' : ''}"><i></i>${k + 1}</button>`).join('')}`;
+// on: how many of the lights have section k ticked, out of `of`. Some but not all shows as a dashed outline.
+const sectionButtons = (n, on, of = 1) => `<button data-sec="all" class="${Array.from({ length: n }, (_, k) => on(k)).some(Boolean) ? '' : 'on'}">All</button>
+          ${Array.from({ length: n }, (_, k) => `<button data-sec="${k}" class="${!on(k) ? '' : on(k) < of ? 'some' : 'on'}"><i></i>${k + 1}</button>`).join('')}`;
 
-// What the wheel shows: the colour of the first ticked fixture that has the picked section.
-function wheelColour(sc, list, only) {
-  const k = only ? Math.min(...only) : 0;
-  const fx = list.find((f) => { const n = colourChannels(fixtureChannels(f)).sections; return n > k && (!only || n > 1); });
+// What the picker shows: the colour of the first ticked light with ticked sections, else of the first that mixes colours.
+function wheelColour(sc, list) {
+  const mixers = list.filter(colourSections);
+  const fx = mixers.find(pickedSections) || mixers[0]; if (!fx) return null;
+  const only = pickedSections(fx);
+  return readColour(fixtureChannels(fx), lookValues(sc, fx), only ? Math.min(...only) : 0);
+}
+// Section k's colour on the first ticked light bar where it's ticked, else on the first that has it.
+function sectionColour(sc, list, k) {
+  const bars = list.filter((f) => colourSections(f) > Math.max(k, 1));
+  const fx = bars.find((f) => pickedSections(f)?.has(k)) || bars[0];
   return fx ? readColour(fixtureChannels(fx), lookValues(sc, fx), k) : null;
 }
+// readColour's colour at the brightness it is set to: what the RGB and hex boxes show.
+const atLevel = (c) => c.rgb.map((x) => Math.round((x * c.level) / 255));
 // Dimmer slider position: the first ticked fixture's dimmer, or its brightest colour if it has none.
 function wheelDimmer(sc, list) {
   for (const fx of list) {
@@ -2329,38 +2356,55 @@ function wheelDimmer(sc, list) {
   }
   return 100;
 }
-function wheelExtra(sc, list, name, only) {
-  for (const fx of list) { const i = extraChannels(fixtureChannels(fx), name, only)[0]; if (i !== undefined) return lookValues(sc, fx)[i] ?? 0; }
+const tickedExtra = (fx, name) => extraChannels(fixtureChannels(fx), name, pickedSections(fx));
+function wheelExtra(sc, list, name) {
+  for (const fx of list) { const i = tickedExtra(fx, name)[0]; if (i !== undefined) return lookValues(sc, fx)[i] ?? 0; }
   return 0;
 }
+// "Par 1, Light bar 2 (section 3)": what the picker is about to colour.
+const colourTargets = (list) => list.filter(colourSections).map((f) => {
+  const on = pickedSections(f);
+  return on ? `${f.name} (section${on.size > 1 ? 's' : ''} ${[...on].sort((a, b) => a - b).map((k) => k + 1).join(', ')})` : f.name;
+}).join(', ');
+
+function tickTools() {
+  const n = tickedFixtures().length;
+  return `<div id="tick-tools" class="cw-row">
+      <label><input type="checkbox" id="fx-all" ${n === S.show.fixtures.length ? 'checked' : ''}/> Select all</label>
+      <span class="muted">${n} of ${S.show.fixtures.length} ticked</span>
+      <span class="rm-group" title="Take one thing out of the look for the selected fixtures; everything else stays">Remove
+        <button data-rm="colour">Colour</button><button data-rm="dimmer">Dimmer</button><button data-rm="position">Position</button><button data-rm="all" class="danger">All</button></span>
+    </div>`;
+}
+
+// The slider's number, drawn right away: added a moment later (valueedit.js), it can wrap a row and shift the cards.
+const readout = (text) => `<span class="rv rv-auto">${text}</span>`;
 
 function colourPanel(sc) {
   const list = tickedFixtures();
-  const chans = list.map((f) => colourChannels(fixtureChannels(f)));
-  const mixers = chans.filter((c) => c.mode).length;
-  const n = sectionsIn(list), only = pickedSections(list);
-  const extras = ['White', 'Amber', 'UV', 'Lime', 'Warm white', 'Cool white'].filter((x) => list.some((f) => extraChannels(fixtureChannels(f), x, only).length));
+  const mixers = list.filter(colourSections).length;
+  const n = sectionsIn(list), bars = list.filter((f) => colourSections(f) > 1);
+  const barPicks = bars.map(pickedSections);
+  const extras = ['White', 'Amber', 'UV', 'Lime', 'Warm white', 'Cool white'].filter((x) => list.some((f) => tickedExtra(f, x).length));
+  const targets = colourTargets(list), off = mixers ? '' : 'disabled';
   const note = !list.length ? 'Tick the fixtures you want to colour, below.'
     : !mixers ? `${list.length === 1 ? "This light doesn't" : "These lights don't"} mix colours, so the wheel is off.`
       : mixers < list.length ? `${list.length - mixers} of the ${list.length} ticked don't mix colours, so the wheel skips ${list.length - mixers === 1 ? 'it' : 'them'}.` : '';
   return `<div id="colour-panel" class="${mixers ? '' : 'off'}">
       <div class="cw-wheel" tabindex="${mixers ? 0 : -1}" role="group" aria-label="Colour wheel" title="Drag to pick a colour: round for the colour, towards the middle for white. Arrow keys nudge it."><span class="cw-dot hidden"></span></div>
       <div class="cw-side">
-        <div class="cw-row">
-          <label><input type="checkbox" id="fx-all" ${list.length === S.show.fixtures.length ? 'checked' : ''}/> Select all</label>
-          <span class="muted">${list.length} of ${S.show.fixtures.length} ticked</span>
-          <span class="cw-now"><span class="cw-chip"></span><input class="cw-hex" size="8" maxlength="7" spellcheck="false" placeholder="#rrggbb" title="Type a colour code, such as #ff7a00" ${mixers ? '' : 'disabled'} /></span>
+        ${mixers ? `<div class="cw-target" title="${esc(targets)}"><span class="muted">Colouring</span> ${esc(targets)}</div>` : ''}
+        <div class="cw-row cw-now">
+          <span class="cw-chip"></span>
+          ${['Red', 'Green', 'Blue'].map((c, i) => `<label title="${c}, 0-255. Up and down arrows change it by 1, or by 10 with Shift">${c[0]} <input class="cw-rgb" data-c="${i}" aria-label="${c}" inputmode="numeric" maxlength="3" autocomplete="off" ${off} /></label>`).join('')}
+          <input class="cw-hex" aria-label="Colour code" size="8" maxlength="7" spellcheck="false" placeholder="#rrggbb" title="Type a colour code, such as #ff7a00" ${off} />
         </div>
-        ${n > 1 ? `<div class="cw-row cw-secs" title="Which sections of the light bar the wheel colours. Click several to colour them together."><span class="muted">Sections</span>
-          ${sectionButtons(n, only)}</div>` : ''}
-        <div class="cw-row">
-          <label title="Sets only the dimmer of the selected fixtures (fixtures with no dimmer channel: their colour, kept the same hue)">Dimmer <input type="range" id="sel-int" min="0" max="100" value="${wheelDimmer(sc, list)}" data-default="100" data-unit="%" /></label>
-          <button id="sel-full">Full</button><button id="sel-off">Off</button>
-        </div>
-        ${extras.length ? `<div class="cw-row cw-extras">${extras.map((x) => `<label title="${x === 'White' ? 'The white LEDs. The wheel sets this for pale colours; move it to add more or less' : `Adds the ${x} LEDs to the colour. The wheel leaves this where you put it`}">${x} <input type="range" class="cw-x" data-x="${x}" min="0" max="255" value="${wheelExtra(sc, list, x, only)}" data-default="0" /></label>`).join('')}</div>` : ''}
-        <div class="cw-row">
-          <span class="rm-group" title="Take one thing out of the look for the selected fixtures; everything else stays">Remove
-            <button data-rm="colour">Colour</button><button data-rm="dimmer">Dimmer</button><button data-rm="position">Position</button><button data-rm="all" class="danger">All</button></span>
+        ${bars.length ? `<div class="cw-row cw-secs" title="Which sections the picker colours, on every ticked light bar. Click several to colour them together. To pick different sections on one bar, use the numbers on its card."><span class="muted">Sections</span>
+          ${sectionButtons(n, (k) => barPicks.filter((on) => on?.has(k)).length, bars.length)}</div>` : ''}
+        <div class="cw-row cw-extras">
+          <label title="Sets only the dimmer of the selected fixtures (fixtures with no dimmer channel: their colour, kept the same hue)">Dimmer <input type="range" id="sel-int" min="0" max="100" value="${wheelDimmer(sc, list)}" data-default="100" data-unit="%" />${readout(`${wheelDimmer(sc, list)}%`)}</label>
+          <span><button id="sel-full">Full</button> <button id="sel-off">Off</button></span>
+          ${extras.map((x) => `<label title="${x === 'White' ? 'The white LEDs. The wheel sets this for pale colours; move it to add more or less' : `Adds the ${x} LEDs to the colour. The wheel leaves this where you put it`}">${x} <input type="range" class="cw-x" data-x="${x}" min="0" max="255" value="${wheelExtra(sc, list, x)}" data-default="0" />${readout(wheelExtra(sc, list, x))}</label>`).join('')}
         </div>
         ${note ? `<div class="muted small cw-note">${note}</div>` : ''}
       </div>
@@ -2368,10 +2412,11 @@ function colourPanel(sc) {
 }
 
 // Move the wheel's dot, code, sliders and section colours to match the look.
-function refreshColourPanel(sc) {
+// typed: a box was just typed in, so show what the look really holds there too.
+function refreshColourPanel(sc, typed = false) {
   const el = $('#colour-panel'); if (!el) return;
-  const list = tickedFixtures(), only = pickedSections(list);
-  const c = wheelColour(sc, list, only);
+  const list = tickedFixtures();
+  const c = wheelColour(sc, list);
   const lit = !!c && c.level > 0;
   const dot = $('.cw-dot', el);
   dot.classList.toggle('hidden', !lit);
@@ -2379,13 +2424,16 @@ function refreshColourPanel(sc) {
     const p = hsToPoint(rgbToHs(c.rgb));
     dot.style.left = `${50 + p.x * 50}%`; dot.style.top = `${50 + p.y * 50}%`; dot.style.background = toHex(c.rgb);
   }
-  $('.cw-chip', el).style.background = lit ? toHex(c.rgb) : '';
-  const hex = $('.cw-hex', el); if (document.activeElement !== hex) hex.value = lit ? toHex(c.rgb) : '';
+  const now = c && atLevel(c);
+  $('.cw-chip', el).style.background = now ? toHex(now) : '';
+  const box = (b, v) => { if (typed || document.activeElement !== b) b.value = v; };
+  box($('.cw-hex', el), now ? toHex(now) : '');
+  $$('.cw-rgb', el).forEach((b, i) => box(b, now ? now[i] : ''));
   const slide = (r, v) => { if (r && document.activeElement !== r) r.value = v; };
   slide($('#sel-int', el), wheelDimmer(sc, list));
-  for (const r of $$('.cw-x', el)) slide(r, wheelExtra(sc, list, r.dataset.x, only));
+  for (const r of $$('.cw-x', el)) slide(r, wheelExtra(sc, list, r.dataset.x));
   for (const b of $$('.cw-secs [data-sec] i', el)) {
-    const s = wheelColour(sc, list, new Set([Number(b.parentElement.dataset.sec)]));
+    const s = sectionColour(sc, list, Number(b.parentElement.dataset.sec));
     b.style.background = s && s.level ? toHex(s.rgb) : '';
   }
   for (const card of $$('#fixture-cards .fx-card')) {
@@ -2398,27 +2446,28 @@ function refreshColourPanel(sc) {
 function redrawColourPanel(sc) {
   const el = $('#colour-panel'); if (!el) return;
   el.outerHTML = colourPanel(sc);
+  $('#tick-tools').outerHTML = tickTools();
   refreshColourPanel(sc);
 }
 // The colour button on a fixture's card: its colour at the brightness its faders are at.
 function cardColour(chs, v) {
   const c = readColour(chs, v);
-  return c ? toHex(c.rgb.map((x) => (x * c.level) / 255)) : '#000000';
+  return c ? toHex(atLevel(c)) : '#000000';
 }
 
 function fixtureCard(fx, sc) {
   const chs = fixtureChannels(fx);
   const vals = (sc.values && sc.values[fx.id]) || {};
   const col = colourChannels(chs);
-  const sel = S.selectedFixtures.has(fx.id);
+  const sel = S.selectedFixtures.has(fx.id), picks = pickedSections(fx);
   return `<div class="fx-card ${sel ? 'sel' : ''}" data-fx="${fx.id}">
     <div class="fx-head">
       <label><input type="checkbox" class="fx-sel" ${sel ? 'checked' : ''}/> <b>${esc(fx.name)}</b></label>
       <span class="muted">@${addrText(fx)}</span>
       ${col.mode ? `<input type="color" class="fx-color" value="${cardColour(chs, vals)}" title="Set colour" />` : ''}
     </div>
-    ${col.sections > 1 ? `<div class="cw-secs" title="Which sections the colour faders and the wheel change. All moves every section together; click several numbers to move just those.">
-      <span class="muted">Sections</span> ${sectionButtons(col.sections, pickedSections([fx]))}
+    ${col.sections > 1 ? `<div class="cw-secs" title="Which of this light's sections the colour faders and the picker change. All moves every section together; click several numbers to move just those.">
+      <span class="muted">Sections</span> ${sectionButtons(col.sections, (k) => (picks?.has(k) ? 1 : 0))}
       <button class="link fx-every">${everyFader.has(fx.id) ? 'One set of faders' : `Show all ${colourFaders(chs).length} faders`}</button></div>` : ''}
     <div class="faders">
       ${isMover(fx) ? positionPad(fx, sc) : ''}
@@ -2500,6 +2549,11 @@ function applyColorToFixtures(sc, fxList, rgb, opts) {
     const v = sc.values[fx.id] || {};
     if (setColour(fixtureChannels(fx), v, rgb, opts)) sc.values[fx.id] = v;
   }
+}
+
+// The picker: colours every ticked light, and on a light bar only its ticked sections.
+function colourTicked(sc, rgb, opts) {
+  for (const fx of tickedFixtures()) applyColorToFixtures(sc, [fx], rgb, { ...opts, only: pickedSections(fx) });
 }
 
 // Dimmer for the selected fixtures. Only the dimmer changes; a fixture with no dimmer channel keeps
@@ -5300,7 +5354,7 @@ function wireEvents() {
     const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc || !wheelDrag) return;
     const r = wheelDrag.getBoundingClientRect();
     const { h, s } = pointToHs(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
-    applyColorToFixtures(sc, tickedFixtures(), hsToRgb(h, s), { only: pickedSections(), keepLevel: true });
+    colourTicked(sc, hsToRgb(h, s), { keepLevel: true });
     S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
   };
   ed.addEventListener('pointerdown', (e) => {
@@ -5314,15 +5368,30 @@ function wireEvents() {
   });
   ed.addEventListener('pointermove', (e) => { if (wheelDrag) wheelSet(e); });
   for (const end of ['pointerup', 'pointercancel']) ed.addEventListener(end, () => { wheelDrag = null; });
+  // the picker's R, G, B and hex boxes
+  const typeColour = (sc, rgb) => {
+    mutate(() => colourTicked(sc, rgb), { render: false });
+    S.sceneCache.clear(); refreshFaderLabels(sc);
+  };
+  const rgbBoxes = () => $$('.cw-rgb', ed).map((b) => Math.max(0, Math.min(255, Math.round(Number(b.value)) || 0)));
+  ed.addEventListener('keydown', (e) => {
+    const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+    if (!by || !e.target.classList.contains('cw-rgb') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc) return;
+    e.preventDefault(); e.stopPropagation();
+    const rgb = rgbBoxes(), i = Number(e.target.dataset.c);
+    rgb[i] = Math.max(0, Math.min(255, rgb[i] + by * (e.shiftKey ? 10 : 1)));
+    typeColour(sc, rgb); refreshColourPanel(sc, true);
+  });
   ed.addEventListener('keydown', (e) => {
     const step = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
     if (!step || !e.target.classList.contains('cw-wheel') || e.metaKey || e.ctrlKey || e.altKey) return;
     const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc) return;
     e.preventDefault(); e.stopPropagation();
-    const list = tickedFixtures(), only = pickedSections(list), c = wheelColour(sc, list, only);
+    const c = wheelColour(sc, tickedFixtures());
     const at = c && c.level ? rgbToHs(c.rgb) : { h: 0, s: 0 };
     const rgb = hsToRgb((at.h + step[0] + 360) % 360, Math.max(0, Math.min(1, at.s + step[1])));
-    mutate(() => applyColorToFixtures(sc, list, rgb, { only, keepLevel: true }), { render: false });
+    mutate(() => colourTicked(sc, rgb, { keepLevel: true }), { render: false });
     S.sceneCache.clear(); refreshFaderLabels(sc);
   });
   // say which fixture + parameter the fader you're on changes
@@ -5331,7 +5400,7 @@ function wireEvents() {
     const out = $('#param-edit'); if (!out || !f || !card) return;
     const fx = S.show.fixtures.find((x) => x.id === card.dataset.fx); if (!fx) return;
     const many = S.selectedFixtures.has(fx.id) && S.selectedFixtures.size > 1;
-    const secs = togetherChannels(fx, $$('.fader', card).indexOf(f)), only = pickedSections([fx]);
+    const secs = togetherChannels(fx, $$('.fader', card).indexOf(f)), only = pickedSections(fx);
     const where = !secs ? '' : only ? ` · section${only.size > 1 ? 's' : ''} ${[...only].sort((a, b) => a - b).map((k) => k + 1).join(', ')}` : ` · all ${secs.length} sections together`;
     out.textContent = `Editing: ${fx.name} · ${f.dataset.name}${where}${many ? ` (and the same channel on ${S.selectedFixtures.size - 1} other selected fixture${S.selectedFixtures.size === 2 ? '' : 's'})` : ''}`;
   };
@@ -5361,10 +5430,9 @@ function wireEvents() {
       S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
     } else if (t.classList.contains('cw-x')) {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
-      const only = pickedSections();
       sc.values = sc.values || {};
       for (const fx of tickedFixtures()) {
-        const at = extraChannels(fixtureChannels(fx), t.dataset.x, only);
+        const at = tickedExtra(fx, t.dataset.x);
         if (at.length) { const v = (sc.values[fx.id] = sc.values[fx.id] || {}); for (const i of at) v[i] = Number(t.value); }
       }
       S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
@@ -5387,9 +5455,14 @@ function wireEvents() {
       redrawColourPanel(sc);
     } else if (t.classList.contains('cw-hex')) {
       const rgb = fromHex(t.value);
-      if (rgb) mutate(() => applyColorToFixtures(sc, tickedFixtures(), rgb, { only: pickedSections() }), { render: false });
+      if (rgb) typeColour(sc, rgb);
       else if (t.value.trim()) toast('Type a colour code such as #ff7a00');
-      S.sceneCache.clear(); renderSceneEditor();
+      refreshColourPanel(sc, true);
+    } else if (t.classList.contains('cw-rgb')) {
+      // no redraw, so Tab still goes on to the next box
+      if (/^\s*\d+\s*$/.test(t.value)) typeColour(sc, rgbBoxes());
+      else if (t.value.trim()) toast('Type a number from 0 to 255');
+      refreshColourPanel(sc, true);
     } else if (t.id === 'scene-color') { renderScenes(); }
     else if (t.classList.contains('frange') && t.value !== '') {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
@@ -5406,9 +5479,10 @@ function wireEvents() {
     const selList = S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
     const sec = t.closest('[data-sec]');
     if (sec) {
-      const k = Number(sec.dataset.sec);
-      if (sec.dataset.sec === 'all') wheelSections.clear();
-      else if (!wheelSections.delete(k)) wheelSections.add(k);
+      const k = sec.dataset.sec === 'all' ? 'all' : Number(sec.dataset.sec);
+      const card = sec.closest('.fx-card'), fx = card && S.show.fixtures.find((f) => f.id === card.dataset.fx);
+      tickSection(fx ? [fx] : tickedFixtures(), k);
+      if (fx && pickedSections(fx)) S.selectedFixtures.add(fx.id); // ticking a section ticks its light, so the picker colours it
       renderSceneEditor();
     } else if (t.classList.contains('fx-every')) {
       const id = t.closest('.fx-card').dataset.fx;
