@@ -4787,7 +4787,7 @@ async function readLightingFile(intoNewShow = false, plotWanted = false) {
   const name = stripExt(basename(r.path));
   if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow, sent, keep);
   const preview = applyTemplate(newShow(), r.data).counts;
-  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
+  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview), '', preview.buttons > 0))) return false;
   if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
   const { show, counts } = applyTemplate(S.show, r.data);
   let held;

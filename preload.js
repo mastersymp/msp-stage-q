@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('msp', {
   onCopyProgress: (fn) => ipcRenderer.on('show:copy-progress', (_e, p) => fn(p)),
   saveRig: (data, name) => ipcRenderer.invoke('rig:save', { data, name }),
   openRig: (plot) => ipcRenderer.invoke('rig:open', !!plot),
-  confirmRigReplace: (name, what, plotDetail) => ipcRenderer.invoke('rig:confirm-replace', { name, what, plotDetail }),
+  confirmRigReplace: (name, what, plotDetail, live) => ipcRenderer.invoke('rig:confirm-replace', { name, what, plotDetail, live }),
   confirmDiscard: () => ipcRenderer.invoke('show:confirm-discard'),
   confirmRealLights: (what) => ipcRenderer.invoke('show:confirm-real-lights', what),
   confirmStop: () => ipcRenderer.invoke('show:confirm-stop'),

@@ -1713,8 +1713,8 @@ app.whenReady().then(async () => {
       check('Save Lighting Template writes the rig and looks, no audio', rig.format === 'stageq-lighting' && rig.fixtures.length === before.fx && rig.scenes.length === before.scenes.length && !rig.cues && before.fx > 0,
         JSON.stringify({ before, fx: rig.fixtures.length, scenes: rig.scenes.length }));
       check('lighting templates are saved as .stageqlx', /\.stageqlx$/.test(saveOpts.defaultPath) && saveOpts.filters[0].extensions.join() === 'stageqlx', JSON.stringify(saveOpts.filters));
-      let boxes = [];
-      dialog.showMessageBox = async (_w, o) => { boxes.push(o.message); return { response: o.buttons[0] === 'Save' ? 1 : 0 }; }; // Don't Save / Load Template
+      let boxes = [], details = [];
+      dialog.showMessageBox = async (_w, o) => { boxes.push(o.message); details.push(o.detail || ''); return { response: o.buttons[0] === 'Save' ? 1 : 0 }; }; // Don't Save / Load Template
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [rigFile] });
       await js(`window.__msp.onMenu('new-from-rig')`);
       await sleep(600);
@@ -1726,8 +1726,8 @@ app.whenReady().then(async () => {
       check('Patch has Save as template / Load template buttons', await js(`!!document.querySelector('#rig-save') && !!document.querySelector('#rig-load')`));
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/rig-patch.png', img.toPNG()));
       // Into a show that already has lighting: asks first, replaces the patch, keeps its own extra scene, and can be undone.
-      boxes = [];
-      await js(`window.__msp.mutate(() => { const s = window.__msp.S.show; s.fixtures = [{ id: 'fx_other', name: 'Other', profile: 'dimmer', universe: 1, address: 100, channels: ['Dimmer'] }]; s.scenes.push({ id: 'sc_mine', name: 'Mine', values: {} }); })`);
+      boxes = []; details = [];
+      await js(`window.__msp.mutate(() => { const s = window.__msp.S.show; s.live.buttons = [{ id: 'lb_mine', sceneId: 'sc_mine' }]; s.live.bpm = 97; s.fixtures = [{ id: 'fx_other', name: 'Other', profile: 'dimmer', universe: 1, address: 100, channels: ['Dimmer'] }]; s.scenes.push({ id: 'sc_mine', name: 'Mine', values: {} }); })`);
       // This one is loaded from a file with the older, longer extension.
       const oldRig = path.join(tmp, 'My rig.stageqlights');
       fs.copyFileSync(rigFile, oldRig);
@@ -1738,9 +1738,23 @@ app.whenReady().then(async () => {
       const merged = await js(`(() => { const s = window.__msp.S.show; return { fx: s.fixtures.map((f) => f.id), scenes: s.scenes.map((x) => x.id) }; })()`);
       check('Load Lighting Template asks, replaces the patch and keeps the show\'s own looks', boxes.some((m) => /Load "My rig"/.test(m)) && merged.fx.length === before.fx && !merged.fx.includes('fx_other')
         && merged.scenes.includes('sc_mine') && before.scenes.every((id) => merged.scenes.includes(id)), JSON.stringify({ merged, boxes }));
+      // The Live page is replaced only when the template has Live buttons, and the question says so.
+      const livePage = () => js(`(() => { const l = window.__msp.S.show.live; return { bpm: l.bpm, buttons: l.buttons.map((b) => b.id) }; })()`);
+      const swapped = await livePage();
+      check('the question says the Live page is replaced, and it is', rig.live.buttons.length > 0 && details.some((d) => /Live page \(its Live buttons and Live page settings\) will be replaced/.test(d))
+        && swapped.bpm === rig.live.bpm && JSON.stringify(swapped.buttons) === JSON.stringify(rig.live.buttons.map((b) => b.id)), JSON.stringify({ details, swapped }));
       await js(`window.__msp.undo()`);
       const undone = await js(`window.__msp.S.show.fixtures.map((f) => f.id)`);
       check('Undo takes a loaded lighting template back out', undone.length === 1 && undone[0] === 'fx_other', JSON.stringify(undone));
+      details = [];
+      const noLive = path.join(tmp, 'No live.stageqlx');
+      fs.writeFileSync(noLive, JSON.stringify({ ...rig, live: { ...rig.live, buttons: [] } }));
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [noLive] });
+      await js(`window.__msp.onMenu('load-rig')`);
+      await sleep(600);
+      const kept = await livePage();
+      check('a template with no Live buttons keeps the Live page, and the question does not say otherwise', details.length === 1 && !/Live page/.test(details[0]) && kept.bpm === 97 && kept.buttons.join() === 'lb_mine', JSON.stringify({ details, kept }));
+      await js(`window.__msp.undo()`);
       await js(`window.__msp.S.show.cues = []; window.__msp.S.show.stage.trusses = []; window.__msp.S.show.fixtures = []`);
       fs.writeFileSync(path.join(tmp, 'not-a-rig.stageqlx'), JSON.stringify({ format: 'msp-show', cues: [] }));
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(tmp, 'not-a-rig.stageqlx')] });
