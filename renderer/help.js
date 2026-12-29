@@ -6,7 +6,7 @@ export const HELP_SECTIONS = [
       <p>MSP StageQ plays your songs like a cue list and runs your lights from each song's playhead, so the lighting always matches where the song is. Five steps get you from nothing to a running show:</p>
       <ol>
         <li><b>Patch your lights.</b> In <b>Patch</b>, choose a fixture type, how many, and the start address. Then click <b>Add</b>.</li>
-        <li><b>Make some looks.</b> In <b>Scenes &amp; FX</b>, click <b>+ New</b>, tick some fixtures, and pick a colour on the wheel or move the faders. The stage preview on the right shows the look as you build it. Tick <b>Send to rig</b> to see it on the real lights.</li>
+        <li><b>Make some looks.</b> In <b>Scenes &amp; FX</b>, click <b>+ New</b>, tick some fixtures, and pick a colour on the wheel or move the faders. The stage preview on the right shows the look as you build it. Tick <b>Send to rig</b> to see it on the real lights. The next <b>+ New</b> starts as a copy of the look that's selected, so you only change what's different; <b>Clear look</b> empties it.</li>
         <li><b>Add songs.</b> In <b>Show</b>, click <b>+ Audio</b>, or drag audio files onto the cue list.</li>
         <li><b>Light each song.</b> Select a song, pick a look under <b>Look</b> above the waveform, and double-click the waveform where it should change. Or press <b>GO</b>, arm <b>● Rec</b>, and tap 1-9 in time with the music.</li>
         <li><b>Connect your DMX.</b> In <b>Settings → DMX output</b>, choose your interface and click <b>Connect</b>, or just click the DMX status at the top and pick it. The dot turns green when it's connected and red when it isn't.</li>

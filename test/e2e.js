@@ -879,6 +879,22 @@ app.whenReady().then(async () => {
     check('a click leaves the look and the aim alone, in 2D and 3D; a drag still aims', pick.still && pick.dragged && pick.still3 && pick.mover3 === 'fx3' && pick.dim3 === 'pkdim', JSON.stringify(pick));
     check('Shift-click adds a light, and All lights or empty stage brings every card back', pick.two === 'pkbar,pkrelay' && pick.one === 'pkrelay' && pick.back === pick.n && pick.kept === 'pkrelay' && pick.empty[0] === pick.n && pick.empty[1] === 0, JSON.stringify(pick));
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^pk/.test(f.id)); }); S.selectedFixtures.clear(); m.renderSceneEditor(); })()`);
+    // + New copies the selected look, and changing the copy leaves the original alone. Undo takes it away.
+    const fresh = await js(`(() => {
+      const m = window.__msp, S = m.S, n = S.show.scenes.length, was = S.selectedSceneId;
+      const src = S.show.scenes.find((x) => x.id === was), before = JSON.stringify(src.values);
+      document.querySelector('#scene-new').click();
+      const sc = S.show.scenes[S.show.scenes.length - 1], out = { added: S.show.scenes.length - n, picked: S.selectedSceneId === sc.id && sc.id !== was, name: sc.name, same: JSON.stringify(sc.values) === before, some: before.length > 2 };
+      document.querySelector('#scene-clear').click();
+      out.cleared = Object.keys(S.show.scenes.find((x) => x.id === sc.id).values).length;
+      out.kept = JSON.stringify(S.show.scenes.find((x) => x.id === was).values) === before;
+      m.undo(); m.undo(); out.undone = S.show.scenes.length === n;
+      S.selectedSceneId = null; m.renderAll(); document.querySelector('#scene-new').click();
+      out.none = JSON.stringify(S.show.scenes[S.show.scenes.length - 1].values);
+      m.undo(); S.selectedSceneId = was; m.renderAll();
+      return out;
+    })()`);
+    check('+ New starts from the selected look and leaves that one alone', fresh.added === 1 && fresh.picked && /^Look /.test(fresh.name) && fresh.same && fresh.some && fresh.cleared === 0 && fresh.kept && fresh.undone && fresh.none === '{}', JSON.stringify(fresh));
     // A bar with its own colour per section: 3D shows each one, first section on the left, hung or on the floor.
     const bar3d = await js(`(async () => {
       const { Stage3D } = await import('./stage3d.js');

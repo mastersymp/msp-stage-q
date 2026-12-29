@@ -5292,8 +5292,11 @@ function wireEvents() {
   });
   $('#scene-new').addEventListener('click', () => {
     if (S.looksMode !== 'scenes') { looksNew(); return; }
+    // a new look starts as a copy of the selected one, ready to change (Clear look empties it)
+    const from = S.show.scenes.find((s) => s.id === S.selectedSceneId);
     mutate(() => {
-      const sc = { id: uid('sc'), name: `Look ${S.show.scenes.length + 1}`, color: SCENE_COLORS[S.show.scenes.length % SCENE_COLORS.length], values: {} };
+      const values = JSON.parse(JSON.stringify((from && from.values) || {}));
+      const sc = { id: uid('sc'), name: `Look ${S.show.scenes.length + 1}`, color: SCENE_COLORS[S.show.scenes.length % SCENE_COLORS.length], values };
       S.show.scenes.push(sc); S.selectedSceneId = sc.id;
     });
     renderScenes();
