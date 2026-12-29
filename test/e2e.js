@@ -1986,6 +1986,32 @@ app.whenReady().then(async () => {
       check('copy looks: opening another show closes the window and leaves that show alone', clUp && swapped.file === clOther && swapped.gone && !swapped.dirty && swapped.undo === 0, JSON.stringify(swapped));
       await js(`window.__msp.S.dirty = false`);
     }
+    { // Beam layouts: picked on the Stage tab, drawn in 2D and 3D, followed by an effect and a chase.
+      const chs = ['Dimmer', ...Array.from({ length: 6 }, (_, i) => [`Red ${i + 1}`, `Green ${i + 1}`, `Blue ${i + 1}`]).flat()];
+      const pan = (id, address, x) => ({ id, name: id, profile: 'custom', channels: chs, address, universe: 1, stage: { x, y: 0.3, shape: 'pixel' } });
+      const bl = await js(`(async () => {
+        const m = window.__msp, S = m.S, q = (s) => document.querySelector(s), wait = (n) => new Promise((r) => setTimeout(r, n));
+        const set = (sel, v) => { const e = q(sel); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+        await m.loadShowData({ format: 'msp-show', name: 'Layouts', cues: [], scenes: [], fixtures: ${JSON.stringify([pan('A', 1, 0.3), pan('B', 101, 0.7)])}, chases: [], effects: [] }, null);
+        q('#tabs [data-tab="stage"]').click(); await wait(300);
+        const c = q('#stage-canvas'), r = c.getBoundingClientRect(), at = { clientX: r.left + 0.3 * r.width, clientY: r.top + 0.3 * r.height, button: 0, bubbles: true };
+        c.dispatchEvent(new MouseEvent('mousedown', at)); window.dispatchEvent(new MouseEvent('mouseup', at)); await wait(100);
+        set('#stage-props [data-bl="kind"]', 'grid'); set('#stage-props [data-bl="cols"]', '3');
+        const A = () => S.show.fixtures[0].layout, B = () => S.show.fixtures[1].layout, one = [A(), B()];
+        const numbers = q('#stage-props .bl-face').querySelectorAll('text').length;
+        q('#stage-props [data-bl-all]').click(); const both = [A(), B()], gone = !q('#stage-props [data-bl-all]');
+        m.undo(); const undone = B(); m.redo();
+        q('#stage-canvas-wrap [data-m="3d"]').click(); await wait(1200); q('#stage-canvas-wrap [data-m="2d"]').click();
+        q('#tabs [data-tab="scenes"]').click(); q('#looks-mode [data-mode="effects"]').click(); q('#scene-new').click(); await wait(200);
+        set('#ef-path', 'down'); const path = S.show.effects[0]?.path;
+        q('#looks-mode [data-mode="chases"]').click(); q('#scene-new').click(); await wait(200);
+        const ch = S.show.chases[0], first = ch.pattern, cols = ch.grid.length; set('#ch-pattern', 'rows'); const rows = ch.grid.length, row1 = ch.grid[0].map((v) => (v ? 1 : 0)).join('');
+        return { one, numbers, both, gone, undone, path, first, cols, rows, row1 };
+      })()`);
+      check('beam layouts: picked for one light, then for all of its kind, with Undo', JSON.stringify([bl.one, bl.both, bl.undone ?? null]) === JSON.stringify([[{ kind: 'grid', cols: 3 }, null], [{ kind: 'grid', cols: 3 }, { kind: 'grid', cols: 3 }], null]) && bl.numbers === 6 && bl.gone, JSON.stringify(bl));
+      check('beam layouts: an effect and a chase follow the rows and columns', bl.path === 'down' && bl.first === 'cols' && bl.cols === 3 && bl.rows === 2 && bl.row1 === '111000111000', JSON.stringify(bl));
+      await js(`window.__msp.S.dirty = false`);
+    }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
   } catch (e) {
     check('exception', false, e.stack || String(e));
