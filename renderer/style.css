@@ -476,6 +476,7 @@ body.no-stage:not(.insp-side) #right-col, body.performing.no-stage #right-col { 
 #profile-dlg { width: min(900px, calc(100vw - 40px)); }
 #profile-dlg .grid label { flex-direction: column; align-items: flex-start; }
 #profile-dlg .model-rows { flex: 1; }
+#profile-dlg input.num { width: 80px; }
 .pf-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pf-modes button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
 #lib-own { display: flex; gap: 6px; flex-wrap: wrap; }

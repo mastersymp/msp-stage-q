@@ -9,6 +9,8 @@
 // k is null for a new light. A mode's `n` can be empty: it's then called after its channel count. Anything
 // else on a mode or (in `rest`) on the light is kept as it is.
 import { isPlainName } from './channel-names.js';
+import { colourChannels } from './colorwheel.js';
+import { TYPES, guessType } from './looks.js';
 
 const tidy = (s, max = 60) => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
 const same = (a, b) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
@@ -78,3 +80,49 @@ export function dropChannel(m, i) {
 // A saved light the lists and the editor can work with. A damaged entry is left out of them (and kept in the file).
 export const isLight = (f) => !!f && typeof f === 'object' && [f.m, f.n, f.k].every((x) => typeof x === 'string') && Array.isArray(f.cat)
   && Array.isArray(f.modes) && f.modes.length > 0 && f.modes.every((m) => m && Array.isArray(m.c) && m.c.length > 0 && m.c.every((c) => typeof c === 'string'));
+
+// ---------------------------------------------------------------- sections
+// How many sections a light has is never stored: it comes from how often Red, Green and Blue repeat in its
+// channels, in order (colorwheel.js). These find that repeating block, and make it repeat more or less often.
+
+const base = (n) => n.replace(/ ?\d+$/, '').toLowerCase();
+// { sections, start, size }: `size` channels repeated `sections` times from `start`. size is 0 when the
+// channels don't repeat as one block, and sections is 0 for a light with no Red, Green and Blue.
+export function sectionBlock(c) {
+  const { sections, prim, extras } = colourChannels(c);
+  if (!sections) return { sections: 0, start: 0, size: 0 };
+  const firsts = prim.map((p) => p[0]), start = Math.min(...firsts), more = new Set(Object.values(extras).flat());
+  const goes = (i) => prim.flat().includes(i) || more.has(i) || / fine$/i.test(c[i]);
+  let end = Math.max(...firsts) + 1;
+  const stop = sections > 1 ? Math.min(...prim.map((p) => p[1])) : c.length;
+  while (end < stop && (sections > 1 || goes(end))) end++; // a White, Amber or fine channel after the Blue is part of it
+  const size = end - start;
+  const even = c.slice(start, end).every((_, i) => goes(start + i))
+    && Array.from({ length: size * sections }, (_, i) => i).every((i) => start + i < c.length && base(c[start + i]) === base(c[start + (i % size)]))
+    && prim.every((p) => p.length === sections);
+  return { sections, start, size: even ? size : 0 };
+}
+
+// Give a mode `n` sections, by repeating its last one or taking the last ones away. False when it can't.
+export function setSections(m, n) {
+  const { sections, start, size } = sectionBlock(m.c), extra = (n - sections) * size;
+  if (!size || n < 1 || m.c.length + extra > 512) return false;
+  const all = m.c.map((name, i) => ({ name, ranges: m.ranges[i], d: m.d?.[i] })), end = start + sections * size;
+  const last = all.slice(end - size, end), numbered = sections > 1 && last.every((x) => /\d$/.test(x.name));
+  const body = extra < 0 ? all.slice(start, end + extra) : all.slice(start, end);
+  for (let k = sections; k < n; k++) body.push(...last.map((x) => ({ ...structuredClone(x), name: numbered ? x.name.replace(/\d+$/, k + 1) : x.name })));
+  const out = [...all.slice(0, start), ...body, ...all.slice(end)];
+  const map = (key) => Object.fromEntries(out.flatMap((x, i) => (x[key] === undefined ? [] : [[i, x[key]]])));
+  m.c = out.map((x, i) => (isPlainName(x.name) ? `Ch ${i + 1}` : x.name));
+  m.ranges = map('ranges');
+  if (m.d) m.d = map('d');
+  return true;
+}
+
+// ---------------------------------------------------------------- beam type
+// A mode's `type` is a key of TYPES in looks.js, the same as fx.stage.shape. None: StageQ works it out.
+export const guessedType = (d, m) => guessType({ channels: m.c, model: { name: d.model, cat: d.rest?.cat || [] } });
+// Give a light that was just added from the library, and placed, the type its mode says.
+export function useModeType(fx, m) {
+  if (fx.stage && m && Object.hasOwn(TYPES, String(m.type))) fx.stage.shape = m.type;
+}

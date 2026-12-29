@@ -27,7 +27,7 @@ import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { bestSource, copyLooks } from './copy-looks.js';
 import { NAME_GROUPS, followNames, isPlainName, menuName, namedAs, nameNote } from './channel-names.js';
-import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, isLight, modeName, newDraft, removeMine, saveDraft } from './my-lights.js';
+import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
 import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
@@ -3208,6 +3208,7 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
     m.n = el('#pf-mode-name').value;
     m.c = chosenNames(el('#pf-mode'), m.c);
     m.ranges = rangesIn(el('#pf-mode'));
+    if (el('#pf-type').value) m.type = el('#pf-type').value; else delete m.type;
   };
   const says = () => {
     const why = draftProblem(userFixtures(), draft);
@@ -3215,12 +3216,22 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
     el('#pf-says').textContent = why || (draft.k ? "Lights already in a show keep the channels they have. Only lights you add from now on use the changes." : 'Saved on this computer, for any show.');
     el('#pf-warn').innerHTML = mode().c.every(isPlainName) ? '' : blackoutWarning({ profile: 'custom', channels: mode().c, ranges: mode().ranges, defaults: mode().d });
     el('#pf-modes').innerHTML = `<span class="small">Channel modes</span>${draft.modes.map((m, i) => `<button type="button" data-pfm="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}">${esc(modeName(m))}</button>`).join('')}<button type="button" class="link" id="pf-add-mode" title="Starts as a copy of the mode you're in">+ Add a mode</button>`;
+    const m = mode(), { sections, size } = sectionBlock(m.c), box = el('#pf-sections'), guess = guessedType(draft, m);
+    el('#pf-type').options[0].textContent = `Automatic (${SHAPES[guess]})`;
+    box.disabled = !size;
+    if (document.activeElement !== box) box.value = Math.max(1, sections);
+    el('#pf-sec-says').textContent = !sections ? 'For a light with sections, choose Red, Green and Blue for the first section, then type how many there are.'
+      : !size ? `${sections} section${sections === 1 ? '' : 's'}, from how often Red, Green and Blue repeat. Their channels aren't in even blocks, so add or remove them below.`
+        : sections > 1 && (m.type || guess) !== 'pixel' ? `The stage view only draws the ${sections} sections with the type ${SHAPES.pixel}.` : '';
     el('#pf-mode-name').placeholder = `${mode().c.length}-channel`;
   };
   const render = () => {
     const m = mode();
     el('#pf-mode').innerHTML = `<div class="grid"><label>Name of this mode <input id="pf-mode-name" maxlength="60" value="${esc(m.n)}" /></label>
+        <label title="How it looks in the 2D and 3D stage views">Beam type <select id="pf-type"><option value="">Automatic</option>${Object.entries(SHAPES).map(([k, n]) => `<option value="${k}" ${m.type === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label title="Parts of the light that can each be another colour">Sections <input id="pf-sections" type="number" min="1" max="170" class="num" /></label>
         ${draft.modes.length > 1 ? '<button type="button" class="link" id="pf-del-mode">Remove this mode</button>' : ''}</div>
+      <p class="muted small" id="pf-sec-says"></p>
       <p class="muted small">Go down the channel table in the light's manual and choose what each channel does. Where one channel does different things across 0-255, type the ranges, one per line. In Scenes &amp; FX it then gets a menu of them.</p>
       <table class="patch ch-table"><thead><tr><th>Ch</th><th>What it does</th><th>Value ranges (optional)</th><th></th></tr></thead><tbody>
       ${m.c.map((n, i) => channelRow(n, i, m.ranges[i], '', `<td>${m.c.length > 1 ? `<button type="button" class="link" data-pfd="${i}" aria-label="Remove channel ${i + 1}">✕</button>` : ''}</td>`)).join('')}</tbody></table>
@@ -3228,7 +3239,16 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
     says();
   };
   dlg.addEventListener('input', (e) => { if (e.target.classList.contains('ce-other')) nameMenuChanged(e.target); take(); says(); });
-  dlg.addEventListener('change', (e) => { if (e.target.classList.contains('ce-name')) { nameMenuChanged(e.target); take(); says(); } });
+  dlg.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'pf-sections') {
+      take();
+      const m = mode(), n = Math.max(1, Math.min(170, Math.round(Number(t.value)) || 1));
+      if (!setSections(m, n)) toast("That's more channels than a universe has", 'error');
+      else if (n > 1 && !m.type && guessedType(draft, m) !== 'pixel') m.type = 'pixel'; // the type that shows them
+      render(); el('#pf-sections').focus();
+    } else if (t.classList.contains('ce-name') || t.id === 'pf-type') { if (t.id !== 'pf-type') nameMenuChanged(t); take(); says(); }
+  });
   dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); }); // Enter in a box doesn't save half a light
   const close = () => { take(); if (JSON.stringify(draft) === start || confirm('Close without saving this light profile?')) dlg.close(); };
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
@@ -5866,6 +5886,7 @@ function wireEvents() {
             S.show.fixtures.push(fx);
           }
           defaultPlacementAppend();
+          for (const fx of S.show.fixtures.slice(-slots.length)) useModeType(fx, pick.m);
         }, { render: false });
         renderPatch();
         if (slots.length === count) toast(addedText(slots, `${count} × ${pick.f.m} ${pick.f.n}`));
@@ -5901,7 +5922,7 @@ function wireEvents() {
       const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
       if (!fx) return;
       const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), ranges = rangesIn($('#ch-editor'));
-      loadFixtureLib().then(() => { const { draft, at } = draftFrom(userFixtures(), fx, names, ranges); openProfile(draft, at, () => { if (patchUi.profile === 'library') renderLibResults(); }); });
+      loadFixtureLib().then(() => { const { draft, at } = draftFrom(userFixtures(), fx, names, ranges, fx.stage?.shape ? { type: fx.stage.shape } : {}); openProfile(draft, at, () => { if (patchUi.profile === 'library') renderLibResults(); }); });
     } else if (['pf-edit', 'pf-copy', 'pf-remove'].includes(t.dataset.act)) {
       const { f } = selectedLibMode() || {}, mode = Math.min(patchUi.mode, (f?.modes.length || 1) - 1);
       if (!f) return;

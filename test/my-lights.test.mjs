@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, isLight, newDraft, removeMine, saveDraft } from '../renderer/my-lights.js';
+import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, guessedType, isLight, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from '../renderer/my-lights.js';
 import { libraryLight } from '../renderer/light-models.js';
 import { UserProfiles } from '../src/user-profiles.js';
 
@@ -72,4 +72,33 @@ test('the profiles file: saved whole, and a damaged one is kept', async () => {
   await assert.rejects(p.save([]));
   for (const bad of [null, 5, {}, { ...imported, modes: [] }, { ...imported, modes: [{ c: [1] }] }, { ...imported, m: 1 }]) assert.equal(isLight(bad), false);
   await fs.rm(dir, { recursive: true });
+});
+
+test('sections: the repeating block is found, and repeated more or less often', () => {
+  assert.deepEqual(sectionBlock(['Dimmer', 'Red', 'Green', 'Blue', 'White', 'Strobe']), { sections: 1, start: 1, size: 4 });
+  assert.deepEqual(sectionBlock(['Red', 'Red fine', 'Green', 'Green fine', 'Blue', 'Blue fine', 'Zoom']).size, 6);
+  assert.deepEqual(sectionBlock(['Dimmer', 'Zoom']).sections, 0);
+  assert.deepEqual(sectionBlock(['Red', 'Red', 'Green', 'Green', 'Blue', 'Blue']), { sections: 2, start: 0, size: 0 }); // not in blocks
+  assert.deepEqual(sectionBlock(['Red', 'Green', 'Blue', 'Red', 'Green', 'Blue', 'White']), { sections: 2, start: 0, size: 3 });
+  const m = { c: ['Dimmer', 'Red', 'Green', 'Blue', 'Ch 5', 'Strobe'], ranges: { 1: [[0, 1, 'r']], 5: strobe }, d: { 5: 9 } };
+  assert.ok(setSections(m, 3));
+  assert.deepEqual(m.c, ['Dimmer', 'Red', 'Green', 'Blue', 'Red', 'Green', 'Blue', 'Red', 'Green', 'Blue', 'Ch 11', 'Strobe']);
+  assert.deepEqual([Object.keys(m.ranges), m.d], [['1', '4', '7', '11'], { 11: 9 }]);
+  assert.equal(sectionBlock(m.c).sections, 3);
+  assert.ok(setSections(m, 1));
+  assert.deepEqual([m.c.length, m.ranges[5], m.d], [6, strobe, { 5: 9 }]);
+  const n = { c: ['Red 1', 'Green 1', 'Blue 1', 'Red 2', 'Green 2', 'Blue 2'], ranges: {} };
+  setSections(n, 3);
+  assert.deepEqual(n.c.slice(-3), ['Red 3', 'Green 3', 'Blue 3']);
+  assert.equal(setSections({ c: ['Red', 'Green', 'Blue'], ranges: {} }, 171), false);
+  assert.equal(setSections({ c: ['Dimmer'], ranges: {} }, 2), false);
+});
+
+test('beam type: from the mode when it says one, and never one StageQ does not know', () => {
+  const fx = { stage: { shape: 'par' } };
+  useModeType(fx, {}); useModeType(fx, { type: 'constructor' }); useModeType(fx, { type: 'nope' });
+  assert.equal(fx.stage.shape, 'par');
+  useModeType(fx, { type: 'pixel' });
+  assert.equal(fx.stage.shape, 'pixel');
+  assert.equal(guessedType({ model: 'Mini beam' }, { c: ['Pan', 'Tilt'] }), 'moverbeam');
 });
