@@ -2301,8 +2301,9 @@ const colourSections = (fx) => colourChannels(fixtureChannels(fx)).sections;
 const sectionsIn = (list) => Math.max(0, ...list.map(colourSections));
 // The ticked sections of one light as a Set, or null for the whole light.
 function pickedSections(fx) {
-  const n = colourSections(fx);
-  const on = n > 1 ? [...(barSections.get(fx.id) || [])].filter((k) => k < n) : [];
+  const ticked = barSections.get(fx.id);
+  if (!ticked || !ticked.size) return null;
+  const n = colourSections(fx), on = n > 1 ? [...ticked].filter((k) => k < n) : [];
   return on.length ? new Set(on) : null;
 }
 // Click section `k` ('all' for the whole light) on every light in `list`: on for all of them, or off if it is on already.
@@ -2319,9 +2320,10 @@ function tickSection(list, k) {
 const lookValues = (sc, fx) => (sc.values && sc.values[fx.id]) || {};
 
 // A light bar shows one set of colour faders for its ticked sections. Which channels fader `i` of
-// `fx` moves on fixture `to`, or null when it only moves itself. Each bar moves its own ticked sections.
+// `fx` moves on fixture `to`, or null when it only moves itself. Each bar moves its own ticked sections;
+// one with none ticked moves the same sections as `fx`.
 const togetherChannels = (fx, i, to = fx) => (everyFader.has(fx.id) ? null
-  : linkedChannels(fixtureChannels(fx), i, fixtureChannels(to), pickedSections(colourSections(to) > 1 ? to : fx)));
+  : linkedChannels(fixtureChannels(fx), i, fixtureChannels(to), pickedSections(to) || pickedSections(fx)));
 // The set's faders are the first picked section's; the other sections' are hidden.
 const faderHidden = (fx, i) => { const at = togetherChannels(fx, i); return !!at && at[0] !== i; };
 // on: how many of the lights have section k ticked, out of `of`. Some but not all shows as a dashed outline.
@@ -2375,10 +2377,14 @@ function tickTools() {
     </div>`;
 }
 
+// The slider's number, drawn right away: added a moment later (valueedit.js), it can wrap a row and shift the cards.
+const readout = (text) => `<span class="rv rv-auto">${text}</span>`;
+
 function colourPanel(sc) {
   const list = tickedFixtures();
   const mixers = list.filter(colourSections).length;
   const n = sectionsIn(list), bars = list.filter((f) => colourSections(f) > 1);
+  const barPicks = bars.map(pickedSections);
   const extras = ['White', 'Amber', 'UV', 'Lime', 'Warm white', 'Cool white'].filter((x) => list.some((f) => tickedExtra(f, x).length));
   const targets = colourTargets(list), off = mixers ? '' : 'disabled';
   const note = !list.length ? 'Tick the fixtures you want to colour, below.'
@@ -2394,11 +2400,11 @@ function colourPanel(sc) {
           <input class="cw-hex" aria-label="Colour code" size="8" maxlength="7" spellcheck="false" placeholder="#rrggbb" title="Type a colour code, such as #ff7a00" ${off} />
         </div>
         ${bars.length ? `<div class="cw-row cw-secs" title="Which sections the picker colours, on every ticked light bar. Click several to colour them together. To pick different sections on one bar, use the numbers on its card."><span class="muted">Sections</span>
-          ${sectionButtons(n, (k) => bars.filter((f) => pickedSections(f)?.has(k)).length, bars.length)}</div>` : ''}
+          ${sectionButtons(n, (k) => barPicks.filter((on) => on?.has(k)).length, bars.length)}</div>` : ''}
         <div class="cw-row cw-extras">
-          <label title="Sets only the dimmer of the selected fixtures (fixtures with no dimmer channel: their colour, kept the same hue)">Dimmer <input type="range" id="sel-int" min="0" max="100" value="${wheelDimmer(sc, list)}" data-default="100" data-unit="%" /></label>
+          <label title="Sets only the dimmer of the selected fixtures (fixtures with no dimmer channel: their colour, kept the same hue)">Dimmer <input type="range" id="sel-int" min="0" max="100" value="${wheelDimmer(sc, list)}" data-default="100" data-unit="%" />${readout(`${wheelDimmer(sc, list)}%`)}</label>
           <span><button id="sel-full">Full</button> <button id="sel-off">Off</button></span>
-          ${extras.map((x) => `<label title="${x === 'White' ? 'The white LEDs. The wheel sets this for pale colours; move it to add more or less' : `Adds the ${x} LEDs to the colour. The wheel leaves this where you put it`}">${x} <input type="range" class="cw-x" data-x="${x}" min="0" max="255" value="${wheelExtra(sc, list, x)}" data-default="0" /></label>`).join('')}
+          ${extras.map((x) => `<label title="${x === 'White' ? 'The white LEDs. The wheel sets this for pale colours; move it to add more or less' : `Adds the ${x} LEDs to the colour. The wheel leaves this where you put it`}">${x} <input type="range" class="cw-x" data-x="${x}" min="0" max="255" value="${wheelExtra(sc, list, x)}" data-default="0" />${readout(wheelExtra(sc, list, x))}</label>`).join('')}
         </div>
         ${note ? `<div class="muted small cw-note">${note}</div>` : ''}
       </div>
@@ -2453,7 +2459,7 @@ function fixtureCard(fx, sc) {
   const chs = fixtureChannels(fx);
   const vals = (sc.values && sc.values[fx.id]) || {};
   const col = colourChannels(chs);
-  const sel = S.selectedFixtures.has(fx.id);
+  const sel = S.selectedFixtures.has(fx.id), picks = pickedSections(fx);
   return `<div class="fx-card ${sel ? 'sel' : ''}" data-fx="${fx.id}">
     <div class="fx-head">
       <label><input type="checkbox" class="fx-sel" ${sel ? 'checked' : ''}/> <b>${esc(fx.name)}</b></label>
@@ -2461,7 +2467,7 @@ function fixtureCard(fx, sc) {
       ${col.mode ? `<input type="color" class="fx-color" value="${cardColour(chs, vals)}" title="Set colour" />` : ''}
     </div>
     ${col.sections > 1 ? `<div class="cw-secs" title="Which of this light's sections the colour faders and the picker change. All moves every section together; click several numbers to move just those.">
-      <span class="muted">Sections</span> ${sectionButtons(col.sections, (k) => (pickedSections(fx)?.has(k) ? 1 : 0))}
+      <span class="muted">Sections</span> ${sectionButtons(col.sections, (k) => (picks?.has(k) ? 1 : 0))}
       <button class="link fx-every">${everyFader.has(fx.id) ? 'One set of faders' : `Show all ${colourFaders(chs).length} faders`}</button></div>` : ''}
     <div class="faders">
       ${isMover(fx) ? positionPad(fx, sc) : ''}

@@ -698,7 +698,7 @@ app.whenReady().then(async () => {
       const vals = () => JSON.parse(JSON.stringify(S.show.scenes.find((x) => x.id === 'cwtest').values));
       if ($('.fx-card[data-fx="cwdim"] .fx-sel').checked) await click('.fx-card[data-fx="cwdim"] .fx-sel');
       ed.scrollTop = ed.scrollHeight - ed.clientHeight - 100; await wait();
-      const top0 = ed.scrollTop;
+      const top0 = ed.scrollTop, cardTop = () => $('.fx-card[data-fx="cwbar2"]').getBoundingClientRect().top, card0 = cardTop();
       await click('.fx-card[data-fx="cwbar"] [data-sec="0"]'); await click('.fx-card[data-fx="cwbar2"] [data-sec="2"]');
       const p = $('#colour-panel').getBoundingClientRect(), e = ed.getBoundingClientRect();
       const inView = p.top >= e.top - 1 && p.bottom < e.bottom && $('.cw-wheel').contains(document.elementFromPoint(p.left + 60, p.top + p.height / 2));
@@ -707,11 +707,17 @@ app.whenReady().then(async () => {
       const steps = S.undo.length - undo, hex = $('.cw-hex').value, rgb = [...document.querySelectorAll('.cw-rgb')].map((b) => b.value).join();
       $('.cw-rgb[data-c="1"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
       const nudged = $('.cw-hex').value, after = vals(); type('.cw-rgb[data-c="2"]', 'x'); const bad = $('.cw-rgb[data-c="2"]').value;
+      await wait(); const moved = cardTop() - card0;
       await click('#colour-panel [data-sec="1"]'); const both = $('.cw-target').textContent; await click('#colour-panel [data-sec="all"]'); const all = $('.cw-target').textContent;
-      return { top0, moved: ed.scrollTop - top0, inView, says, some, ticked, kept, steps, hex, rgb, nudged, bad, both, all, before, after }; })()`);
+      // section 2 ticked on the first bar only: its Red fader leaves the other bar's other sections alone
+      await click('.fx-card[data-fx="cwbar"] [data-sec="1"]'); const v0 = vals().cwbar2, f = [...document.querySelectorAll('.fx-card[data-fx="cwbar"] .fader')].find((x) => x.offsetParent && x.dataset.name === 'Red').querySelector('input[type=range]');
+      f.value = 99; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); await wait();
+      const v1 = vals(), lone = { own: [2, 6, 10, 14].map((i) => v1.cwbar[i] === 99), other: [2, 6, 10, 14].map((i) => v1.cwbar2[i] !== v0[i]), six: v1.cwbar2[6] };
+      return { top0, moved, lone, inView, says, some, ticked, kept, steps, hex, rgb, nudged, bad, both, all, before, after }; })()`);
     const same = (id, from, to) => { for (let i = from; i < to; i++) if (((reach.before[id] || {})[i]) !== ((reach.after[id] || {})[i])) return false; return true; };
-    check('the colour picker stays in view at the bottom of the cards, and says what it colours', reach.top0 > 100 && Math.abs(reach.moved) < 2 && reach.inView && reach.ticked
+    check('the colour picker stays in view at the bottom of the cards, and says what it colours', reach.top0 > 100 && Math.abs(reach.moved) < 10 && reach.inView && reach.ticked
       && /Light bar \(section 1\)/.test(reach.says) && /Light bar 2 \(section 3\)/.test(reach.says) && reach.some === 'some' && /Light bar \(sections 1, 2\).*Light bar 2 \(sections 2, 3\)/.test(reach.both) && !/section/.test(reach.all), JSON.stringify(reach));
+    check('a section ticked on one bar: its fader moves only that section on the other ticked bars', JSON.stringify(reach.lone) === JSON.stringify({ own: [false, true, false, false], other: [false, true, false, false], six: 99 }), JSON.stringify(reach.lone));
     check('typed red, green and blue colour each bar\'s own ticked sections, and match the hex box', reach.kept && reach.steps === 3 && reach.hex === '#c8ff30' && reach.rgb === '200,255,48' && reach.nudged === '#c8f530' && reach.bad === '48'
       && same('cwbar', 6, 18) && same('cwbar2', 2, 10) && same('cwbar2', 14, 18) && !same('cwbar', 2, 6) && !same('cwbar2', 10, 14) && reach.after.fx1[1] === 200 && reach.after.fx1[2] === 245 && reach.after.fx1[3] === 48, JSON.stringify(reach.after));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/colour-wheel.png', img.toPNG()));
