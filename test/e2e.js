@@ -712,6 +712,9 @@ app.whenReady().then(async () => {
       type($$('#profile-dlg .ce-ranges')[3], '0-7 No flash\\n8-255 Strobe'); $('[data-pfd="4"]').click();
       $('#pf-add-mode').click(); $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), 'Blue'); type($$('#profile-dlg .ce-ranges')[0], '');
       $('[data-pfm="0"]').click(); $('[data-pfm="1"]').click(); out.tabs = $$('#pf-modes [data-pfm]').map((b) => b.textContent + (b.className ? '*' : '')).join();
+      // a third mode with sections
+      $('#pf-add-mode').click(); $('[data-pfd="3"]').click(); type($('#pf-mode-name'), 'Pixels'); pick($('#pf-sections'), '3');
+      out.sections = [$$('#profile-dlg .ce-name').map((x) => x.value).join(), $('#pf-type').value, $('#pf-sections').value];
       await wait(200); return out;
     })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/profile.png', img.toPNG()));
@@ -721,10 +724,20 @@ app.whenReady().then(async () => {
       const last = () => S.show.fixtures.at(-1);
       $('#pf-save').click(); await wait(400);
       out.ready = [$('#lib-results optgroup').label, $('#lib-results').selectedOptions[0].textContent, $('#lib-mode').value].join('|');
-      $('#fx-count').value = 1; $('#fx-add').click(); out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
+      pick($('#lib-mode'), '2'); $('#fx-count').value = 1; $('#fx-add').click(); out.bar = [last().stage.shape, last().channels.length]; await wait(200); pick($('#lib-mode'), '1'); $('#fx-count').value = 1; $('#fx-add').click(); out.shape = last().stage.shape; out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
       $('#patch-panel').scrollTop = 0; return out;
     })()`));
     pf.file = profs();
+    const exported = path.join(tmp, 'exported.json'), saving = new Promise((done) => win.webContents.session.once('will-download', (_e, item) => { item.setSavePath(exported); item.once('done', () => done(item.getFilename())); }));
+    await js(`document.querySelector('[data-act="pf-export"]').click()`);
+    pf.exportName = await Promise.race([saving, sleep(5000)]);
+    // taken in again: asks before replacing, and keeps the one here when told to
+    Object.assign(pf, await js(`(async () => { const m = window.__msp, text = ${JSON.stringify(fs.existsSync(exported) ? fs.readFileSync(exported, 'utf8') : '')}, ask = window.confirm, says = [];
+      window.confirm = (x) => { says.push(x); return false; }; const no = await m.importFixtureText('x.json', text);
+      window.confirm = () => true; await m.importFixtureText('x.json', text); m.renderPatch(); await new Promise((r) => setTimeout(r, 300)); document.querySelector('#patch-panel').scrollTop = 0;
+      const mo = document.querySelector('#lib-mode'); mo.value = '1'; mo.dispatchEvent(new Event('change', { bubbles: true }));
+      window.confirm = ask; return { refused: no === null && /Replace it/.test(says[0]) }; })()`));
+    pf.whole = require('util').isDeepStrictEqual(profs()[0].modes, pf.file[0].modes) && profs().length === pf.file.length;
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/user-profiles.png', img.toPNG()));
     Object.assign(pf, await js(`(async () => {
       const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], out = {};
@@ -747,9 +760,11 @@ app.whenReady().then(async () => {
       return { still };
     })()`));
     pf.left = profs().filter((f) => f.k.startsWith('mine/')).length;
-    check('light profiles: made in one window, with modes and value ranges, and saved outside the app', pf.opens && /Type the model/.test(pf.needs) && pf.tabs === '4-channel,5-channel*'
-      && pf.file[0].n === 'Par <54>' && JSON.stringify(pf.file[0].modes.map((x) => x.c.join())) === '["Dimmer,Red,Green,Strobe","Dimmer,Red,Green,Strobe,Blue"]', JSON.stringify(pf));
-    check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|1' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
+    check('light profiles: made in one window, with modes and value ranges, and saved outside the app', pf.opens && /Type the model/.test(pf.needs) && pf.tabs === '4-channel,5-channel*' && pf.file[0].modes.length === 3
+      && pf.file[0].n === 'Par <54>' && JSON.stringify(pf.file[0].modes.slice(0, 2).map((x) => x.c.join())) === '["Dimmer,Red,Green,Strobe","Dimmer,Red,Green,Strobe,Blue"]', JSON.stringify(pf));
+    check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|2' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
+    check('light profiles: sections fill in their channels, and the light gets the beam type', pf.sections.join('|') === 'Dimmer,Red,Green,Blue,Red,Green,Blue,Red,Green,Blue|pixel|3' && pf.bar.join() === 'pixel,10' && pf.shape === 'par', JSON.stringify(pf));
+    check('light profiles: exported to a file and imported whole, asking before it replaces one', pf.exportName === 'Budget Par -54- light profile.json' && pf.refused && pf.whole, JSON.stringify(pf));
     check('light profiles: changing or removing one leaves patched lights alone', pf.kept === 'Dimmer' && pf.fresh === 'Master' && pf.still === 5 && pf.left === 0, JSON.stringify(pf));
     check('light profiles: a copy needs its own name, and closing asks first', pf.copy === 'Par <54> copy' && /already have/.test(pf.clash) && pf.closed, JSON.stringify(pf));
     check('light profiles: a patched light can be saved as one, with its value ranges', pf.open && pf.rig.modes[0].c.join() === 'Dimmer,Red,Green,Blue' && /Strobe slow to fast/.test(JSON.stringify(pf.rig.rt)), JSON.stringify(pf));

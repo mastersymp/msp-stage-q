@@ -27,7 +27,8 @@ import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { bestSource, copyLooks } from './copy-looks.js';
 import { NAME_GROUPS, followNames, isPlainName, menuName, namedAs, nameNote } from './channel-names.js';
-import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
+import { MAX_FILE, profileFile, profileFileName, readProfileFile } from './profile-file.js';
+import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, findMine, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
 import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
@@ -3053,7 +3054,7 @@ function renderPatch() {
         <label>Kind <select id="lib-cat"><option value="">Any</option>${['Color Changer', 'Moving Head', 'Dimmer', 'Strobe', 'Pixel Bar', 'Blinder', 'Effect', 'Scanner', 'Laser', 'Smoke', 'Hazer'].map((c) => `<option ${patchUi.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <span class="muted small" id="lib-count"></span>
         <button id="lib-new" title="Set up a light that isn't in the library, from its manual">New light profile…</button>
-        <button id="lib-import" title="Open Fixture Library .json or QLC+ .qxf">Import fixture file…</button>
+        <button id="lib-import" title="A light profile exported from StageQ, an Open Fixture Library .json or a QLC+ .qxf">Import profile or fixture file…</button>
         <input type="file" id="lib-import-file" accept=".json,.qxf,application/json,text/xml" class="hidden" />
       </div>
       <div class="lib-row">
@@ -3278,6 +3279,13 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
   el(draft.model ? '#pf-mode .ce-name' : '#pf-brand').focus();
 }
 const newProfile = () => loadFixtureLib().then(() => openProfile(newDraft(), 0, pickProfile));
+function saveFile(name, text) { // asks where to put it
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
 // Show a profile in the library list, ready to add.
 function pickProfile(light, mode = 0) {
   Object.assign(patchUi, { profile: 'library', q: '', cat: '', key: light.k, mode });
@@ -3389,10 +3397,15 @@ async function storeUserFixtures(list) {
   userLights = list;
   return true;
 }
+// Read a light profile or another program's fixture file. Null when the person keeps the one they have.
 async function importFixtureText(name, text) {
-  const f = importFixtureFile(name, text);
+  const f = readProfileFile(text, `mine/${uid('light')}`) || importFixtureFile(name, text);
+  if (!isLight(f) || f.modes.some((m) => m.c.length > 512)) throw new Error("StageQ can't use the light in it");
   for (const m of f.modes) if (m.d) m.d = Object.fromEntries(Object.entries(m.d).map(([i, v]) => [i, Number(v) || 0]));
   await loadFixtureLib();
+  const had = userFixtures().find((x) => x.k === f.k) || findMine(userFixtures(), { brand: f.m, model: f.n });
+  if (had && !confirm(`You already have ${had.m} ${had.n} in your user profiles. Replace it with the one in this file? Lights already in a show stay as they are.`)) return null;
+  if (had) f.k = had.k;
   if (!(await storeUserFixtures([f, ...userFixtures().filter((x) => x.k !== f.k)]))) throw new Error("it couldn't be saved");
   patchUi.profile = 'library'; patchUi.q = ''; patchUi.cat = ''; patchUi.key = f.k; patchUi.mode = 0;
   return f;
@@ -3422,7 +3435,7 @@ function renderLibDetail() {
     <label>Mode <select id="lib-mode">${f.modes.map((x, i) => `<option value="${i}" ${i === patchUi.mode ? 'selected' : ''}>${esc(x.n || x.s)} (${x.c.length}ch)</option>`).join('')}</select></label>
     <ol class="lib-chs">${m.c.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>
     <span>Check the mode matches the one set on the fixture itself.</span>
-    ${isUserLight(f) ? '<p id="lib-own"><button data-act="pf-edit">Change…</button> <button data-act="pf-copy" title="Make another profile that starts as this one">Copy…</button> <button data-act="pf-remove" class="link">Remove</button></p>' : ''}`;
+    ${isUserLight(f) ? '<p id="lib-own"><button data-act="pf-edit">Change…</button> <button data-act="pf-copy" title="Make another profile that starts as this one">Copy…</button> <button data-act="pf-export" title="A file to import on another computer">Export…</button> <button data-act="pf-remove" class="link">Remove</button></p>' : ''}`;
   if ($('#fx-name') && !$('#fx-name').dataset.touched) $('#fx-name').value = f.n.replace(/\s*\(.*\)$/, '');
   if ($('#fx-addr') && !$('#fx-addr').dataset.touched) suggestSlot(m.c.length);
 }
@@ -5826,7 +5839,9 @@ function wireEvents() {
     if (t.id === 'lib-import-file') {
       const file = t.files && t.files[0]; t.value = '';
       if (!file) return;
+      if (file.size > MAX_FILE) { toast(`Couldn't import ${file.name}: it's too big to be a fixture file`, 'error'); return; }
       file.text().then((text) => importFixtureText(file.name, text)).then((f) => {
+        if (!f) return;
         renderPatch();
         toast(`Imported ${f.m} ${f.n} (${f.modes.length} mode${f.modes.length === 1 ? '' : 's'}). It's selected below; pick the mode and click Add.`);
       }).catch((err) => toast(`Couldn't import ${file.name}: ${err.message}`, 'error'));
@@ -5923,9 +5938,10 @@ function wireEvents() {
       if (!fx) return;
       const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), ranges = rangesIn($('#ch-editor'));
       loadFixtureLib().then(() => { const { draft, at } = draftFrom(userFixtures(), fx, names, ranges, fx.stage?.shape ? { type: fx.stage.shape } : {}); openProfile(draft, at, () => { if (patchUi.profile === 'library') renderLibResults(); }); });
-    } else if (['pf-edit', 'pf-copy', 'pf-remove'].includes(t.dataset.act)) {
+    } else if (['pf-edit', 'pf-copy', 'pf-export', 'pf-remove'].includes(t.dataset.act)) {
       const { f } = selectedLibMode() || {}, mode = Math.min(patchUi.mode, (f?.modes.length || 1) - 1);
       if (!f) return;
+      if (t.dataset.act === 'pf-export') { saveFile(profileFileName(f), JSON.stringify(profileFile(f), null, 1)); return; }
       if (t.dataset.act !== 'pf-remove') { openProfile(t.dataset.act === 'pf-copy' ? copyDraft(f) : draftOf(f), mode, pickProfile); return; }
       if (confirm(`Remove ${f.m} ${f.n} from your user profiles? Lights already in a show stay as they are.`)) storeUserFixtures(removeMine(userFixtures(), f.k)).then(renderLibResults);
     } else if (t.dataset.act === 'del-fx') {

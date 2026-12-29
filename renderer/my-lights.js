@@ -20,10 +20,9 @@ export const newDraft = () => ({ k: null, brand: '', model: '', rest: {}, modes:
 
 export function draftOf(f) {
   const auto = (m) => (m.n === `${m.c.length}-channel` ? '' : m.n); // so it keeps up when channels are added
-  const { m, n, k, modes, rt, ...rest } = f;
+  const { m, n, k, modes, rt: _, ...rest } = f;
   return { k, brand: m, model: n, rest: structuredClone(rest), modes: modes.map(({ n, s, c, r, ...rest }) => ({
-    ...structuredClone(rest), n: auto({ n: n || s, c }), c: [...c],
-    ranges: Object.fromEntries(Object.entries(r || {}).filter(([, id]) => rt && rt[id]).map(([i, id]) => [i, structuredClone(rt[id])])),
+    ...structuredClone(rest), n: auto({ n: n || s, c }), c: [...c], ranges: structuredClone(modeRanges(f, { r })),
   })) };
 }
 export const copyDraft = (f) => ({ ...draftOf(f), k: null, model: tidy(`${f.n} copy`) });
@@ -41,6 +40,9 @@ export function draftFrom(list, fx, channels, ranges, more = {}) {
   draft.modes[at] = { ...draft.modes[at], ...one };
   return { draft, at };
 }
+
+// The value ranges of one of a light's modes, by channel.
+export const modeRanges = (f, m) => Object.fromEntries(Object.entries(m.r || {}).filter(([, id]) => f.rt && f.rt[id]).map(([i, id]) => [i, f.rt[id]]));
 
 // Why this draft can't be saved yet, or ''.
 export function draftProblem(list, d) {
