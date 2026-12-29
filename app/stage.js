@@ -165,8 +165,14 @@ function guessShape(fx) {
 export const STAGE_GRID = 40;   // grid cells across / down when snapping
 const GUIDE_PX = 6;
 
+// Where clicking a light picks it, a press only becomes a drag once the pointer has moved this far (px),
+// so a click never nudges a moving head's aim.
+const CLICK_PX = 4;
+export const pressMoved = (press, e) => Math.hypot(e.clientX - press.cx, e.clientY - press.cy) >= CLICK_PX;
+export const addsToPick = (e) => !!(e.shiftKey || e.metaKey || e.ctrlKey);
+
 export class StageView {
-  constructor(canvas, { editable = false, onSelect, onMove, onAim, onTruss, onTrussMove, onLabel, onLabelMove } = {}) {
+  constructor(canvas, { editable = false, onSelect, onMove, onAim, onPick, onTruss, onTrussMove, onLabel, onLabelMove } = {}) {
     this.onLabel = onLabel;         // (labelId | null) when a text label is clicked
     this.onLabelMove = onLabelMove; // ({ label, start }) after dragging one
     this.labelSel = null;
@@ -179,6 +185,8 @@ export class StageView {
     this.onSelect = onSelect;
     this.onMove = onMove;
     this.onAim = onAim;         // (fx, targetPointInMetres, 'start' | 'move' | 'end') — drag a mover to aim it
+    this.onPick = onPick;       // (fx | null, add) when a light, or empty stage, is clicked without dragging
+    this.press = null;          // { cx, cy, fx, aim } while the button is down and it could still be a click
     this.aimDrag = null;
     this.markers = [];          // where each mover is pointing, in canvas px (for hit testing)
     this.readout = null;        // fixture id whose pan / tilt is shown in degrees
@@ -261,17 +269,24 @@ export class StageView {
 
   hover(e) {
     if (this.drag || this.aimDrag || !this.onAim) return;
-    this.canvas.style.cursor = this.hitMover(this.pos(e)) ? 'crosshair' : '';
+    const p = this.pos(e);
+    this.canvas.style.cursor = this.onPick && this.hit(p, true) ? 'pointer' : this.hitMover(p) ? 'crosshair' : '';
   }
 
   pos(e) { const r = this.canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; }
 
-  hit(p) {
+  // The light a click means: its body, or a mover by its target ring.
+  lightAt(e) { const p = this.pos(e); return this.hit(p, true) || this.hitMover(p); }
+
+  // wholeBar: anywhere along a light bar counts, not just its middle.
+  hit(p, wholeBar = false) {
     const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
     let best = null, bd = 1e9;
     for (const fx of this.fixtures || []) {
       if (!fx.stage) continue;
-      const dx = (fx.stage.x - p.x) * W, dy = (fx.stage.y - p.y) * H;
+      let dx = Math.abs(fx.stage.x - p.x) * W;
+      const dy = (fx.stage.y - p.y) * H;
+      if (wholeBar && (fx.stage.shape === 'bar' || fx.stage.shape === 'pixel')) dx = Math.max(0, dx - 12);
       const d = Math.hypot(dx, dy);
       if (d < 18 && (d < bd || (d === bd && nearness(fx) > nearness(best)))) { best = fx; bd = d; } // of two in line, the one drawn in front
     }
@@ -286,6 +301,13 @@ export class StageView {
 
   down(e) {
     const p = this.pos(e);
+    if (this.onPick) {
+      if (e.button !== 0) return;
+      const aim = this.hitMover(p);
+      if (aim) e.preventDefault();
+      this.press = { cx: e.clientX, cy: e.clientY, fx: this.lightAt(e), aim, add: addsToPick(e) };
+      return;
+    }
     if (this.onAim && e.button === 0) {
       const m = this.hitMover(p);
       if (m) {
@@ -337,6 +359,15 @@ export class StageView {
   }
 
   move(e) {
+    if (this.press) {
+      if (!pressMoved(this.press, e)) return;
+      const { aim } = this.press;
+      this.press = null;
+      if (!aim) return;
+      this.aimDrag = { fx: aim };
+      this.readout = aim.id;
+      this.onAim(aim, null, 'start');
+    }
     if (this.labelDrag) {
       const p = this.pos(e), d = this.labelDrag;
       let nx = d.start.x + (p.x - d.px), ny = d.start.y + (p.y - d.py);
@@ -420,6 +451,7 @@ export class StageView {
   }
 
   up() {
+    if (this.press) { const { fx, add } = this.press; this.press = null; this.onPick(fx, add); return; }
     if (this.labelDrag) {
       const d = this.labelDrag; this.labelDrag = null;
       if (d.moved && this.onLabelMove) this.onLabelMove({ label: d.l, start: d.start });
