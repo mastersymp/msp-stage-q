@@ -129,9 +129,12 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 #stage-canvas { flex: 1; width: 100%; display: block; cursor: grab; }
 #stage-props { width: 260px; flex: none; padding: 12px; gap: 10px; overflow: auto; }
 #stage-props label { max-width: 100%; } #stage-props :is(select, input[type="range"]) { min-width: 0; flex-shrink: 1; }
-.beam-layout { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.beam-layout { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .bl-rings { width: 110px; }
-.bl-face { width: 100%; height: auto; }
+.bl-face { flex: 1 1 200px; width: 100%; height: auto; }
+#profile-dlg .beam-layout { margin: 4px 0 12px; }
+#profile-dlg .beam-layout .grid.col { gap: 8px; }
+#profile-dlg .beam-layout .grid.col label { flex: none; display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .bl-face circle, .bl-face rect { fill: var(--input); stroke: var(--line); }
 .bl-face text { fill: var(--ch); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .insp-head { display: flex; gap: 8px; }

@@ -9,7 +9,7 @@ export function layoutControls(layout, n) {
   const L = tidyLayout(layout, n);
   const option = (v, name, on) => `<option value="${v}" ${on ? 'selected' : ''}>${name}</option>`;
   const tick = (key, text, title, on) => `<label title="${title}"><input type="checkbox" data-bl="${key}" ${on ? 'checked' : ''} /> ${text}</label>`;
-  return `<div class="grid col beam-layout">
+  return `<div class="beam-layout"><div class="grid col">
     <label title="Where the ${n} sections sit on the light. It changes how the light is drawn, and what effects and chases can follow. The DMX channels stay the same">Beam layout <select data-bl="kind">${option('', 'Straight row', !L)}${Object.entries(KINDS).map(([k, v]) => option(k, v.name, L?.kind === k)).join('')}</select></label>
     ${L ? `<span class="muted small">${KINDS[L.kind].desc}.</span>` : ''}
     ${L?.kind === 'grid' ? `<label>Sections in each row <input data-bl="cols" type="number" min="1" max="${n}" step="1" value="${L.cols}" class="num" /></label>
@@ -18,7 +18,7 @@ export function layoutControls(layout, n) {
     ${L?.kind === 'rings' || L?.kind === 'zones' ? tick('outside', 'Section 1 is on the outside', 'For lights whose channels start with the outside ring', L.outside) : ''}
     ${L && L.kind !== 'single' && L.kind !== 'zones' ? `<label>Turned <select data-bl="turn">${TURNS.map(([v, name]) => option(v, name, (L.turn || 0) === v)).join('')}</select></label>
     ${tick('flip', 'Mirrored left to right', 'For a light whose sections run the other way', L.flip)}` : ''}
-    ${L && L.kind !== 'single' ? facePicture(L, n) : ''}
+    </div>${L && L.kind !== 'single' ? facePicture(L, n) : ''}
   </div>`;
 }
 
