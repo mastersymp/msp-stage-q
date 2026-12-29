@@ -1071,6 +1071,7 @@ body.performing #cuelist .chip.lt { display: none; } /* how many lighting marker
 .plot-dlg .model-note.differs { color: var(--text); font-weight: 600; }
 .plot-dlg .model-note:empty { display: none; }
 .plot-dlg .row-end { display: flex; justify-content: flex-end; gap: 8px; }
+#copy-looks label { flex: none; }
 #plot-progress progress { width: 100%; height: 10px; accent-color: var(--acc); }
 #plot-brief .brief { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 10px 14px; }
 #plot-brief .bad { border-left-color: var(--danger); }

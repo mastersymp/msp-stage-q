@@ -25,6 +25,7 @@ import { ACTIONS, WORKS_WHILE_TYPING, mergeKeymap, defaultKeymap, comboFromEvent
 import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
+import { bestSource, copyLooks } from './copy-looks.js';
 import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
@@ -3073,12 +3074,61 @@ function renderPatch() {
         <td><input data-pf="address" type="number" min="1" max="512" value="${fx.address}" class="num" /></td>
         <td>${fx.address}–${fx.address + fixtureFootprint(fx) - 1}</td>
         <td class="muted">${fixtureChannels(fx).map(esc).join(', ')}</td>
-        <td><button data-act="edit-ch" class="link">${fx.ranges && Object.keys(fx.ranges).length ? 'Channels ✓' : 'Channels…'}</button> <button data-act="del-fx" class="link">Remove</button></td>
+        <td><button data-act="edit-ch" class="link">${fx.ranges && Object.keys(fx.ranges).length ? 'Channels ✓' : 'Channels…'}</button> ${S.show.fixtures.length > 1 ? `<button data-act="copy-looks" class="link" title="Give this light the looks, chases and effects of another one">Copy looks from…</button> ` : ''}<button data-act="del-fx" class="link">Remove</button></td>
       </tr>`).join('') || '<tr><td colspan="7" class="muted">No fixtures patched</td></tr>'}
       </tbody>
     </table>
     ${renderChannelEditor()}`;
   if (patchUi.profile === 'library') renderLibResults();
+}
+
+// Patch → "Copy looks from…": put this light in every look, chase and effect another one is in.
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const listed = (names, max = 6) => names.slice(0, max).join(', ') + (names.length > max ? ` and ${names.length - max} more` : '');
+const copyText = (r) => [r.looks && plural(r.looks, 'look'), r.chases && plural(r.chases, 'chase'), r.effects && plural(r.effects, 'effect')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+function openCopyLooks(id) {
+  if (S.performing) { lockedToast(); return; }
+  const to = S.show.fixtures.find((f) => f.id === id), best = bestSource(S.show, id);
+  if (!to || !best) return;
+  const dlg = document.createElement('dialog');
+  dlg.id = 'copy-looks';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'copy-looks-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="copy-looks-title">Copy looks to ${esc(to.name)}</h3>
+    <label>From <select id="copy-from">${S.show.fixtures.filter((f) => f !== to).map((f) => `<option value="${esc(f.id)}" ${f === best ? 'selected' : ''}>${esc(f.name)} · ${esc(fixtureTypeName(f))}</option>`).join('')}</select></label>
+    <div class="model-rows" id="copy-says" role="status"></div>
+    <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="copy" class="primary" id="copy-go">Copy looks</button></div>
+  </form>`;
+  const from = $('#copy-from', dlg);
+  const preview = () => { // try it on a copy of the show, to say what will happen
+    const { fixtures, scenes, chases, effects } = S.show, src = fixtures.find((f) => f.id === from.value);
+    const r = copyLooks(structuredClone({ fixtures, scenes, chases, effects }), src.id, to.id), any = r.looks + r.chases + r.effects > 0;
+    const lines = S.show.cues.filter((c) => (c.lightAuto || []).some((l) => l.target === `fx:${src.id}`)).length;
+    const a = esc(src.name), b = esc(to.name);
+    $('#copy-says', dlg).innerHTML = [
+      any ? `<b>${b} joins ${copyText(r)}.</b> Live buttons, songs and cues that use them will light it too.` : `<b>Nothing to copy.</b> ${r.skipped.length ? `${b} can't do what ${a} does.` : `${a} isn't in any look, chase or effect that ${b} isn't already in.`}`,
+      any && r.replaced ? `${b} already has its own settings in ${r.replaced} of these looks. The copied ones replace them.` : '',
+      any && r.missed.length ? `Not copied, because ${b} has nothing that matches: ${esc(listed(r.missed))}.` : '',
+      any && r.skipped.length ? `Left out, because ${b} can't do them: ${esc(listed(r.skipped))}.` : '',
+      r.aims ? `Pan and tilt in looks aren't copied. Aim ${b} yourself in Scenes &amp; FX.` : '',
+      lines ? `${plural(lines, 'song has', 'songs have')} automation for ${a} alone. That isn't copied.` : '',
+      any ? 'Your other lights keep their settings. One Undo takes it all back.' : '',
+    ].filter(Boolean).map((x, i) => `<p class="${i ? 'muted small' : ''}">${x}</p>`).join('');
+    $('#copy-go', dlg).disabled = !any;
+  };
+  from.addEventListener('change', preview);
+  preview();
+  document.body.append(dlg);
+  dlg.showModal();
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+    if (dlg.returnValue !== 'copy') return;
+    let r = null;
+    mutate(() => { r = copyLooks(S.show, from.value, id); }, { render: false });
+    renderPatch();
+    if (r) toast(`${to.name} joined ${copyText(r)}`);
+  }, { once: true });
 }
 
 // ---------------------------------------------------------------- fixture library (Open Fixture Library data, bundled)
@@ -4746,7 +4796,7 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
-  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast('Finish opening the plot first.'); return; }
+  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#copy-looks') ? 'Finish copying looks first.' : 'Finish opening the plot first.'); return; }
   if (cmd === 'new') startNewShow();
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
@@ -5650,6 +5700,7 @@ function wireEvents() {
     } else if (t.dataset.act === 'edit-ch') {
       patchUi.edit = t.closest('tr').dataset.fx; renderPatch();
       $('#ch-editor')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else if (t.dataset.act === 'copy-looks') { openCopyLooks(t.closest('tr').dataset.fx);
     } else if (t.id === 'ce-save') { saveChannelEditor();
     } else if (t.id === 'ce-cancel') { patchUi.edit = null; renderPatch();
     } else if (t.id === 'ce-addch') {

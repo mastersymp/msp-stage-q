@@ -1937,6 +1937,41 @@ app.whenReady().then(async () => {
       dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
       await js(`window.__msp.S.dirty = false`);
     }
+    // Patch → "Copy looks from…": a new light joins what an existing one is in; Live lights it; one Undo; save and reopen.
+    {
+      const setup = await js(`(async () => { const m = window.__msp, wait = (n) => new Promise((r) => setTimeout(r, n)); for (let i = 0; i < 100 && document.querySelector('.plot-dlg'); i++) await wait(50);
+        if (m.S.blackout) document.querySelector('#blackout-btn').click();
+        const par = (id, address, more) => ({ id, name: id, profile: 'drgb', address, ...more });
+        m.loadShowData({ format: 'msp-show', version: 1, cues: [{ id: 'song', type: 'audio', number: '1', name: 'Song', notes: '', file: '', volumeDb: 0, fadeIn: 0, fadeOut: 0, start: 0, end: null, events: [{ id: 'ev', time: 1, fade: 0, sceneId: 'cl1' }], lightAuto: [{ id: 'ln', target: 'fx:Old', param: 'bright', points: [{ t: 0, v: 1 }] }] }],
+          fixtures: [par('Old', 1), par('Other', 11), { id: 'New', name: 'New', profile: 'rgbw', address: 21 }],
+          scenes: [{ id: 'cl1', name: 'Red', color: '#ff0000', values: { Old: { 0: 128, 1: 255, 2: 0, 3: 0 }, Other: { 0: 9 } } }, { id: 'cl2', name: 'Not Old', color: '#00ff00', values: { Other: { 0: 50 } } }],
+          chases: [{ id: 'ch', name: 'Run', color: '#f39c12', steps: [], bpm: 120, beatsPerStep: 1, fade: 0, mode: 'loop', change: 'both', lights: [{ fx: 'Old' }, { fx: 'Other' }], grid: [['#ff0000', null], [null, '#ff0000']], pattern: 'each', colors: ['#ff0000'], hi: 1, lo: 0 }],
+          effects: [{ id: 'ef', name: 'Fade', type: 'rainbow', color: '#9b59b6', fixtures: ['Old'], bpm: 120, beats: 4, useTempo: false, colors: ['#ff0000', '#0000ff'], spread: 1, depth: 1, duty: 0.5, dimmerFull: true }], live: { bpm: 120, columns: 6, buttons: [{ id: 'clb', ref: 'cl1', label: 'Red', mode: 'toggle' }] }, settings: {}, stage: {} }, null);
+        document.querySelector('#tabs [data-tab="patch"]').click(); await wait(300);
+        window.__was = JSON.stringify(m.S.show); window.__undo = m.S.undo.length;
+        document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); await wait(300);
+        const d = document.querySelector('#copy-looks'); return { from: d.querySelector('#copy-from').value, says: d.querySelector('#copy-says').textContent, same: JSON.stringify(m.S.show) === window.__was }; })()`);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/copy-looks.png', img.toPNG()));
+      check('copy looks: says what the light will join before anything changes', setup.from === 'Old' && setup.same && /New joins 1 look, 1 chase and 1 effect/.test(setup.says) && /1 song has automation for Old alone/.test(setup.says), JSON.stringify(setup));
+      const cancelled = await js(`(async () => { const m = window.__msp, wait = (n) => new Promise((r) => setTimeout(r, n)); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); const calm = !m.S.blackout; document.querySelector('#copy-looks [value=""]').click(); await wait(100); return calm && !document.querySelector('#copy-looks') && JSON.stringify(m.S.show) === window.__was && m.S.undo.length === window.__undo; })()`);
+      check('copy looks: Esc does not panic, and Cancel changes nothing', cancelled);
+      const copied = await js(`(async () => { const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n));
+        document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); document.querySelector('#copy-go').click(); await wait(200);
+        const now = JSON.stringify(S.show), steps = S.undo.length - window.__undo, x = JSON.parse(now); const mine = { look: x.scenes[0].values.New, lights: x.chases[0].lights.length, col: x.chases[0].grid.map((r) => r[2]), fx: [...x.effects[0].fixtures] };
+        delete x.scenes[0].values.New; x.chases[0].lights.pop(); x.chases[0].grid.forEach((r) => r.pop()); x.chases[0].pattern = 'each'; x.effects[0].fixtures.pop();
+        m.pressLive('clb'); await wait(2500); const lit = [...m.computeLook()].slice(20, 24); m.releaseAllLive(); await wait(300);
+        m.undo(); const undone = JSON.stringify(S.show) === window.__was; m.redo(); const redone = JSON.stringify(S.show) === now;
+        return { mine, rest: JSON.stringify(x) === window.__was, steps, lit, undone, redone, now }; })()`);
+      const clFile = path.join(tmp, 'Copied.stageq');
+      await js(`(async () => { const m = window.__msp; m.S.filePath = ${JSON.stringify(clFile)}; await m.onMenu('save'); })()`);
+      for (let i = 0; i < 50 && !fs.existsSync(clFile); i++) await sleep(100);
+      await sleep(300);
+      copied.back = await js(`(() => { const S = window.__msp.S, now = ${JSON.stringify(copied.now)}; window.__msp.loadShowData(${fs.readFileSync(clFile, 'utf8')}, null); return JSON.stringify(['scenes', 'chases', 'effects', 'cues', 'fixtures'].map((k) => S.show[k])) === JSON.stringify(['scenes', 'chases', 'effects', 'cues', 'fixtures'].map((k) => JSON.parse(now)[k])); })()`);
+      delete copied.now;
+      check('copy looks: only the new light changes, as one Undo, and it comes back after reopening', copied.rest && copied.steps === 1 && copied.undone && copied.redone && copied.back && JSON.stringify(copied.mine) === JSON.stringify({ look: { 0: 128, 1: 0, 2: 0, 3: 0 }, lights: 3, col: ['#ff0000', null], fx: ['Old', 'New'] }), JSON.stringify(copied));
+      check('copy looks: a Live button now lights the new light', copied.lit.join() === '128,0,0,0', JSON.stringify(copied.lit));
+      await js(`window.__msp.S.dirty = false`);
+    }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
   } catch (e) {
     check('exception', false, e.stack || String(e));
