@@ -11,7 +11,9 @@ import { Timeline, hexA, textOn, isLayer } from './timeline.js';
 import { SILENT, addPoint, addDip, applyLightAuto, autoParams, autoTargets, hasLightAuto, laneFixtures, laneName, valueAt, volAutoGain } from './automation.js';
 import { EFFECT_TYPES, chaseAt, newEffect, applyChase, applyEffect, applyTimelineLayers, blockFades, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
 import { CHASE_PRESETS, EFFECT_PRESETS, SCENE_PRESETS, buildChasePreset, buildEffectPreset, buildScenePreset } from './presets.js';
-import { CHANGES, canChase, chaseParams, isLightChase, lightsFor, newLightChase, patternsFor, refill, sectionCount, setChange, setLights, splitByDefault, swapColour, usesColour, wholeOrSections } from './chase-lights.js';
+import { CHANGES, canChase, chaseParams, isLightChase, lightsFor, newLightChase, patternsFor, refill, relayoutChases, sectionCount, setChange, setLights, splitByDefault, swapColour, usesColour, wholeOrSections } from './chase-lights.js';
+import { PATHS } from './beam-layout.js';
+import { layoutControls, readLayout } from './layout-picker.js';
 import { layoutButtons, firstFree, fits, clusterOf, rowsUsed, touchGroupOf, assignTouchGroups } from './livegrid.js';
 import { LTC_RATES, parseTimecode, tcAtPosition, formatTc, LtcReader, tcToSeconds, rateInfo, renderLtc } from './ltc.js';
 import { parseMidi, midiKey, describeMidiKey, mscForUs } from './midi.js';
@@ -2026,7 +2028,7 @@ function lightChaseEditor(ch) {
     ${skipped && able.length ? `<p class="muted small">${skipped} light${skipped === 1 ? " isn't" : "s aren't"} listed because ${skipped === 1 ? "it doesn't" : "they don't"} have ${ch.change === 'channel' ? 'that channel' : ch.change === 'colour' ? 'colours to mix' : 'a dimmer or colours'}.</p>` : ''}
     <h3>Steps</h3>
     <div class="grid">
-      <label>Pattern <select id="ch-pattern">${ch.pattern === 'custom' ? '<option value="custom" selected>Your own</option>' : ''}${patternsFor(ch.change).map(([k, p]) => `<option value="${k}" ${ch.pattern === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label>Pattern <select id="ch-pattern">${ch.pattern === 'custom' ? '<option value="custom" selected>Your own</option>' : ''}${patternsFor(ch.change, ch.lights.some((l) => l.sec != null)).map(([k, p]) => `<option value="${k}" ${ch.pattern === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
       ${colours ? `<span class="ch-colours" title="The chase's colours. Click one, then click steps in the grid to paint them with it">Colours
         ${ch.colors.map((c, i) => `<button class="ch-brush ${i === brush ? 'on' : ''}" data-brush="${i}" style="background:${esc(c)}" aria-label="Colour ${i + 1}"></button>`).join('')}
         <button data-act="colour-add" title="Add a colour">+</button></span>
@@ -2051,12 +2053,12 @@ function setChaseLights(ch, uses) {
   const mine = [...new Set(ch.lights.map((l) => l.fx))].filter((id) => byStage.includes(id));
   const sorted = mine.every((id, i) => !i || byStage.indexOf(mine[i - 1]) < byStage.indexOf(id));
   const order = (sorted ? byStage : [...mine, ...byStage.filter((id) => !mine.includes(id))]).map((id) => S.show.fixtures.find((f) => f.id === id));
-  setLights(ch, order.filter((f) => uses.get(f.id)).flatMap((f) => wholeOrSections(f, uses.get(f.id) === 'sections' && ch.change !== 'channel')));
+  setLights(ch, order.filter((f) => uses.get(f.id)).flatMap((f) => wholeOrSections(f, uses.get(f.id) === 'sections' && ch.change !== 'channel')), S.show.fixtures);
 }
 const chaseUses = (ch) => new Map(ch.lights.map((l) => [l.fx, l.sec == null ? 'whole' : 'sections']));
 function changeChase(ch, change) {
   const before = chaseUses(ch.lights ? ch : { lights: [] });
-  setChange(ch, change);
+  setChange(ch, change, S.show.fixtures);
   if (change === 'looks') return;
   if (change === 'channel' && !ch.param) ch.param = chaseParams(S.show.fixtures)[0] || '';
   // keep the lights that can do it; with none left, take every light that can
@@ -2064,7 +2066,7 @@ function changeChase(ch, change) {
   if (can.some((f) => before.has(f.id))) {
     const lost = [...before.keys()].some((id) => !can.some((f) => f.id === id)) || (change === 'channel' && ch.lights.some((l) => l.sec != null));
     if (lost) setChaseLights(ch, before);
-  } else setLights(ch, lightsFor(S.show.fixtures, change, { split: splitByDefault(S.show.fixtures, change), param: ch.param }));
+  } else setLights(ch, lightsFor(S.show.fixtures, change, { split: splitByDefault(S.show.fixtures, change), param: ch.param }), S.show.fixtures);
 }
 
 // Painting the grid: press on a cell to turn it on or off, drag to do the same to more cells.
@@ -2137,6 +2139,7 @@ function renderEffectEditor() {
       ${colourType ? '' : `<label>Depth <input id="ef-depth" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.depth ?? 1) * 100)}" /> <span>${Math.round((ef.depth ?? 1) * 100)}%</span></label>`}
       ${ef.type === 'strobe' || ef.type === 'twinkle' ? `<label>${ef.type === 'twinkle' ? 'How many' : 'On time'} <input id="ef-duty" type="range" min="5" max="95" data-default="50" value="${Math.round((ef.duty ?? 0.5) * 100)}" /> <span>${Math.round((ef.duty ?? 0.5) * 100)}%</span></label>` : ''}
       ${ef.type !== 'strobe' && ef.type !== 'sweep' ? `<label title="0% = all fixtures together, 100% = spread evenly across fixtures">Spread <input id="ef-spread" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.spread ?? 1) * 100)}" /> <span>${Math.round((ef.spread ?? 1) * 100)}%</span></label>` : ''}
+      ${ef.type !== 'strobe' && (ef.path || S.show.fixtures.some((f) => sectionCount(f) > 1)) ? `<label title="Light by light: each light is one colour or brightness. The others run over the sections of lights that have them, where their beam layout puts them (Stage tab)">Moves <select id="ef-path"><option value="">Light by light</option>${Object.entries(PATHS).map(([k, name]) => `<option value="${k}" ${ef.path === k ? 'selected' : ''}>${name}</option>`).join('')}</select></label>` : ''}
       ${colourType ? `<label><input id="ef-dimfull" type="checkbox" ${ef.dimmerFull !== false ? 'checked' : ''}/> Bring dimmers up if they're off</label> <span class="muted small">Colour only: a dimmer that's already set keeps its level</span>` : ''}
     </div>
     ${ef.type === 'colorfade' ? `<h3>Colours</h3><div class="colors-row">
@@ -2184,8 +2187,8 @@ function onChaseEffectChange(e) {
     else if (t.id === 'ch-mode') set(() => { ch.mode = t.value; });
     else if (t.id === 'ch-dimup') set(() => { ch.dimmerUp = t.checked; });
     else if (['ch-fade', 'ch-color', 'ch-hi', 'ch-lo', 'ch-brush-colour'].includes(t.id)) set(() => {});
-    else if (t.id === 'ch-pattern') set(() => { ch.pattern = t.value; refill(ch); });
-    else if (t.id === 'ch-param') set(() => { ch.param = t.value; setLights(ch, lightsFor(S.show.fixtures, 'channel', { param: ch.param })); });
+    else if (t.id === 'ch-pattern') set(() => { ch.pattern = t.value; refill(ch, S.show.fixtures); });
+    else if (t.id === 'ch-param') set(() => { ch.param = t.value; setLights(ch, lightsFor(S.show.fixtures, 'channel', { param: ch.param }), S.show.fixtures); });
     else if (t.dataset.chfx) set(() => { const u = chaseUses(ch); if (t.checked) u.set(t.dataset.chfx, 'whole'); else u.delete(t.dataset.chfx); setChaseLights(ch, u); });
     else if (t.dataset.chsplit) set(() => setChaseLights(ch, chaseUses(ch).set(t.dataset.chsplit, t.value)));
     else if (t.dataset.step !== undefined) set(() => { ch.steps[Number(t.dataset.step)] = t.value; });
@@ -2196,6 +2199,7 @@ function onChaseEffectChange(e) {
     else if (t.id === 'ef-type') set(() => { ef.type = t.value; });
     else if (t.id === 'ef-bpm') set(() => { ef.bpm = Math.max(20, Math.min(300, Number(t.value) || 120)); });
     else if (t.id === 'ef-tempo') set(() => { ef.useTempo = t.checked; });
+    else if (t.id === 'ef-path') set(() => { if (t.value) ef.path = t.value; else delete ef.path; });
     else if (t.id === 'ef-beats') set(() => { ef.beats = Number(t.value); });
     else if (t.id === 'ef-dimfull') set(() => { ef.dimmerFull = t.checked; });
     else if (t.dataset.efx) set(() => { ef.fixtures = t.checked ? [...new Set([...ef.fixtures, t.dataset.efx])] : ef.fixtures.filter((x) => x !== t.dataset.efx); });
@@ -2240,11 +2244,11 @@ function onLightChaseClick(e, ch, set) {
     }
   } else if (t.dataset.brush) { S.chBrush = Number(t.dataset.brush); renderChaseEditor(); }
   else if (t.dataset.chstep) { S.chStep = Number(t.dataset.chstep); renderChaseEditor(); }
-  else if (t.dataset.chrm) set(() => setLights(ch, ch.lights.filter((_, i) => i !== Number(t.dataset.chrm))));
+  else if (t.dataset.chrm) set(() => setLights(ch, ch.lights.filter((_, i) => i !== Number(t.dataset.chrm)), S.show.fixtures));
   else if (act === 'lights-all') set(() => { const u = chaseUses(ch); for (const f of S.show.fixtures) if (!u.has(f.id)) u.set(f.id, 'whole'); setChaseLights(ch, u); });
   else if (act === 'lights-none') set(() => setLights(ch, []));
-  else if (act === 'colour-add') set(() => { ch.colors.push(SCENE_COLORS.find((c) => !ch.colors.includes(c)) || '#ffffff'); S.chBrush = ch.colors.length - 1; refill(ch); });
-  else if (act === 'colour-rm') set(() => { const i = chBrush(ch); swapColour(ch, i, ch.colors[i ? 0 : 1]); ch.colors.splice(i, 1); S.chBrush = 0; refill(ch); });
+  else if (act === 'colour-add') set(() => { ch.colors.push(SCENE_COLORS.find((c) => !ch.colors.includes(c)) || '#ffffff'); S.chBrush = ch.colors.length - 1; refill(ch, S.show.fixtures); });
+  else if (act === 'colour-rm') set(() => { const i = chBrush(ch); swapColour(ch, i, ch.colors[i ? 0 : 1]); ch.colors.splice(i, 1); S.chBrush = 0; refill(ch, S.show.fixtures); });
   else if (act === 'step-add') steps(() => { ch.grid.push(blank()); S.chStep = ch.grid.length - 1; });
   else if (act === 'step-copy') steps((i) => { ch.grid.splice(i + 1, 0, [...ch.grid[i]]); S.chStep = i + 1; });
   else if (act === 'step-rm') steps((i) => ch.grid.splice(i, 1));
@@ -2256,7 +2260,7 @@ function looksNew() {
   if (S.looksMode === 'chases') {
     mutate(() => {
       const lights = lightsFor(S.show.fixtures, 'both', { split: splitByDefault(S.show.fixtures, 'both') });
-      const ch = newLightChase(uid('ch'), `Chase ${(S.show.chases || []).length + 1}`, { lights, bpm: liveBpm() });
+      const ch = newLightChase(uid('ch'), `Chase ${(S.show.chases || []).length + 1}`, { lights, bpm: liveBpm(), fixtures: S.show.fixtures, pattern: lights.some((l) => l.sec != null && S.show.fixtures.find((f) => f.id === l.fx)?.layout) ? 'cols' : 'each' });
       S.show.chases.push(ch); S.selectedChaseId = ch.id;
     }, { render: false });
   } else if (S.looksMode === 'effects') {
@@ -5411,7 +5415,7 @@ function wireEvents() {
   }, { enabled: () => S.looksMode === 'chases' });
   makeSortable($('#scene-editor'), '.chg-row', (from, to) => {
     const ch = selectedChase(); if (!isLightChase(ch)) return;
-    mutate(() => { const l = [...ch.lights]; moveItem(l, from, to); setLights(ch, l); }, { render: false });
+    mutate(() => { const l = [...ch.lights]; moveItem(l, from, to); setLights(ch, l, S.show.fixtures); }, { render: false });
     renderChaseEditor();
   }, { enabled: () => S.looksMode === 'chases' });
   $('#scene-editor').addEventListener('pointerdown', chasePaintStart);
@@ -5940,6 +5944,16 @@ function renderTrussProps(el, t) {
     <p class="muted small">Drag the truss in the 2D view to move it (its lights come too). Depth and turn show in the 3D view.</p>`;
 }
 
+function setBeamLayout(list, layout) {
+  mutate(() => {
+    for (const f of list) {
+      if (layout) f.layout = { ...layout }; else delete f.layout;
+      relayoutChases(S.show.chases, f.id, S.show.fixtures);
+    }
+  }, { render: false });
+  renderStageProps();
+}
+
 function renderStageProps() {
   const el = $('#stage-props');
   const lsel = !stageSelected && selectedLabel();
@@ -5987,6 +6001,8 @@ function renderStageProps() {
       <label>Tilt toward audience <input data-sp="pitch" type="range" min="-60" max="80" data-default="0" value="${s.pitch || 0}" /> <span>${s.pitch || 0}°</span></label>`}
       <label>Beam width <input data-sp="beam" type="range" min="20" max="250" data-default="100" data-unit="%" value="${Math.round((s.beam || 1) * 100)}" /></label>
     </div>
+    ${sectionCount(fx) > 1 ? `${layoutControls(fx.layout, sectionCount(fx))}
+    ${sameTypeAs(fx).some((f) => JSON.stringify(f.layout) !== JSON.stringify(fx.layout)) ? `<button data-bl-all title="Gives every light of this model and mode the same beam layout">Use on all ${sameTypeAs(fx).length} of these lights</button>` : ''}` : ''}
     <p class="muted small">${mover ? 'Moving heads aim with their Pan and Tilt channels. If one moves the wrong way on the real rig, tick Invert or change which way it faces. Aim them by dragging them (or their target ring) in the Scenes & FX preview or on the Live page.' : 'Fixed fixtures point straight down (or up, on the floor) until you lean or tilt them.'}</p>`;
 }
 
@@ -6240,6 +6256,10 @@ function wireStage() {
       else { const copy = { ...l, id: `lbl${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, y: Math.min(0.98, l.y + 0.08) }; mutate(() => { S.show.stage.labels.push(copy); }, { render: false }); selectLabel(copy.id); }
       return;
     }
+    if (e.target.closest('[data-bl-all]')) {
+      const fx = S.show.fixtures.find((f) => f.id === stageSelected); if (fx) setBeamLayout(sameTypeAs(fx), fx.layout);
+      return;
+    }
     const b = e.target.closest('button[data-truss]'); if (!b) return;
     const t = selectedTruss(); if (!t) return;
     if (b.dataset.truss === 'delete') {
@@ -6307,6 +6327,12 @@ function wireStage() {
   $('#stage-props').addEventListener('change', (e) => {
     const fx = S.show.fixtures.find((f) => f.id === stageSelected);
     const k = e.target.dataset.sp;
+    if (fx && e.target.dataset.bl) {
+      const key = e.target.dataset.bl;
+      setBeamLayout([fx], readLayout(fx.layout, sectionCount(fx), e.target));
+      $(`#stage-props [data-bl="${key}"]`)?.focus();
+      return;
+    }
     if (!fx || !k) return;
     if (k === 'mount') {
       const fl = S.show.stage.floor ?? 0.86;

@@ -140,8 +140,8 @@ function translate(a, b, v) {
   return done;
 }
 
-const canEffect = (fx, type) => (type === 'rainbow' || type === 'colorfade'
-  ? ['red', 'green', 'blue'].some((c) => fixtureChannels(fx).some((n) => String(n).toLowerCase() === c)) : masterChannels(fx).length > 0);
+const canEffect = (fx, { type, path }) => (type === 'rainbow' || type === 'colorfade'
+  ? (path && sectionCount(fx) > 1) || ['red', 'green', 'blue'].some((c) => fixtureChannels(fx).some((n) => String(n).toLowerCase() === c)) : masterChannels(fx).length > 0);
 
 // Put the new light in a chase, on the same steps as the old one. Returns false when it can't do the chase.
 function joinChase(ch, from, to) {
@@ -208,7 +208,7 @@ export function copyLooks(show, fromId, toId) {
   }
   for (const ef of show.effects || []) {
     if (!(ef.fixtures || []).includes(fromId) || ef.fixtures.includes(toId)) continue; // none ticked: it's on every light already
-    if (canEffect(to, ef.type)) { ef.fixtures = [...ef.fixtures, toId]; out.effects++; } else out.skipped.push(ef.name);
+    if (canEffect(to, ef)) { ef.fixtures = [...ef.fixtures, toId]; out.effects++; } else out.skipped.push(ef.name);
   }
   out.missed = [...missed];
   return out;

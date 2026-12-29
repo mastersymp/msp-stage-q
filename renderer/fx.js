@@ -1,7 +1,8 @@
 // Chases and effects. Everything is computed from elapsed time, so the result is
 // the same whether you play through, seek, or start mid-way (timeline-safe).
 import { dmxIndex, fixtureChannels, sceneLevels, masterChannels } from './engine.js';
-import { isLightChase, applyLightSteps, leftToRight } from './chase-lights.js';
+import { isLightChase, applyLightSteps, leftToRight, sectionCount, paintSection, scaleSection, dimmersOf } from './chase-lights.js';
+import { PATHS, geometry, placeOn } from './beam-layout.js';
 
 export const EFFECT_TYPES = {
   strobe: { name: 'Strobe', desc: 'Flashes intensity on and off' },
@@ -146,40 +147,37 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
     // it), "Bring dimmers up" opens it so the effect can be seen; a dimmer that's set stays as it is.
     if (effect.dimmerFull !== false) fixtureChannels(fx).forEach((n, ci) => { if (/^(dimmer|intensity)$/i.test(n)) { const addr = dmxIndex(fx, ci); if (addr >= 0 && look[addr] < 1) set1(fx, ci, 255); } });
   };
-  list.forEach((fx, i) => {
-    const off = n > 1 ? (i / n) * spread : 0;
-    const ph = (phase + off) % 1;
+  // One light, or one section of a light: i = its number, ph = where in the cycle it is, and how far
+  // it is from the sweep's bright spot, whose width is given in the same measure.
+  const run = (i, ph, dist, width, scale, setColour) => {
     switch (effect.type) {
       case 'strobe': {
         const on = (phase % 1) < Math.max(0.05, Math.min(0.95, effect.duty ?? 0.5));
-        scale(fx, on ? 1 : 1 - depth);
+        scale(on ? 1 : 1 - depth);
         break;
       }
       case 'pulse': {
         const k = 0.5 + 0.5 * Math.cos(ph * 2 * Math.PI);
-        scale(fx, 1 - depth * (1 - k));
+        scale(1 - depth * (1 - k));
         break;
       }
       case 'sweep': {
-        const width = Math.max(0.05, 1 / Math.max(1, n) * 1.5);
-        const pos = phase * (1 + width) - width / 2;
-        const d = Math.abs(i / Math.max(1, n - 1 || 1) - pos);
-        const k = Math.max(0, 1 - d / width);
-        scale(fx, 1 - depth * (1 - k));
+        const k = Math.max(0, 1 - dist / width);
+        scale(1 - depth * (1 - k));
         break;
       }
       case 'twinkle': {
         // every fixture draws its own number each cycle: some flash and die away, the rest stay low
         const slot = turns + hash(i + 1) * spread;
         const lit = hash(Math.floor(slot) * 131 + i * 7919) < (effect.duty ?? 0.5);
-        scale(fx, 1 - depth * (1 - (lit ? 1 - (slot % 1) : 0)));
+        scale(1 - depth * (1 - (lit ? 1 - (slot % 1) : 0)));
         break;
       }
       case 'ramp':
-        scale(fx, 1 - depth * (1 - ph));
+        scale(1 - depth * (1 - ph));
         break;
       case 'rainbow':
-        setColour(fx, hsv(ph));
+        setColour(hsv(ph));
         break;
       case 'colorfade': {
         const cols = (effect.colors && effect.colors.length ? effect.colors : ['#ff0000', '#0000ff']).map(hexRgb);
@@ -187,12 +185,44 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
         const x = ph * m;
         const j = Math.floor(x) % m, f = x - Math.floor(x);
         const c0 = cols[j], c1 = cols[(j + 1) % m];
-        setColour(fx, [0, 1, 2].map((k) => c0[k] + (c1[k] - c0[k]) * f));
+        setColour([0, 1, 2].map((k) => c0[k] + (c1[k] - c0[k]) * f));
         break;
       }
       default: break;
     }
-  });
+  };
+  const sweepWidth = (count) => Math.max(0.05, 1 / Math.max(1, count) * 1.5);
+  const sweepDist = (at, count, width) => Math.abs(at / Math.max(1, count - 1) - (phase * (1 + width) - width / 2));
+  const path = effect.type !== 'strobe' && Object.hasOwn(PATHS, effect.path || '') ? effect.path : '';
+  if (!path) {
+    const width = sweepWidth(n);
+    list.forEach((fx, i) => run(i, (phase + (n > 1 ? (i / n) * spread : 0)) % 1, sweepDist(i, n, width), width, (k) => scale(fx, k), (rgb) => setColour(fx, rgb)));
+    return look;
+  }
+  // Along a path over the lights' sections (see beam-layout.js). The effect travels the way the path
+  // goes, so what's further along is later in the cycle.
+  const parts = list.map((fx) => { const s = sectionCount(fx); return { fx, s, g: s > 1 ? geometry(fx.layout, s) : null }; });
+  const along = path === 'across' || path === 'back'; // one run over all the lights
+  const cols = (p) => (p.g ? p.g.cols.count : 1);
+  const total = parts.reduce((t, p) => t + cols(p), 0);
+  let base = 0, i = 0;
+  for (const p of path === 'back' ? [...parts].reverse() : parts) {
+    if (p.g && effect.dimmerFull !== false && (effect.type === 'rainbow' || effect.type === 'colorfade')) {
+      for (const ci of dimmersOf(p.fx)) { const addr = dmxIndex(p.fx, ci); if (addr >= 0 && look[addr] < 1) set1(p.fx, ci, 255); }
+    }
+    for (let sec = 0; sec < p.s; sec++, i++) {
+      let { at, count } = p.g ? placeOn(p.g, path, sec) : { at: 0, count: 1 };
+      if (along) { at += base; count = total; }
+      const width = sweepWidth(count);
+      const ph = (((phase - (at / count) * spread) % 1) + 1) % 1;
+      let dist = sweepDist(at, count, width);
+      if (path === 'clock' || path === 'anti') { const d = Math.abs(at / count - phase); dist = Math.min(d, 1 - d); }
+      run(i, ph, dist, width,
+        p.g ? (k) => scaleSection(look, p.fx, sec, k, a) : (k) => scale(p.fx, k),
+        p.g ? (rgb) => paintSection(look, p.fx, sec, rgb, a) : (rgb) => setColour(p.fx, rgb));
+    }
+    base += cols(p);
+  }
   return look;
 }
 

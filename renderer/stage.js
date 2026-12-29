@@ -4,6 +4,7 @@ import { dmxIndex, fixtureChannels, channelRanges, lightRole, outputChannels } f
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
 import { drawFront } from './set-front.js';
+import { geometry, patches } from './beam-layout.js';
 
 import { SHAPES, guessType, lookKind, drawGobo, goboIndex, rayAngles, DERBY_COLOURS, LASER_COLOURS } from './looks.js';
 export { SHAPES };
@@ -70,7 +71,7 @@ export function fixtureLight(fx, frame) {
       return c.map((v) => v / over);
     });
     // the fixture's overall colour is its sections mixed, not just the first one
-    if (hasW) [r, g, b] = [0, 1, 2].map((c) => cells.reduce((sum, x) => sum + x[c], 0) / cells.length);
+    if (hasW || fx.layout) [r, g, b] = [0, 1, 2].map((c) => cells.reduce((sum, x) => sum + x[c], 0) / cells.length);
   }
   const { pan, tilt } = readPanTilt(fx, frame);
   if (cells) level = Math.max(level, ...cells.map((c) => Math.max(c[0], c[1], c[2]) / 255));
@@ -129,9 +130,34 @@ export function sectionGroups(sections, max) {
 
 // How many separately coloured sections a fixture shows (0 = it's one colour).
 export function sectionCount(fx) {
-  if (!fx.stage || fx.stage.shape !== 'pixel') return 0;
+  if (!fx.stage || (fx.stage.shape !== 'pixel' && !fx.layout) || fx.layout?.kind === 'single') return 0;
   const n = fixtureChannels(fx).filter((c) => /^red( ?\d+)?$/i.test(c)).length;
   return n > 1 ? n : 0;
+}
+
+// The type a fixture is drawn as. A panel drawn as a single beam looks like a wash light.
+export const drawnShape = (fx) => (fx.stage.shape === 'pixel' && fx.layout?.kind === 'single' ? 'par' : fx.stage.shape || 'par');
+
+// The face of a light with a beam layout: { g (its geometry), lights (each section's) }, or null
+// when it has none and is drawn as before.
+export function faceOf(fx, L) {
+  if (!fx.layout || !L.cells || !sectionCount(fx)) return null;
+  const lights = sectionLights(L);
+  return { g: geometry(fx.layout, lights.length), lights };
+}
+// The face's light in at most `max` patches: { x, y (-0.5 to 0.5, y down), rgb, I }.
+export function facePatches({ g, lights }, max) {
+  return patches(g, max).map(({ x, y, dots }) => {
+    const sum = [0, 0, 0];
+    for (const i of dots) { const s = lights[g.dots[i].sec]; for (let c = 0; c < 3; c++) sum[c] += (s.rgb[c] * s.I) / dots.length; }
+    const mx = Math.max(...sum);
+    return { x, y, rgb: sum.map((v) => (mx > 0 ? (v * 255) / mx : 0)), I: mx / 255 };
+  });
+}
+// How much of a light with a layout is lit, 0 to 1: its one soft beam is dimmer with few sections on.
+export function faceShare({ lights }) {
+  const top = Math.max(...lights.map((s) => s.I));
+  return top > 0 ? lights.reduce((t, s) => t + s.I, 0) / lights.length / top : 1;
 }
 
 // True when the picture moves by itself with these DMX levels (strobes flashing, gobos
@@ -144,7 +170,7 @@ export function stageAnimates(fixtures, frame) {
     if (L.strobing) return true;
     if (L.intensity <= 0.01) continue;
     if (L.goboSpin > 0 && L.gobo > 0) return true;
-    const kind = lookKind(fx.stage.shape || 'par', L);
+    const kind = lookKind(drawnShape(fx), L);
     if (kind === 'laser' || kind === 'flower' || kind === 'haze') return true;
   }
   return false;
@@ -499,6 +525,8 @@ export class StageView {
       if (L.intensity <= 0.01 && !mover) continue;
       const geo = { fx, L, ...beamGeometry(fx, L, W, H, floorY, stage) };
       geo.kind = lookKind(geo.shape, L);
+      geo.face = faceOf(fx, L);
+      if (geo.face && geo.kind !== 'pixel') geo.L = { ...L, intensity: L.intensity * faceShare(geo.face) };
       geo.t = performance.now() / 1000;
       if (mover) this.markers.push(geo);
       if (L.intensity > 0.01) lights.push(geo);
@@ -525,7 +553,7 @@ export class StageView {
       const lit = `rgb(${(L.rgb[0] * L.intensity + 25 * (1 - L.intensity)) | 0},${(L.rgb[1] * L.intensity + 25 * (1 - L.intensity)) | 0},${(L.rgb[2] * L.intensity + 28 * (1 - L.intensity)) | 0})`;
       const isSel = fx.id === this.selectedId || this.selected.has(fx.id);
       const edge = fx.id === this.selectedId ? '#ffffff' : isSel ? '#d4a800' : '#6a717e';
-      const top = drawFixtureIcon(g, s.shape || 'par', x, y, lit, edge, isSel ? 2 : 1, mountOf(s, stage) === 'floor', L);
+      const top = drawFixtureIcon(g, drawnShape(fx), x, y, lit, edge, isSel ? 2 : 1, mountOf(s, stage) === 'floor', L, faceOf(fx, L));
       g.lineWidth = 1;
       if (stage.showLabels !== false) {
         names.push({ text: fx.name, x, y: top - 4, w: g.measureText(fx.name).width });
@@ -585,7 +613,7 @@ function beamGeometry(fx, L, W, H, floorY, stage) {
   }
   const ux = dx / len, uy = dy / len;
   const spread = beamHalfAngle(fx);
-  return { x, y, ex, ey, len, spread, half: len * Math.tan(spread), nx: uy, ny: -ux, shape: s.shape || 'par', surface: hit.surface, dir, hit };
+  return { x, y, ex, ey, len, spread, half: len * Math.tan(spread), nx: uy, ny: -ux, shape: drawnShape(fx), surface: hit.surface, dir, hit };
 }
 
 // Text labels placed on the stage ("DJ", "Stage left", "Choir"…). Size is a share of the view's
@@ -754,12 +782,16 @@ function rays(lt, n) {
   });
 }
 const rayColour = (lt, i) => (lt.L.plain ? (lt.kind === 'laser' ? LASER_COLOURS : DERBY_COLOURS)[i % (lt.kind === 'laser' ? LASER_COLOURS.length : DERBY_COLOURS.length)] : lt.L.rgb);
-// Pixel bars: each cell's colour and brightness, spread across the bar.
+// How long the longest side of a laid-out light's face is in the 2D view, in px.
+const faceSize = (g) => Math.max(22, Math.min(42, g.size * 7));
+const MAX_FACE_BEAMS = 12;
+// Pixel bars: each cell's colour and brightness, spread across the bar (or over the face, up and down too).
 function pixelCells(lt) {
   const { L } = lt;
+  if (lt.face) { const px = faceSize(lt.face.g); return facePatches(lt.face, MAX_FACE_BEAMS).map((c) => ({ ...c, o: c.x * px, v: c.y * px })); }
   const n = L.cells ? L.cells.length : 8;
   const list = L.cells ? sectionLights(L) : Array.from({ length: n }, () => ({ rgb: L.rgb, I: L.intensity }));
-  return list.map((c, i) => ({ ...c, o: n > 1 ? ((i / (n - 1)) * 2 - 1) * 21 : 0 }));
+  return list.map((c, i) => ({ ...c, v: 0, o: n > 1 ? ((i / (n - 1)) * 2 - 1) * 21 : 0 }));
 }
 const goboCopies = (L) => (L.prism ? [[-0.55, 0.25], [0.55, 0.25], [0, -0.5]] : [[0, 0]]);
 
@@ -813,7 +845,7 @@ function paintOnSet(m, lt, unit, q, floorY) {
       m.filter = B(0.012);
       for (const c of pixelCells(lt)) {
         if (c.I <= 0.01) continue;
-        fillCone(m, x + c.o, y, ex + c.o, ey, nx, ny, 2, half * 0.55, [[0, 0.45 * c.I], [1, 0.12 * c.I]], c.rgb);
+        fillCone(m, x + c.o, y + c.v, ex + c.o, ey, nx, ny, 2, half * 0.55, [[0, 0.45 * c.I], [1, 0.12 * c.I]], c.rgb);
         if (onSurf) radial(m, ex + c.o, ey, Math.max(8, half * 0.7), [[0, 0.45 * c.I], [1, 0]], c.rgb, sy);
       }
       break;
@@ -902,9 +934,9 @@ function paintInAir(g, lt, { haze, realistic, unit, W, H }) {
     case 'pixel': {
       for (const c of pixelCells(lt)) {
         if (c.I <= 0.01) continue;
-        if (haze > 0) fillCone(g, x + c.o, y, ex + c.o, ey, nx, ny, 1.5, half * 0.55, [[0, 0.3 * c.I * haze], [1, 0.03 * c.I * haze]], c.rgb);
+        if (haze > 0) fillCone(g, x + c.o, y + c.v, ex + c.o, ey, nx, ny, 1.5, half * 0.55, [[0, 0.3 * c.I * haze], [1, 0.03 * c.I * haze]], c.rgb);
         if (!realistic && onSurf) radial(g, ex + c.o, ey, Math.max(8, half * 0.7), [[0, 0.5 * c.I], [1, 0]], c.rgb, sy);
-        radial(g, x + c.o, y, 9, [[0, 0.9 * c.I], [1, 0]], c.rgb);
+        radial(g, x + c.o, y + c.v, 9, [[0, 0.9 * c.I], [1, 0]], c.rgb);
       }
       break;
     }
@@ -1043,12 +1075,28 @@ StageView.prototype.drawTrusses = function drawTrusses(g, stage) {
 };
 
 // Fixture icons in the 2D view, one look per type. Returns the top of the icon (for the label).
-function drawFixtureIcon(g, shape, x, y, lit, edge, lw, floor, L) {
+function drawFixtureIcon(g, shape, x, y, lit, edge, lw, floor, L, face) {
   const body = '#2b2f38';
   g.lineWidth = lw; g.strokeStyle = edge; g.fillStyle = body;
   const up = floor ? -1 : 1; // which way the lens faces (down when hung)
   const rr = (x0, y0, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x0, y0, w, h, r) : g.rect(x0, y0, w, h); };
   const dot = (dx, dy, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x + dx, y + dy, r, 0, Math.PI * 2); g.fill(); };
+  // a face with a beam layout: every section's own colour where it sits
+  const drawFace = (cx, cy, px) => {
+    const at = face.g, d = at.dot * px, r = Math.max(0.7, d * 0.42);
+    for (const p of at.dots) {
+      const s = face.lights[p.sec];
+      g.fillStyle = `rgb(${(s.rgb[0] * s.I * 0.9 + 25) | 0},${(s.rgb[1] * s.I * 0.9 + 25) | 0},${(s.rgb[2] * s.I * 0.9 + 28) | 0})`;
+      if (at.round && d > 2.5) { g.beginPath(); g.arc(cx + p.x * px, cy + p.y * px, r, 0, Math.PI * 2); g.fill(); } else g.fillRect(cx + p.x * px - r, cy + p.y * px - r, r * 2, r * 2);
+    }
+  };
+  if (face && (shape === 'bar' || shape === 'pixel' || shape === 'blinder' || shape === 'strobe')) {
+    const px = faceSize(face.g), w = face.g.w * px + 6, h = face.g.h * px + 6;
+    if (face.g.round) { g.beginPath(); g.arc(x, y, w / 2, 0, Math.PI * 2); } else rr(x - w / 2, y - h / 2, w, h, 2);
+    g.fill(); g.stroke();
+    drawFace(x, y, px);
+    return y - h / 2 - 1;
+  }
   if (shape === 'bar' || shape === 'pixel') {
     rr(x - 24, y - 5, 48, 10, 2); g.fill(); g.stroke();
     const n = shape === 'pixel' ? 8 : 6, cw = 42 / n;
@@ -1104,8 +1152,20 @@ function drawFixtureIcon(g, shape, x, y, lit, edge, lw, floor, L) {
     rr(x - 10, by - 3, 20, 6, 2); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(x - 8, by + up * 3); g.lineTo(x - 8, y + up * 2); g.moveTo(x + 8, by + up * 3); g.lineTo(x + 8, y + up * 2); g.stroke();
     g.fillStyle = body; g.beginPath(); g.arc(x, y + up * 2, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
+    if (face) {
+      g.fillStyle = body; g.beginPath(); g.arc(x, y + up * 2, 10, 0, Math.PI * 2); g.fill(); g.stroke();
+      drawFace(x, y + up * 2, 17);
+      return Math.min(by - 3, y - 9);
+    }
     dot(0, up * 2, shape === 'moverwash' ? 5 : shape === 'moverbeam' ? 2.3 : 3.6, lit);
     return Math.min(by - 3, y - 5);
+  }
+  if (face) { // any other light: its face, on a clamp
+    g.beginPath(); g.moveTo(x, y - up * 11); g.lineTo(x, y - up * 15); g.stroke();
+    if (face.g.round) { g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); } else rr(x - 11, y - 11, 22, 22, 3);
+    g.fill(); g.stroke();
+    drawFace(x, y, 18);
+    return y - 15;
   }
   // par (a can) and spot (a longer, narrower can), lens facing the way it points
   const long = shape === 'spot' || shape === 'gobo';
