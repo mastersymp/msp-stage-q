@@ -896,6 +896,9 @@ tr.paused .prog .bar { opacity: .5; }
 .fxbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 14px 0; flex: none; }
 .fxchip { border-radius: 999px; padding: 3px 12px; font-size: 12px; white-space: nowrap; }
 .fxchip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.fxchip.none { opacity: .55; }
+.fxsecs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex-basis: 100%; }
+.fxchip.sec { min-width: 34px; padding: 3px 8px; text-align: center; }
 
 /* scene editor: which parameter you're changing, and taking one out */
 .fader { position: relative; }

@@ -35,6 +35,7 @@ import { tidySet, describeSet, colour } from './stage-set.js';
 import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
+import { carve, covers, layerParts, liveSections, pickOf, sectionHas, sectionList, takeParts } from './live-parts.js';
 import { PERFORM_ACTIONS, PERFORM_BLOCKED_MENU, PERFORM_TABS, PerformPanel, wireHold } from './perform.js';
 let resizer = null;
 
@@ -983,8 +984,9 @@ function layerAmount(L, now) {
 }
 
 // Live layers. Each press of a button makes a layer: { btn, start, fade, releasedAt, only, except }.
-// `only` / `except` (sets of fixture ids) limit it to some fixtures, when fixtures were picked
-// on the Live page; without them it works on every fixture its look / chase / effect uses.
+// `only` / `except` limit it to some fixtures, or some sections of a light bar, when those were
+// picked on the Live page (see live-parts.js); without them it works on every fixture its look /
+// chase / effect uses.
 //
 // How Live resolves (per DMX channel, i.e. per fixture attribute):
 //   1. the show (cue list / song timeline, with its timeline chases and effects)
@@ -996,7 +998,6 @@ function layerAmount(L, now) {
 //   4. movers aimed by hand on the Live stage view.
 // Channels a layer doesn't set are left alone (unset is not the same as 0).
 const isModLayer = (b) => /^(chase|fx|mode):/.test((b && b.ref) || '');
-const layerFixtures = (L) => (L.only || (L.except && L.except.size) ? S.show.fixtures.filter((f) => (!L.only || L.only.has(f.id)) && !(L.except && L.except.has(f.id))) : null);
 const layersOf = (btnId) => [...S.layers.entries()].filter(([, L]) => (L.btn || L.key) === btnId);
 
 function applyLiveLayers(out, ctx) {
@@ -1012,8 +1013,8 @@ function applyLiveLayers(out, ctx) {
         if (!b || L.releasedAt != null) { S.layers.delete(key); markLiveDirty(); }
         continue;
       }
-      const fxs = layerFixtures(L);
-      if (fxs && !fxs.length) { S.layers.delete(key); markLiveDirty(); continue; }
+      const parts = layerParts(L, S.show.fixtures);
+      if (parts && !parts.length) { S.layers.delete(key); markLiveDirty(); continue; }
       const ref = b.ref || '';
       // The button's speed knob (and the chase's / effect's own) can change while it runs without it jumping:
       // keep a clock that runs at the combined speed.
@@ -1021,13 +1022,13 @@ function applyLiveLayers(out, ctx) {
       const isp = speedOf(item);
       L.clock = (L.clock || 0) + Math.max(0, now - (L.last ?? L.start)) * speedOf(b) * isp; L.last = now;
       const t = L.clock / isp;
-      // limited to some fixtures: work on a copy, then take only those fixtures' channels
-      const dst = fxs ? Float32Array.from(out) : out;
+      // limited to some fixtures or sections: work on a copy, then take only their channels
+      const dst = parts ? Float32Array.from(out) : out;
       if (ref.startsWith('chase:')) { if (item) applyChase(dst, item, t, amt, ctx.scenesById, ctx.fixtures, ctx.bpm, ctx.followAll); }
       else if (ref.startsWith('fx:')) { if (item) applyEffect(dst, item, t, amt, ctx.fixtures, ctx.bpm, ctx.followAll); }
       else if (ref.startsWith('mode:')) applyMode(dst, ref.slice(5), b.modeLevel ?? 0.5, amt, ctx.fixtures);
       else if (ref) applyTarget(dst, targetFor(ref, ctx.scenesById, ctx.fixtures), amt);
-      if (fxs) for (const f of fxs) for (let i = 0, n = fixtureFootprint(f); i < n; i++) { const a = dmxIndex(f, i); if (a >= 0) out[a] = dst[a]; }
+      if (parts) takeParts(out, dst, parts);
     }
   }
   return out;
@@ -1043,13 +1044,9 @@ function rivalsOf(id) {
   return [...out];
 }
 
-// Take some fixtures out of a layer (another button now has them). Returns true if nothing is left.
-function carveLayer(key, L, fixtureIds) {
-  if (L.only) { for (const f of fixtureIds) L.only.delete(f); }
-  else { L.except = L.except || new Set(); for (const f of fixtureIds) L.except.add(f); }
-  const left = layerFixtures(L);
-  if (left && !left.length) { S.layers.delete(key); return true; }
-  return false;
+// Take some fixtures or sections out of a layer (another button now has them).
+function carveLayer(key, L, pick) {
+  if (carve(L, pick, S.show.fixtures)) S.layers.delete(key);
 }
 
 let layerSeq = 0;
@@ -1069,7 +1066,7 @@ function fireLive(id, sel = liveSelection()) {
   }
   const key = sel ? `${id}~${++layerSeq}` : id;
   S.layers.delete(key); // (re-)insert so it's applied last (latest wins)
-  S.layers.set(key, { btn: id, start: now, fade: Math.max(0, Number(b.fade) || 0), releasedAt: null, only: sel ? new Set(sel) : null });
+  S.layers.set(key, { btn: id, start: now, fade: Math.max(0, Number(b.fade) || 0), releasedAt: null, only: sel ? new Map(sel) : null });
   markLiveDirty();
 }
 
@@ -1085,11 +1082,18 @@ function releaseLive(key, outFade) {
   markLiveDirty();
 }
 
-// Fixtures picked on the Live page (null = all fixtures).
-function liveSelection() {
-  if (!S.liveSel || !S.liveSel.size) return null;
-  const ids = [...S.liveSel].filter((id) => S.show.fixtures.some((f) => f.id === id));
-  return ids.length ? ids : null;
+// What's picked on the Live page: fixture id -> null (the whole light) or a Set of sections.
+// null = nothing picked, so all fixtures.
+const liveSelection = () => pickOf(S.show.fixtures, S.liveSel || new Set(), S.liveSecs || new Set());
+
+// A fixture mode sits on a channel the sections of a light bar usually share, so it can't be fired
+// on one section: leave those lights out of the pick.
+function modePick(b, sel) {
+  if (!sel || !b.ref.startsWith('mode:')) return sel;
+  const m = fixtureModes().get(modeKey(b.ref.slice(5)));
+  const out = new Map([...sel].filter(([id, secs]) => !secs || (m && sectionHas(S.show.fixtures.find((f) => f.id === id), m.channels))));
+  if (!out.size) toast(`"${buttonLabel(b)}" works on the whole light, not on single sections. Click All sections first.`);
+  return out;
 }
 
 function releaseAllLive() {
@@ -1173,19 +1177,15 @@ function aimScene(fx, target, phase) {
 }
 
 const isLiveOn = (id) => layersOf(id).some(([, L]) => L.releasedAt == null);
-// Is the button on for every one of these fixtures (or at all, with none picked)?
-function liveOnFor(id, sel) {
-  if (!sel) return isLiveOn(id);
-  const covered = new Set();
-  for (const [, L] of layersOf(id)) if (L.releasedAt == null) for (const f of layerFixtures(L) || S.show.fixtures) covered.add(f.id);
-  return sel.every((f) => covered.has(f));
-}
+// Is the button on for everything picked (or at all, with nothing picked)?
+const liveOnFor = (id, sel) => (sel ? covers(layersOf(id).map(([, L]) => L).filter((L) => L.releasedAt == null), sel, S.show.fixtures) : isLiveOn(id));
 
 // Who is holding each flash button that is on: button id -> 'mouse', 'key', 'midi' or 'remote 3' (one phone).
 const flashHolds = new Map();
 function pressLive(id, by) {
   const b = buttonById(id); if (!b) return;
-  const sel = liveSelection();
+  const sel = modePick(b, liveSelection());
+  if (sel && !sel.size) return;
   if (b.mode === 'flash') {
     if (!flashHolds.has(id) || !isLiveOn(id)) flashHolds.set(id, new Set()); // it went off some other way: start again
     flashHolds.get(id).add(by);
@@ -2701,9 +2701,21 @@ function renderLiveFixtures() {
   const fx = S.show.fixtures;
   bar.classList.toggle('hidden', !fx.length);
   const sel = S.liveSel;
+  // Sections: only while a picked light has some. The numbers work on every picked light bar.
+  const n = Math.max(0, ...fx.filter((f) => sel.has(f.id)).map(liveSections));
+  S.liveSecs = new Set([...(S.liveSecs || [])].filter((k) => k < n));
+  const secs = S.liveSecs, pick = liveSelection();
+  const chip = (f) => {
+    const has = liveSections(f), some = secs.size && has && sel.has(f.id), mine = some && pick.get(f.id);
+    const none = some && !pick.has(f.id);
+    return `<button class="fxchip ${sel.has(f.id) ? 'on' : ''} ${none ? 'none' : ''}" data-livefx="${f.id}" title="${none ? `${esc(f.name)} has only ${has} sections, so buttons leave it alone` : `Pick ${esc(f.name)}${has ? ` (then choose which of its ${has} sections)` : ''}`}">${esc(f.name)}${mine ? ` · ${sectionList(mine)}` : ''}</button>`;
+  };
   bar.innerHTML = `<span class="muted small">Buttons work on</span>
     <button class="fxchip ${sel.size ? '' : 'on'}" data-livefx="" title="Every fixture (pick some to work on just them)">All fixtures</button>
-    ${fx.map((f) => `<button class="fxchip ${sel.has(f.id) ? 'on' : ''}" data-livefx="${f.id}" title="Pick ${esc(f.name)}">${esc(f.name)}</button>`).join('')}`;
+    ${fx.map(chip).join('')}
+    ${n ? `<div class="fxsecs" title="Which sections of the picked light bars the buttons work on. Click several to change them together. Lights without sections are always changed whole."><span class="muted small">Sections</span>
+      <button class="fxchip ${secs.size ? '' : 'on'}" data-livesec="all">All sections</button>
+      ${Array.from({ length: n }, (_, k) => `<button class="fxchip sec ${secs.has(k) ? 'on' : ''}" data-livesec="${k}" aria-label="Section ${k + 1}">${k + 1}</button>`).join('')}</div>` : ''}`;
 }
 
 function renderLiveSide() {
@@ -2738,7 +2750,7 @@ function renderLiveSide() {
     return;
   }
   const active = liveButtons().filter((b) => isLiveOn(b.id));
-  const scopeOf = (b) => { const fx = new Set(); let all = false; for (const [, L] of layersOf(b.id)) if (L.releasedAt == null) { const l = layerFixtures(L); if (!l) all = true; else l.forEach((f) => fx.add(f.name)); } return all ? '' : ` <span class="muted small">(${esc([...fx].join(', '))})</span>`; };
+  const scopeOf = (b) => { const fx = new Set(); let all = false; for (const [, L] of layersOf(b.id)) if (L.releasedAt == null) { const l = layerParts(L, S.show.fixtures); if (!l) all = true; else l.forEach((p) => fx.add(p.secs ? `${p.fx.name} · ${sectionList(p.secs)}` : p.fx.name)); } return all ? '' : ` <span class="muted small">(${esc([...fx].join(', '))})</span>`; };
   el.innerHTML = `
     <h3>On stage now</h3>
     <div class="active-list">${active.map((x) => `<div><span class="swatch" style="background:${buttonColor(x)}"></span>${esc(buttonLabel(x))}${scopeOf(x)} <span class="muted small">${isModLayer(x) ? 'on top' : 'base'}</span> <button class="link" data-act="rel" data-id="${x.id}">release</button></div>`).join('') || '<span class="muted">Nothing live. The song timeline or last cue is in control.</span>'}</div>
@@ -2748,7 +2760,7 @@ function renderLiveSide() {
     <h3>How it works</h3>
     <p class="muted small">Drag a moving head (or its target ring) on the stage view to aim it by hand. It holds that position over everything until you release it or press <b>Release all</b>.</p>
     <p class="muted small">Live buttons sit on top of whatever the cue list or song timeline is doing. <b>Looks are the base</b>: the last one you fire wins on the channels it sets. <b>Chases and effects always run on top</b> of the base, so changing the colour under a running colour chase keeps the chase going, and when you release the chase you see the new colour. Release a button to hand its channels back.</p>
-    <p class="muted small"><b>Pick fixtures</b> (the strip above the buttons) and a button only works on them: Fixture A red, then Fixture B blue. Pick none to work on everything.</p>
+    <p class="muted small"><b>Pick fixtures</b> (the strip above the buttons) and a button only works on them: Fixture A red, then Fixture B blue. Pick none to work on everything. Pick a light bar and its <b>Sections</b> show too: click 2, then a button, to change just section 2.</p>
     <p class="muted small">${S.show.live.touchExclusive !== false ? '<b>Touching buttons take turns:</b> buttons side by side or one above the other (⇋) work as a group, so only one of them is on at a time. Leave an empty cell between buttons you want to stack.' : 'Tick <b>Touching buttons take turns</b> to make buttons that touch work as a group, so only one of them is on at a time.'}</p>
     <p class="muted small">Chase and effect buttons have a speed knob: drag it up or down (double-click for 1×). It works on top of the chase's own speed and the tap tempo.</p>
     <p class="muted small">Tick <b>Edit buttons</b> to add (click an empty cell), move (drag), resize (drag the corner), colour and set keys or a foot pedal for buttons. <b>TAP</b> (or T) sets the tempo for chases and effects that follow tap tempo. <b>Release all</b> (X) clears every live button. <b>Back to show</b> (⇧X) lets go of every button and hand-aimed mover and fades back to the show over the time next to it.</p>`;
@@ -2832,6 +2844,14 @@ function wireLive() {
     window.addEventListener('mouseup', up);
   });
   $('#live-fx-bar').addEventListener('click', (e) => {
+    const s = e.target.closest('[data-livesec]');
+    if (s) {
+      const k = Number(s.dataset.livesec);
+      if (s.dataset.livesec === 'all') S.liveSecs.clear();
+      else if (!S.liveSecs.delete(k)) S.liveSecs.add(k);
+      renderLiveFixtures();
+      return;
+    }
     const b = e.target.closest('[data-livefx]'); if (!b) return;
     S.liveSel = S.liveSel || new Set();
     const id = b.dataset.livefx;

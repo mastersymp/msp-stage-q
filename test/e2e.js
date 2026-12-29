@@ -278,6 +278,34 @@ app.whenReady().then(async () => {
       await js(`(() => { const S = window.__msp.S; S.liveSel = new Set(); window.__msp.renderLive(); })()`);
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/live-per-fixture.png', img.toPNG()));
       check('picked fixtures take their own colour; changing one leaves the other', f1.join() === '255,0' && f2.join() === '0,255' && g1.join() === '0,255' && g2.join() === '0,255', JSON.stringify({ f1, f2, g1, g2 }));
+      // single sections of a light bar, picked by clicking in the strip above the buttons
+      await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); const chs = ['Dimmer', ...Array.from({ length: 4 }, () => ['Red', 'Green', 'Blue']).flat(), 'Strobe'];
+        m.mutate(() => { S.show.fixtures.push({ id: 'pix', name: 'Light bar', profile: 'library', address: 300, channels: chs, ranges: { 13: [[0, 9, 'Off'], [10, 255, 'Bar strobe']] }, model: { manufacturer: 'Test', name: 'Bar' }, stage: { x: 0.5, y: 0.3, shape: 'pixel' } });
+          const all = (c) => ({ pix: Object.fromEntries([255, ...c, ...c, ...c, ...c].map((v, i) => [i, v])) });
+          S.show.scenes.push({ id: 'pRed', name: 'Bar red', color: '#ff0000', values: all([255, 0, 0]) }, { id: 'pBlue', name: 'Bar blue', color: '#0000ff', values: all([0, 0, 255]) });
+          const mk = (id, ref, group, x) => ({ id, label: '', ref, color: '', mode: 'toggle', fade: 0, key: '', group, ...x });
+          S.show.live.buttons.push(mk('p1', 'pRed', 'pix', { col: 0, row: 3 }), mk('p2', 'pBlue', 'pix', { col: 2, row: 3 }), mk('p3', 'mode:Bar strobe', '', { col: 4, row: 3 })); });
+        m.renderLive(); })()`);
+      const strip = (sel) => js(`document.querySelector('#live-fx-bar ${sel}').click()`);
+      const press = (id) => js(`(() => { const el = document.querySelector('#live-grid [data-lb="${id}"]'); el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); window.dispatchEvent(new MouseEvent('mouseup')); })()`);
+      const bar4 = async () => { await sleep(250); const p = [...last.slice(299, 313)]; return p[0] + ':' + [0, 1, 2, 3].map((k) => { const [r, , b] = p.slice(1 + k * 3); return r === 255 ? 'R' : b === 255 ? 'B' : r + b ? '?' : '-'; }).join('') + ':' + p[13]; };
+      const got = {};
+      const none = await js(`document.querySelectorAll('#live-fx-bar [data-livesec]').length`);
+      await strip('[data-livefx="pix"]'); await strip('[data-livesec="1"]'); await press('p1'); got.dark = await bar4();
+      await strip('[data-livesec="all"]'); await press('p1'); got.whole = await bar4();
+      await strip('[data-livesec="1"]'); await strip('[data-livesec="3"]'); await press('p2'); got.two = await bar4();
+      const says = await js(`document.querySelector('#live-side').textContent`);
+      const chip = await js(`document.querySelector('#live-fx-bar [data-livefx="pix"]').textContent`);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/live-sections.png', img.toPNG()));
+      await press('p3'); got.mode = await bar4(); const told = await js(`document.querySelector('#toast').textContent`);
+      await strip('[data-livesec="3"]'); await press('p2'); got.off = await bar4(); // section 2 goes back to the show, 4 stays blue
+      await strip('[data-livesec="all"]'); await press('p3'); got.modeWhole = await bar4();
+      await strip('[data-livefx=""]'); const gone = await js(`document.querySelectorAll('#live-fx-bar [data-livesec]').length`);
+      await js(`window.__msp.releaseAllLive()`); got.after = await bar4();
+      check('Live buttons change single sections of a light bar and leave the rest', none === 0 && gone === 0 && got.dark === '255:-R--:0' && got.whole === '255:RRRR:0' && got.two === '255:RBRB:0' && got.off === '255:R-RB:0' && got.after === '0:----:0', JSON.stringify({ none, gone, got }));
+      check('Live says which sections a button is on', /Bar red \(.*Light bar · 1, 3/.test(says) && /Bar blue \(Light bar · 2, 4\)/.test(says) && chip === 'Light bar · 2, 4', JSON.stringify({ says: says.slice(0, 160), chip }));
+      check('a mode the sections share is not fired on one section, and says why', got.mode === got.two && /whole light/.test(told) && /:1\d\d$/.test(got.modeWhole), JSON.stringify({ got, told }));
+      await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => f.id !== 'pix'); S.show.scenes = S.show.scenes.filter((x) => !['pRed', 'pBlue'].includes(x.id)); S.show.live.buttons = S.show.live.buttons.filter((b) => !['p1', 'p2', 'p3'].includes(b.id)); }); m.renderLive(); })()`);
       await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); m.mutate(() => { S.show.live.buttons = S.show.live.buttons.filter((b) => !['b7', 'b8'].includes(b.id)); S.show.live.touchExclusive = true; }); })()`);
       await sleep(300);
       // Button sizes: long names wrap onto two lines at every size, smaller sizes are shorter and closer together.
