@@ -181,6 +181,12 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 #scene-list li.sel { background: var(--sel); }
 #scene-list .key { display: inline-block; width: 16px; color: var(--muted); font-size: 11px; }
 #scene-editor { flex: 1; padding: 12px; gap: 10px; overflow: auto; }
+#look-body { display: contents; }
+#look-bar { position: sticky; bottom: -12px; z-index: 6; flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: auto; padding: 10px 12px; font-size: 13px; background: color-mix(in srgb, var(--gold) 18%, var(--panel2)); border: 1px solid var(--gold); border-radius: 8px; box-shadow: 0 -6px 14px -8px #0007; }
+#look-bar.hidden { display: none; }
+#look-bar span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+#scene-list .li-edited { display: none; margin-left: 4px; color: var(--ch); font-size: 11px; }
+#scene-list li.edited .li-edited { display: inline; }
 .scene-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .scene-head input[type=color] { width: 36px; height: 30px; padding: 0; border: none; background: none; }
 label.live { padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }

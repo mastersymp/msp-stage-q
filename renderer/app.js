@@ -27,6 +27,7 @@ import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { bestSource, copyLooks } from './copy-looks.js';
 import { makeSortable, moveItem } from './dragsort.js';
+import { sameLook, newLookName, withDraftAsLook } from './look-draft.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
@@ -107,6 +108,7 @@ const S = {
   selectedEventId: null,
   selectedSceneId: null,
   sceneLive: false,
+  lookDraft: null, // the selected look with changes that aren't saved into it yet (look-draft.js)
   selectedFixtures: new Set(),
   fxFocus: false, // Scenes shows only the ticked lights' cards (after clicking one on the preview)
   runs: new Map(), // cueId -> run
@@ -305,25 +307,35 @@ function toast(msg, kind = 'info') {
   toast._t = setTimeout(() => { t.className = ''; }, kind === 'error' ? 5000 : 2500);
 }
 
-function snapshot() { return JSON.stringify(S.show); }
+// Undo steps hold the show, and with it a look's unsaved changes.
+function snapshot() { return JSON.stringify(lookPending() ? { ...S.show, lookDraft: S.lookDraft } : S.show); }
+function fromSnapshot(json) {
+  const { lookDraft, ...show } = JSON.parse(json);
+  S.lookDraft = lookDraft || null;
+  return show;
+}
 
 // opts.perform: something you ride during a show (tempo, speed knobs), so it works in Perform too.
+// opts.look: a change to the look being edited, which stays out of the show until it's saved.
 function mutate(fn, opts = {}) {
   if (S.performing && !opts.perform) { lockedToast(); return; }
+  if (!opts.look && !lookPending()) S.lookDraft = null; // an untouched copy, which this may make out of date
   if (!opts.noUndo) {
     S.undo.push(snapshot());
     if (S.undo.length > 100) S.undo.shift();
     S.redo = [];
   }
   fn();
-  S.sceneCache.clear();
-  markDirty();
+  if (opts.look) markLookEdit();
+  else { S.sceneCache.clear(); markDirty(); }
   if (opts.render !== false) renderAll();
 }
 
 // Autosave: a crash-recovery copy in local storage, written a moment after every change.
+let autosavedLook = false; // the copy holds a look's unsaved changes
 function writeAutosave() {
-  try { localStorage.setItem('msp-autosave', JSON.stringify({ show: S.show, filePath: S.filePath, dirty: S.dirty, time: Date.now() })); } catch { /* */ }
+  autosavedLook = lookPending();
+  try { localStorage.setItem('msp-autosave', JSON.stringify({ show: S.show, ...(autosavedLook ? { lookDraft: S.lookDraft } : {}), filePath: S.filePath, dirty: S.dirty, time: Date.now() })); } catch { /* */ }
 }
 
 // Rolling backups to disk (Settings → Autosave & backups).
@@ -333,10 +345,11 @@ async function backupNow(reason) {
   if (S.sandbox) return;
   if (reason === 'timer' && Date.now() - lastBackupAt < (Number(prefs.backupMinutes) || 3) * 60000) return;
   lastBackupAt = Date.now();
-  const json = JSON.stringify(S.show);
+  const show = lookPending() ? withDraftAsLook(S.show, S.lookDraft) : S.show;
+  const json = JSON.stringify(show);
   if (json === lastBackupJson) return;
   try {
-    await window.msp.writeBackup(S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show', S.show);
+    await window.msp.writeBackup(S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show', show);
     lastBackupJson = json;
   } catch (e) { console.warn('backup failed', reason, e); }
 }
@@ -344,8 +357,11 @@ async function backupNow(reason) {
 function markDirty() {
   S.dirty = true;
   updateTitle();
-  clearTimeout(markDirty._t);
-  markDirty._t = setTimeout(() => {
+  autosaveSoon();
+}
+function autosaveSoon() {
+  clearTimeout(autosaveSoon._t);
+  autosaveSoon._t = setTimeout(() => {
     if (S.sandbox) return; // trial changes aren't autosaved
     writeAutosave();
   }, 500);
@@ -354,7 +370,7 @@ function markDirty() {
 function undo() {
   if (!S.undo.length) return;
   S.redo.push(snapshot());
-  S.show = stepRig(JSON.parse(S.undo.pop()), S.redo, true);
+  S.show = stepRig(fromSnapshot(S.undo.pop()), S.redo, true);
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
@@ -363,14 +379,14 @@ function undo() {
 function redo() {
   if (!S.redo.length) return;
   S.undo.push(snapshot());
-  S.show = stepRig(JSON.parse(S.redo.pop()), S.undo, false);
+  S.show = stepRig(fromSnapshot(S.redo.pop()), S.undo, false);
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
   afterHistory('Redo');
 }
 function afterHistory(what) {
-  markDirty(); renderAll();
+  markDirty(); showDraft(); renderAll();
   if ($('#tab-stage').classList.contains('active')) renderStage(); // its controls and panel show the stage that came back
   toast(what);
 }
@@ -378,8 +394,9 @@ function afterHistory(what) {
 function updateTitle() {
   const name = S.filePath ? stripExt(basename(S.filePath)) : (S.show.name || 'Untitled show');
   // e.g. "test (edited) — MSP StageQ 0.13.1"
-  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : window.msp.test ? 'MSP StageQ Test' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
-  $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
+  const edited = S.dirty || lookPending();
+  document.title = `${name}${edited ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : window.msp.test ? 'MSP StageQ Test' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
+  $('#showname').textContent = `${name}${edited ? ' (edited)' : ''}`;
 }
 
 function nextCueNumber() {
@@ -948,7 +965,7 @@ function computeShowLook() {
   if ($('#tab-scenes').classList.contains('active')) {
     const pv = Float32Array.from(out);
     const now = performance.now() / 1000;
-    if (S.looksMode === 'scenes' && S.selectedSceneId) applyTarget(pv, targetFor(S.selectedSceneId, ctx.scenesById, S.show.fixtures), 1);
+    if (S.looksMode === 'scenes' && S.selectedSceneId) { const sc = shownLook(); if (sc) applyTarget(pv, targetFor(sc.id, new Map([[sc.id, sc]]), S.show.fixtures), 1); }
     else if (S.looksMode === 'chases' && S.selectedChaseId) { const ch = ctx.chasesById.get(S.selectedChaseId); if (ch && (ch.change === 'brightness' || ch.change === 'channel')) previewInWhite(pv); if (ch) applyChase(pv, ch, now - S.editorStart, 1, ctx.scenesById, S.show.fixtures, ctx.bpm, ctx.followAll); }
     else if (S.looksMode === 'effects' && S.selectedEffectId) { const ef = ctx.effectsById.get(S.selectedEffectId); if (ef && ef.type !== 'rainbow' && ef.type !== 'colorfade') previewInWhite(pv); if (ef) applyEffect(pv, ef, now - S.editorStart, 1, S.show.fixtures, ctx.bpm, ctx.followAll); }
     S.previewFrame = finalizeFrame(pv, S.show.fixtures, S.master, S.blackout);
@@ -1182,7 +1199,7 @@ function pickSceneLight(fx, add) {
 
 let aimUndoPushed = false;
 function aimScene(fx, target, phase) {
-  const sc = S.looksMode === 'scenes' && S.show.scenes.find((x) => x.id === S.selectedSceneId);
+  const sc = S.looksMode === 'scenes' && workLook();
   if (!sc) { if (phase === 'start') toast('Select a scene to aim movers in it'); return; }
   if (phase === 'end') { aimUndoPushed = false; renderSceneEditor(); return; }
   if (!target) return;
@@ -1194,7 +1211,7 @@ function aimScene(fx, target, phase) {
     const pt = aimAt(t, target, S.show.stage, { pan: cur.pan ?? live.pan ?? 0.5, tilt: cur.tilt ?? live.tilt ?? 0.5 });
     setScenePanTilt(sc, t, pt.pan, pt.tilt);
   }
-  S.sceneCache.clear(); markDirty();
+  markLookEdit();
   refreshFaderLabels(sc);
 }
 
@@ -1308,13 +1325,14 @@ function leaveSandbox(keep) {
   if (!keep) {
     releaseAllLive();
     S.layers.clear();
-    S.show = JSON.parse(sb.snapshot);
+    S.show = fromSnapshot(sb.snapshot);
     S.undo.length = Math.min(S.undo.length, sb.undoLen);
     S.redo = [];
     S.sceneCache.clear();
     S.sceneLive = false;
     S.dirty = sb.dirty; updateTitle();
     writeAutosave();
+    showDraft();
     renderAll();
     if ($('#tab-scenes').classList.contains('active')) renderScenes();
     if ($('#tab-stage').classList.contains('active')) renderStage();
@@ -1937,9 +1955,93 @@ function renderScenes() {
   const list = $('#scene-list');
   list.innerHTML = S.show.scenes.map((s, i) => `<li data-id="${s.id}" class="${s.id === S.selectedSceneId ? 'sel' : ''}">
       <span class="swatch" style="background:${s.color}"></span>
-      <span class="key">${i < 9 ? i + 1 : ''}</span>${esc(s.name)}
+      <span class="key">${i < 9 ? i + 1 : ''}</span>${esc(s.name)} <span class="li-edited">edited</span>
     </li>`).join('') || '<li class="muted">No looks yet</li>';
   renderSceneEditor();
+  refreshLookBar();
+}
+
+// ---------------------------------------------------------------- a look's unsaved changes (look-draft.js)
+
+const selectedLook = () => S.show.scenes.find((s) => s.id === S.selectedSceneId);
+// The selected look as the editor and its preview show it: with its unsaved changes.
+const shownLook = () => { const sc = selectedLook(); return sc && S.lookDraft?.id === sc.id ? S.lookDraft : sc; };
+// The same, to change: the look itself is only written by Save changes.
+function workLook() {
+  const sc = selectedLook();
+  if (sc && S.lookDraft?.id !== sc.id) S.lookDraft = structuredClone(sc);
+  return sc && S.lookDraft;
+}
+// The look that has unsaved changes, if there is one.
+function pendingLook() {
+  const sc = S.lookDraft && S.show.scenes.find((s) => s.id === S.lookDraft.id);
+  return sc && !sameLook(sc, S.lookDraft) ? sc : null;
+}
+const lookPending = () => !!pendingLook();
+
+function markLookEdit() { updateTitle(); refreshLookBar(); autosaveSoon(); }
+function refreshLookBar() {
+  const sc = S.looksMode === 'scenes' ? pendingLook() : null, bar = $('#look-bar');
+  for (const li of $$('#scene-list li[data-id]')) li.classList.toggle('edited', !!sc && li.dataset.id === sc.id);
+  if (!bar) return;
+  bar.classList.toggle('hidden', !sc);
+  if (sc) setText($('b', bar), sc.name);
+}
+// Undo, Redo and recovery can bring unsaved changes back: go to that look, so they're never out of sight.
+function showDraft() {
+  if (!lookPending()) return;
+  S.looksMode = 'scenes'; S.selectedSceneId = S.lookDraft.id;
+  if (!$('#tab-scenes').classList.contains('active')) showTab('scenes');
+}
+
+function saveLook() {
+  const sc = pendingLook(); if (!sc) return;
+  mutate(() => { Object.assign(sc, S.lookDraft); S.lookDraft = null; });
+  toast(`Saved the changes to "${sc.name}"`);
+}
+function saveLookAsNew() {
+  const sc = pendingLook(); if (!sc) return;
+  const made = { ...S.lookDraft, id: uid('sc'), name: newLookName(S.lookDraft, sc, S.show.scenes) };
+  mutate(() => { S.show.scenes.splice(S.show.scenes.indexOf(sc) + 1, 0, made); S.selectedSceneId = made.id; S.lookDraft = null; });
+  $('#scene-list li.sel')?.scrollIntoView({ block: 'nearest' });
+  toast(`Saved as a new look, "${made.name}". "${sc.name}" is as it was.`);
+}
+function discardLook() {
+  const sc = pendingLook(); if (!sc) return;
+  mutate(() => { S.lookDraft = null; }, { look: true });
+  if (!S.sandbox) writeAutosave(); // now: StageQ may be about to close, and mustn't offer them back
+  toast(`"${sc.name}" is back as it was. Undo brings your changes back.`);
+}
+
+// Ask what to do with a look's unsaved changes before going on to something else. Returns 'save', 'new' or
+// 'discard' once that's done, true if there was nothing to ask, or false to stay.
+async function settleLook() {
+  if (!lookPending()) { S.lookDraft = null; return true; }
+  if ($('#look-ask')) return false;
+  document.activeElement?.blur?.(); // a value still being typed is one of the changes
+  const sc = pendingLook(); if (!sc) { S.lookDraft = null; return true; }
+  const dlg = document.createElement('dialog');
+  dlg.id = 'look-ask';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'look-ask-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="look-ask-title">Save your changes to "${esc(sc.name)}"?</h3>
+    <p class="muted small"><b>Save changes</b> updates this look everywhere it's used: cues, songs, chases and Live. <b>Save as new look</b> leaves "${esc(sc.name)}" as it was.</p>
+    <div class="row-end"><button type="submit" value="" autofocus>Keep editing</button> <button type="submit" value="discard">Discard</button> <button type="submit" value="new">Save as new look</button> <button type="submit" value="save" class="primary">Save changes</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const pick = await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue), { once: true }));
+  dlg.remove();
+  if (!pick) return false;
+  ({ save: saveLook, new: saveLookAsNew, discard: discardLook })[pick]();
+  return pick;
+}
+// For a click that leaves the look: true if it has to wait for that question. `then` runs once it's answered.
+function asksFirst(then) {
+  if (!lookPending()) { S.lookDraft = null; return false; }
+  settleLook().then((done) => { if (done) then(done); });
+  return true;
 }
 
 // ---------------------------------------------------------------- UI: chases & effects
@@ -2290,13 +2392,20 @@ function looksDel() {
 function renderSceneEditor() {
   if (!tickedFixtures().length) S.fxFocus = false;
   const el = $('#scene-editor');
-  const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId);
+  const sc = shownLook();
   if (!sc) { el.innerHTML = '<div class="empty">Create or select a look on the left.</div>'; return; }
   if (!S.show.fixtures.length) {
     el.innerHTML = `<div class="empty">Patch some fixtures first (Patch tab), then build looks here.</div>`;
     return;
   }
-  el.innerHTML = `
+  // The bar stays the same element while the editor above it is drawn again: finishing a typed value by
+  // clicking Save changes redraws it halfway through the click.
+  if (!$('#look-bar')) {
+    el.innerHTML = `<div id="look-body"></div><div id="look-bar" class="hidden">
+      <span role="status"><b></b> has changes you haven't saved. Cues and Live still use it as it was.</span>
+      <button id="look-discard">Discard</button><button id="look-new">Save as new look</button><button id="look-save" class="primary">Save changes</button></div>`;
+  }
+  $('#look-body').innerHTML = `
     <div class="scene-head">
       <input id="scene-name" value="${esc(sc.name)}" class="cname" />
       <input id="scene-color" type="color" value="${sc.color}" title="Look colour on the timeline" />
@@ -2311,6 +2420,7 @@ function renderSceneEditor() {
       ${(S.fxFocus ? tickedFixtures() : S.show.fixtures).map((fx) => fixtureCard(fx, sc)).join('')}
     </div>`;
   refreshFaderLabels(sc);
+  refreshLookBar();
 }
 
 // ---- colour picker: colour and dimmer for the ticked fixtures and light bar sections. It stays at
@@ -4311,6 +4421,7 @@ function loadShowData(data, filePath) {
   layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
   S.filePath = filePath || null;
   S.dirty = false;
+  S.lookDraft = null;
   S.undo = []; S.redo = [];
   S.selectedCueId = cues()[0]?.id || null;
   S.selectedSceneId = S.show.scenes[0]?.id || null;
@@ -4524,6 +4635,7 @@ function wireStartScreen() {
 
 async function saveShow(saveAs) {
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then save.', 'error'); return false; }
+  if (!(await settleLook())) return false;
   const firstSave = saveAs || !S.filePath;
   if (firstSave && !IS_WEB) {
     const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
@@ -4573,6 +4685,7 @@ function applyAudioMoves(map) {
 async function saveLightingTemplate() {
   if (!window.msp.saveRig) return;
   if (!S.show.fixtures.length) { toast('Patch some fixtures first: a lighting template saves your rig and looks', 'error'); return; }
+  if (!(await settleLook())) return;
   const name = S.filePath ? `${stripExt(basename(S.filePath))} lighting` : 'Lighting';
   const tpl = makeTemplate(S.show, { name, appVersion: window.msp.version });
   let r;
@@ -4776,6 +4889,7 @@ async function loadLightingTemplate(...how) {
 async function readLightingFile(intoNewShow = false, plotWanted = false) {
   if (!window.msp.openRig) return;
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
+  if (!(await settleLook())) return false;
   const keep = intoNewShow ? await askRealLights(false) : null;
   if (keep === false || (intoNewShow && !(await confirmDiscard()))) return false;
   const r = await window.msp.openRig(plotWanted);
@@ -4809,6 +4923,7 @@ async function readLightingFile(intoNewShow = false, plotWanted = false) {
 }
 
 async function confirmDiscard() {
+  if (!(await settleLook())) return false;
   if (!S.dirty) return true;
   const r = await window.msp.confirmDiscard();
   if (r === 'save') return saveShow(false);
@@ -4817,7 +4932,8 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
-  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#copy-looks') ? 'Finish copying looks first.' : 'Finish opening the plot first.'); return; }
+  if ($('#look-ask') && ['save', 'save-as', 'save-rig', 'request-close', 'settings', 'shortcuts'].includes(cmd)) { toast('Choose what to do with the changes to your look first.'); return; }
+  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#look-ask') ? 'Choose what to do with the changes to your look first.' : $('#copy-looks') ? 'Finish copying looks first.' : 'Finish opening the plot first.'); return; }
   if (cmd === 'new') startNewShow();
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
@@ -4841,7 +4957,7 @@ async function onMenu(cmd) {
     if (S.runs.size && prefs.confirmQuit && !confirm('Audio is still playing. Quit MSP StageQ anyway?')) return;
     if (await confirmDiscard()) {
       // Closing without saving: don't offer those changes back as a "recovery" next time.
-      if (S.dirty) { try { localStorage.setItem('msp-autosave', JSON.stringify({ show: null, filePath: S.filePath, dirty: false, time: Date.now() })); } catch { /* */ } }
+      if (S.dirty || autosavedLook) { try { localStorage.setItem('msp-autosave', JSON.stringify({ show: null, filePath: S.filePath, dirty: false, time: Date.now() })); } catch { /* */ } }
       window.msp.forceClose();
     }
   }
@@ -5083,6 +5199,7 @@ function wireEvents() {
 
   $$('#tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => {
     if (S.performing && !PERFORM_TABS.has(b.dataset.tab)) { lockedToast(); return; }
+    if (b.dataset.tab !== 'scenes' && asksFirst(() => b.click())) return;
     $$('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`));
     if (b.dataset.tab === 'scenes') { if (!S.selectedSceneId && S.show.scenes[0]) S.selectedSceneId = S.show.scenes[0].id; renderScenes(); }
@@ -5333,6 +5450,7 @@ function wireEvents() {
   // scenes
   $('#looks-mode').addEventListener('click', (e) => {
     const m = e.target.dataset.mode; if (!m) return;
+    if (m !== 'scenes' && asksFirst(() => e.target.click())) return;
     S.looksMode = m;
     if (m === 'chases' && !S.selectedChaseId && S.show.chases[0]) S.selectedChaseId = S.show.chases[0].id;
     if (m === 'effects' && !S.selectedEffectId && S.show.effects[0]) S.selectedEffectId = S.show.effects[0].id;
@@ -5341,7 +5459,9 @@ function wireEvents() {
   });
   $('#looks-preset').addEventListener('change', (e) => {
     const key = e.target.value; e.target.value = '';
-    if (!key) return;
+    if (key && !asksFirst(() => addPreset(key))) addPreset(key);
+  });
+  const addPreset = (key) => {
     if (S.looksMode === 'chases') {
       const ch = buildChasePreset(key, { fixtures: S.show.fixtures, uid, bpm: liveBpm() });
       if (!ch) { toast(S.show.fixtures.length ? 'None of the patched lights can do that chase' : 'Patch some lights first: chase presets are made for your rig', 'error'); return; }
@@ -5360,9 +5480,11 @@ function wireEvents() {
       toast(`Added "${ef.name}"`);
     }
     renderScenes();
-  });
+  };
   $('#scene-new').addEventListener('click', () => {
     if (S.looksMode !== 'scenes') { looksNew(); return; }
+    // Save as new look has already made one
+    if (asksFirst((done) => { if (done !== 'new') $('#scene-new').click(); })) return;
     // a new look starts as a copy of the selected one, ready to change (Clear look empties it)
     const from = S.show.scenes.find((s) => s.id === S.selectedSceneId);
     mutate(() => {
@@ -5374,6 +5496,7 @@ function wireEvents() {
   });
   $('#scene-dup').addEventListener('click', () => {
     if (S.looksMode !== 'scenes') { looksDup(); return; }
+    if (asksFirst((done) => { if (done !== 'new') $('#scene-dup').click(); })) return;
     const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
     mutate(() => {
       const copy = { ...JSON.parse(JSON.stringify(sc)), id: uid('sc'), name: `${sc.name} copy` };
@@ -5389,6 +5512,7 @@ function wireEvents() {
     mutate(() => {
       const i = S.show.scenes.indexOf(sc);
       S.show.scenes.splice(i, 1);
+      S.lookDraft = null; // Undo brings both back
       S.selectedSceneId = (S.show.scenes[i] || S.show.scenes[i - 1] || {}).id || null;
     });
     renderScenes();
@@ -5417,9 +5541,14 @@ function wireEvents() {
   $('#scene-editor').addEventListener('pointerdown', chasePaintStart);
   $('#scene-list').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-id]'); if (!li) return;
-    if (S.looksMode === 'chases') S.selectedChaseId = li.dataset.id;
-    else if (S.looksMode === 'effects') S.selectedEffectId = li.dataset.id;
-    else S.selectedSceneId = li.dataset.id;
+    const id = li.dataset.id;
+    if (S.looksMode === 'chases') S.selectedChaseId = id;
+    else if (S.looksMode === 'effects') S.selectedEffectId = id;
+    else {
+      const open = () => { S.selectedSceneId = id; S.editorStart = performance.now() / 1000; renderScenes(); };
+      if (id !== S.selectedSceneId && asksFirst(open)) return;
+      S.selectedSceneId = id;
+    }
     S.editorStart = performance.now() / 1000;
     renderScenes();
   });
@@ -5428,12 +5557,12 @@ function wireEvents() {
   let faderUndoPushed = false;
   let padDrag = null;
   const padSet = (e) => {
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc || !padDrag) return;
+    const sc = workLook(); if (!sc || !padDrag) return;
     const r = padDrag.pad.getBoundingClientRect();
     const pan = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
     const tilt = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
     for (const t of sceneMovers(padDrag.fx)) setScenePanTilt(sc, t, pan, tilt);
-    S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+    markLookEdit(); refreshFaderLabels(sc);
   };
   ed.addEventListener('pointerdown', (e) => {
     const pad = e.target.closest('.pos-pad'); if (!pad || S.looksMode !== 'scenes') return;
@@ -5448,19 +5577,19 @@ function wireEvents() {
   ed.addEventListener('pointerup', () => { if (padDrag) { padDrag = null; renderSceneEditor(); } });
   ed.addEventListener('dblclick', (e) => {
     const pad = e.target.closest('.pos-pad'); if (!pad) return;
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); const fx = S.show.fixtures.find((f) => f.id === pad.dataset.fx);
+    const sc = workLook(); const fx = S.show.fixtures.find((f) => f.id === pad.dataset.fx);
     if (!sc || !fx) return;
-    mutate(() => { for (const t of sceneMovers(fx)) setScenePanTilt(sc, t, 0.5, 0.5); }, { render: false });
+    mutate(() => { for (const t of sceneMovers(fx)) setScenePanTilt(sc, t, 0.5, 0.5); }, { render: false, look: true });
     renderSceneEditor();
   });
   // colour wheel: drag to colour the ticked fixtures
   let wheelDrag = null;
   const wheelSet = (e) => {
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc || !wheelDrag) return;
+    const sc = workLook(); if (!sc || !wheelDrag) return;
     const r = wheelDrag.getBoundingClientRect();
     const { h, s } = pointToHs(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
     colourTicked(sc, hsToRgb(h, s), { keepLevel: true });
-    S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+    markLookEdit(); refreshFaderLabels(sc);
   };
   ed.addEventListener('pointerdown', (e) => {
     const wheel = e.target.closest('.cw-wheel'); if (!wheel || e.button || S.looksMode !== 'scenes') return;
@@ -5475,14 +5604,14 @@ function wireEvents() {
   for (const end of ['pointerup', 'pointercancel']) ed.addEventListener(end, () => { wheelDrag = null; });
   // the picker's R, G, B and hex boxes
   const typeColour = (sc, rgb) => {
-    mutate(() => colourTicked(sc, rgb), { render: false });
-    S.sceneCache.clear(); refreshFaderLabels(sc);
+    mutate(() => colourTicked(sc, rgb), { render: false, look: true });
+    refreshFaderLabels(sc);
   };
   const rgbBoxes = () => $$('.cw-rgb', ed).map((b) => Math.max(0, Math.min(255, Math.round(Number(b.value)) || 0)));
   ed.addEventListener('keydown', (e) => {
     const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
     if (!by || !e.target.classList.contains('cw-rgb') || e.metaKey || e.ctrlKey || e.altKey) return;
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     e.preventDefault(); e.stopPropagation();
     const rgb = rgbBoxes(), i = Number(e.target.dataset.c);
     rgb[i] = Math.max(0, Math.min(255, rgb[i] + by * (e.shiftKey ? 10 : 1)));
@@ -5491,13 +5620,13 @@ function wireEvents() {
   ed.addEventListener('keydown', (e) => {
     const step = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
     if (!step || !e.target.classList.contains('cw-wheel') || e.metaKey || e.ctrlKey || e.altKey) return;
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     e.preventDefault(); e.stopPropagation();
     const c = wheelColour(sc, tickedFixtures());
     const at = c && c.level ? rgbToHs(c.rgb) : { h: 0, s: 0 };
     const rgb = hsToRgb((at.h + step[0] + 360) % 360, Math.max(0, Math.min(1, at.s + step[1])));
-    mutate(() => colourTicked(sc, rgb, { keepLevel: true }), { render: false });
-    S.sceneCache.clear(); refreshFaderLabels(sc);
+    mutate(() => colourTicked(sc, rgb, { keepLevel: true }), { render: false, look: true });
+    refreshFaderLabels(sc);
   });
   // say which fixture + parameter the fader you're on changes
   const showParam = (e) => {
@@ -5513,14 +5642,14 @@ function wireEvents() {
   ed.addEventListener('pointerdown', showParam);
   ed.addEventListener('input', (e) => {
     if (S.looksMode !== 'scenes') { onChaseEffectInput(e); return; }
-    const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     const t = e.target;
     const card = t.closest('.fx-card');
     if (t.type === 'range' && card && t.dataset.ch !== undefined) {
       const fx = S.show.fixtures.find((f) => f.id === card.dataset.fx);
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       setSceneChannel(sc, fx, Number(t.dataset.ch), Number(t.value));
-      S.sceneCache.clear(); markDirty();
+      markLookEdit();
       // update labels of affected faders without a full re-render (keeps drag smooth)
       refreshFaderLabels(sc);
     } else if (t.classList.contains('fx-color') && card) {
@@ -5528,11 +5657,11 @@ function wireEvents() {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       const list = S.selectedFixtures.has(fx.id) ? S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)) : [fx];
       applyColorToFixtures(sc, list, fromHex(t.value));
-      S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+      markLookEdit(); refreshFaderLabels(sc);
     } else if (t.id === 'sel-int') {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       setIntensity(sc, S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)), pctToDmx(t.value));
-      S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+      markLookEdit(); refreshFaderLabels(sc);
     } else if (t.classList.contains('cw-x')) {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       sc.values = sc.values || {};
@@ -5540,18 +5669,18 @@ function wireEvents() {
         const at = tickedExtra(fx, t.dataset.x);
         if (at.length) { const v = (sc.values[fx.id] = sc.values[fx.id] || {}); for (const i of at) v[i] = Number(t.value); }
       }
-      S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+      markLookEdit(); refreshFaderLabels(sc);
     } else if (t.id === 'scene-color') {
-      sc.color = t.value; markDirty();
-      $(`#scene-list li[data-id="${sc.id}"] .swatch`).style.background = t.value;
+      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      sc.color = t.value; markLookEdit();
     }
   });
   ed.addEventListener('change', (e) => {
     faderUndoPushed = false;
     if (S.looksMode !== 'scenes') { onChaseEffectChange(e); return; }
-    const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     const t = e.target;
-    if (t.id === 'scene-name') { mutate(() => { sc.name = t.value || 'Look'; }, { render: false }); renderScenes(); }
+    if (t.id === 'scene-name') { mutate(() => { sc.name = t.value || 'Look'; }, { render: false, look: true }); renderScenes(); }
     else if (t.id === 'scene-live') { S.sceneLive = t.checked; t.closest('label').classList.toggle('on', t.checked); }
     else if (t.id === 'fx-all') { S.show.fixtures.forEach((f) => (t.checked ? S.selectedFixtures.add(f.id) : S.selectedFixtures.delete(f.id))); renderSceneEditor(); }
     else if (t.classList.contains('fx-sel')) {
@@ -5573,18 +5702,21 @@ function wireEvents() {
     else if (t.classList.contains('frange') && t.value !== '') {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
       const r = channelRanges(fx, Number(t.dataset.ch))[Number(t.value)];
-      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), rangeValue(r)), { render: false });
-      S.sceneCache.clear(); renderSceneEditor();
+      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), rangeValue(r)), { render: false, look: true });
+      renderSceneEditor();
     }
     else if (t.type === 'range' || t.type === 'color') renderSceneEditor();
   });
   ed.addEventListener('click', (e) => {
     if (S.looksMode !== 'scenes') { onChaseEffectClick(e); return; }
-    const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     const t = e.target;
     const selList = S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
     const sec = t.closest('[data-sec]');
-    if (t.id === 'fx-show-all') {
+    if (t.id === 'look-save') saveLook();
+    else if (t.id === 'look-new') saveLookAsNew();
+    else if (t.id === 'look-discard') discardLook();
+    else if (t.id === 'fx-show-all') {
       S.fxFocus = false;
       renderSceneEditor();
       $('#fixture-cards .fx-card.sel')?.scrollIntoView({ block: 'center' });
@@ -5600,26 +5732,26 @@ function wireEvents() {
       renderSceneEditor();
     } else if (t.id === 'sel-full' || t.id === 'sel-off') {
       if (!selList.length) { toast('Tick some fixtures first'); return; }
-      mutate(() => setIntensity(sc, selList, t.id === 'sel-full' ? 255 : 0), { render: false }); renderSceneEditor();
+      mutate(() => setIntensity(sc, selList, t.id === 'sel-full' ? 255 : 0), { render: false, look: true }); renderSceneEditor();
     } else if (t.dataset.rm) {
       if (!selList.length) { toast('Tick some fixtures first'); return; }
-      mutate(() => removeAttribute(sc, selList, t.dataset.rm), { render: false }); S.sceneCache.clear(); renderSceneEditor();
+      mutate(() => removeAttribute(sc, selList, t.dataset.rm), { render: false, look: true }); renderSceneEditor();
       toast(t.dataset.rm === 'all' ? `Took ${selList.length} fixture${selList.length === 1 ? '' : 's'} out of the look` : `Removed ${t.dataset.rm} from ${selList.length} fixture${selList.length === 1 ? '' : 's'}; everything else stays`);
     } else if (t.classList.contains('frm')) {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
-      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), null), { render: false }); S.sceneCache.clear(); renderSceneEditor();
+      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), null), { render: false, look: true }); renderSceneEditor();
     } else if (t.id === 'scene-clear') {
-      mutate(() => { sc.values = {}; }, { render: false }); renderSceneEditor();
+      mutate(() => { sc.values = {}; }, { render: false, look: true }); renderSceneEditor();
     } else if (t.classList.contains('fval') && !t.classList.contains('rv-editing')) {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
       const ch = Number(t.dataset.ch);
-      const remove = () => { mutate(() => setSceneChannel(sc, fx, ch, null, { only: true }), { render: false }); renderSceneEditor(); };
+      const remove = () => { mutate(() => setSceneChannel(sc, fx, ch, null, { only: true }), { render: false, look: true }); renderSceneEditor(); };
       if (e.altKey) { remove(); return; } // Alt-click: take it out of the look
       const cur = sc.values && sc.values[fx.id] && sc.values[fx.id][ch];
       const raw = cur ?? Number($('input[type=range]', t.closest('.fader')).value);
       const pct = isDimmerChannel(fixtureChannels(fx)[ch]) && !prefs.dimmerRaw;
       editNumber(t, { value: pct ? dmxToPct(raw) : raw, min: 0, max: pct ? 100 : 255, step: 1, width: 46,
-        onSet: (v) => { mutate(() => setSceneChannel(sc, fx, ch, pct ? pctToDmx(v) : Math.round(v)), { render: false }); renderSceneEditor(); },
+        onSet: (v) => { mutate(() => setSceneChannel(sc, fx, ch, pct ? pctToDmx(v) : Math.round(v)), { render: false, look: true }); renderSceneEditor(); },
         onEmpty: remove });
     }
   });
@@ -6703,6 +6835,7 @@ function setPerform(on) {
   if (on === S.performing) return;
   if (on) {
     if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then switch to Perform.', 'error'); return; }
+    if (asksFirst(() => setPerform(true))) return;
     if (document.activeElement) document.activeElement.blur(); // finishes anything being typed
     closeMenu();
     $('#panels-menu').classList.add('hidden');
@@ -6822,20 +6955,23 @@ async function boot() {
   wireBugReport();
   if (!IS_WEB) wireTestDialog();
   wireStartScreen();
-  let restored = false;
+  let restored = false, recovered = false;
   let showStart = false;
   // A show double-clicked in Finder / Explorer to start StageQ.
   const launchFile = window.msp.launchFile ? await window.msp.launchFile().catch(() => null) : null;
   try {
     const saved = JSON.parse(localStorage.getItem('msp-autosave') || 'null');
     const usable = saved && saved.show && saved.show.format === 'msp-show';
-    if (usable && saved.dirty) {
+    if (usable && (saved.dirty || saved.lookDraft)) {
       // Unsaved changes from last time (crash, power cut, force quit): recover them.
       // These come from this computer, so they open even if the show's drive isn't connected.
       loadShowData(saved.show, saved.filePath);
-      S.dirty = true; updateTitle();
+      S.dirty = !!saved.dirty;
+      const draft = saved.lookDraft && tidyShow({ scenes: [saved.lookDraft] }).scenes[0];
+      if (draft && S.show.scenes.some((x) => x.id === draft.id)) { S.lookDraft = draft; showDraft(); }
+      updateTitle();
       showRecovery(saved);
-      restored = true;
+      restored = recovered = true;
     } else if (launchFile) {
       const r = await openShowPath(launchFile, { ask: false });
       restored = !!r.ok;
@@ -6852,8 +6988,8 @@ async function boot() {
   } catch (e) { console.warn(e); }
   if (!restored) loadShowData(newShow(), null);
   if (showStart) startScreen.show();
-  lastBackupJson = JSON.stringify(S.show);
-  setInterval(() => { if (S.dirty) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
+  if (!recovered) lastBackupJson = JSON.stringify(S.show); // recovered changes aren't in the backups yet
+  setInterval(() => { if (S.dirty || lookPending()) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
   if (prefs.checkUpdates !== false) setTimeout(() => checkForUpdates(false), 4000);
   if (!IS_WEB) setInterval(usageTick, 60 * 1000);
   if (IS_WEB) wireWeb();
@@ -6957,4 +7093,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, usageTick, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, lookPending, saveLook, saveLookAsNew, discardLook, shownLook, usageTick, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
