@@ -3114,6 +3114,7 @@ function openCopyLooks(id) {
       any && r.missed.length ? `Not copied, because ${b} has nothing that matches: ${esc(listed(r.missed))}.` : '',
       any && r.skipped.length ? `Left out, because ${b} can't do them: ${esc(listed(r.skipped))}.` : '',
       r.aims ? `Pan and tilt in looks aren't copied. Aim ${b} yourself in Scenes &amp; FX.` : '',
+      any && canTick(src) && src.darkOnBlackout === true && canTick(to) && to.darkOnBlackout !== true ? `${b} ${staysOn(to) ? "won't go dark" : 'may not go fully dark'} with Blackout yet. Tick it in Patch.` : '',
       lines ? `${plural(lines, 'song has', 'songs have')} automation for ${a} alone. That isn't copied.` : '',
       any ? `Your other lights keep their settings. ${r.effects ? "In effects, the other lights' timing shifts to make room for it. " : ''}One Undo takes it all back.` : '',
     ].filter(Boolean).map((x, i) => `<p class="${i ? 'muted small' : ''}">${x}</p>`).join('');
@@ -3141,11 +3142,13 @@ const patchUi = { profile: 'library', q: '', cat: '', key: '', mode: 0, edit: nu
 // ---- "Goes dark with Blackout": the person's say for lights whose channels StageQ doesn't know
 // A light that Blackout leaves completely on.
 const staysOn = (fx) => fx.darkOnBlackout !== true && blackoutReach(fx) === 'none';
+// The tick changes something: Blackout doesn't already turn all of it off, and it can.
+const canTick = (fx) => ['none', 'part'].includes(blackoutReach(fx));
 // ...because all its channels are plain ("Ch 1"), rather than a hazer, relay or programme with a name.
 const isPlainLight = (fx) => fixtureChannels(fx).every((n) => /^(ch(annel)? ?\d+)?$/i.test(String(n ?? '').trim()));
 
 function darkCell(fx) {
-  const reach = blackoutReach(fx), can = reach === 'none' || reach === 'part', on = reach === 'all' || (can && fx.darkOnBlackout === true);
+  const reach = blackoutReach(fx), can = canTick(fx), on = reach === 'all' || (can && fx.darkOnBlackout === true);
   const why = {
     all: 'StageQ knows how to turn this light off, so Blackout always does.',
     part: 'Blackout already turns off its brightness and colours, but its other channels, such as built-in programmes, can keep it lit. Tick to set those to 0 too.',
@@ -5700,7 +5703,7 @@ function wireEvents() {
       // Shift-click: the same for every light from the last one clicked to this one
       const all = S.show.fixtures, to = all.indexOf(fx), last = pp._shift ? all.findIndex((f) => f.id === patchUi.lastDark) : -1;
       const row = last < 0 ? [fx] : all.slice(Math.min(last, to), Math.max(last, to) + 1);
-      setDark(row.filter((f) => ['none', 'part'].includes(blackoutReach(f))), t.checked);
+      setDark(row.filter(canTick), t.checked);
       patchUi.lastDark = fx.id;
       renderPatch();
       [...pp.querySelectorAll('tr[data-fx]')].find((r) => r.dataset.fx === fx.id)?.querySelector('[data-pf="dark"]').focus(); // so Tab and Space carry on from here

@@ -1985,6 +1985,14 @@ app.whenReady().then(async () => {
       check('copy looks: says what the light will join before anything changes', setup.from === 'Old' && setup.same && /New joins 1 look, 1 chase and 1 effect/.test(setup.says) && /1 song has automation for Old alone/.test(setup.says), JSON.stringify(setup));
       const cancelled = await js(`(async () => { const m = window.__msp, wait = (n) => new Promise((r) => setTimeout(r, n)); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); const calm = !m.S.blackout; document.querySelector('#copy-looks [value=""]').click(); await wait(100); return calm && !document.querySelector('#copy-looks') && JSON.stringify(m.S.show) === window.__was && m.S.undo.length === window.__undo; })()`);
       check('copy looks: Esc does not panic, and Cancel changes nothing', cancelled);
+      // The Blackout tick isn't copied, so say so; not when it makes no difference.
+      const tickSays = await js(`(async () => { const F = window.__msp.S.show.fixtures, was = [...F], says = [], plain = (f, channels, darkOnBlackout) => ({ ...f, profile: 'custom', channels, ...(darkOnBlackout ? { darkOnBlackout } : {}) }), at = (id) => F.findIndex((f) => f.id === id);
+        for (const [a, b] of [[plain(was[at('Old')], ['Ch 1'], true), plain(was[at('New')], ['Ch 1'])], [plain(was[at('Old')], ['Ch 1'], true), plain(was[at('New')], ['Ch 1'], true)], [plain(was[at('Old')], ['Ch 1']), plain(was[at('New')], ['Ch 1'])], [plain(was[at('Old')], ['Ch 1'], true), plain(was[at('New')], ['Dimmer'])]]) {
+          F[at('Old')] = a; F[at('New')] = b; document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click();
+          const t = document.querySelector('#copy-says').textContent; says.push(/New joins/.test(t) ? /New won't go dark with Blackout yet\\. Tick it in Patch\\./.test(t) : t); document.querySelector('#copy-looks [value=""]').click(); await new Promise((r) => setTimeout(r, 100));
+        }
+        F.splice(0, F.length, ...was); return says; })()`);
+      check('copy looks: says when the new light still needs its Blackout tick', JSON.stringify(tickSays) === '[true,false,false,false]', JSON.stringify(tickSays));
       const copied = await js(`(async () => { const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n));
         document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); document.querySelector('#copy-go').click(); await wait(200);
         const now = JSON.stringify(S.show), steps = S.undo.length - window.__undo, x = JSON.parse(now); const mine = { look: x.scenes[0].values.New, lights: x.chases[0].lights.length, col: x.chases[0].grid.map((r) => r[2]), fx: [...x.effects[0].fixtures] };
