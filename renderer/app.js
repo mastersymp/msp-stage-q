@@ -3088,7 +3088,7 @@ const listed = (names, max = 6) => names.slice(0, max).join(', ') + (names.lengt
 const copyText = (r) => [r.looks && plural(r.looks, 'look'), r.chases && plural(r.chases, 'chase'), r.effects && plural(r.effects, 'effect')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
 function openCopyLooks(id) {
   if (S.performing) { lockedToast(); return; }
-  const to = S.show.fixtures.find((f) => f.id === id), best = bestSource(S.show, id);
+  const show = S.show, to = show.fixtures.find((f) => f.id === id), best = bestSource(show, id);
   if (!to || !best) return;
   const dlg = document.createElement('dialog');
   dlg.id = 'copy-looks';
@@ -3113,7 +3113,7 @@ function openCopyLooks(id) {
       any && r.skipped.length ? `Left out, because ${b} can't do them: ${esc(listed(r.skipped))}.` : '',
       r.aims ? `Pan and tilt in looks aren't copied. Aim ${b} yourself in Scenes &amp; FX.` : '',
       lines ? `${plural(lines, 'song has', 'songs have')} automation for ${a} alone. That isn't copied.` : '',
-      any ? 'Your other lights keep their settings. One Undo takes it all back.' : '',
+      any ? `Your other lights keep their settings. ${r.effects ? "In effects, the other lights' timing shifts to make room for it. " : ''}One Undo takes it all back.` : '',
     ].filter(Boolean).map((x, i) => `<p class="${i ? 'muted small' : ''}">${x}</p>`).join('');
     $('#copy-go', dlg).disabled = !any;
   };
@@ -3124,6 +3124,7 @@ function openCopyLooks(id) {
   dlg.addEventListener('close', () => {
     dlg.remove();
     if (dlg.returnValue !== 'copy') return;
+    if (S.show !== show) { toast('The show changed, so nothing was copied. Click Copy looks from… again.', 'error'); return; } // Undo, or another show
     let r = null;
     mutate(() => { r = copyLooks(S.show, from.value, id); }, { render: false });
     renderPatch();
@@ -4301,6 +4302,7 @@ function stepRig(show, other, back) {
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
   data = tidyShow(data);
+  $('#copy-looks')?.close(''); // it's about the show that was open
   stopAll(0);
   const base = newShow();
   S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: cleanStage(data.stage), settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };

@@ -1970,6 +1970,20 @@ app.whenReady().then(async () => {
       delete copied.now;
       check('copy looks: only the new light changes, as one Undo, and it comes back after reopening', copied.rest && copied.steps === 1 && copied.undone && copied.redone && copied.back && JSON.stringify(copied.mine) === JSON.stringify({ look: { 0: 128, 1: 0, 2: 0, 3: 0 }, lights: 3, col: ['#ff0000', null], fx: ['Old', 'New'] }), JSON.stringify(copied));
       check('copy looks: a Live button now lights the new light', copied.lit.join() === '128,0,0,0', JSON.stringify(copied.lit));
+      // Another show opened from outside while the window is up closes it; after an Undo, Copy does nothing.
+      const clOther = path.join(tmp, 'Other.stageq');
+      fs.writeFileSync(clOther, fs.readFileSync(clFile)); // the same light ids, so a stale window could really copy
+      await js(`(async () => { const m = window.__msp; m.S.dirty = false; m.mutate(() => { m.S.show.scenes[0].values.New = { 0: 5 }; }); document.querySelector('#tabs [data-tab="patch"]').click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); })()`);
+      const keyed = await js(`(() => { const n = window.__msp.S.undo.length; for (const k of [{ ctrlKey: true }, { metaKey: true }]) document.querySelector('#copy-from').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', bubbles: true, cancelable: true, ...k })); const held = window.__msp.S.undo.length === n; window.__msp.undo(); return held; })()`);
+      const stale = await js(`(async () => { const m = window.__msp, was = JSON.stringify(m.S.show), n = m.S.undo.length, d = document.querySelector('#copy-looks'); document.querySelector('#copy-go').click(); await new Promise((r) => setTimeout(r, 200)); return { open: !!d, undone: m.S.redo.length === 1, same: JSON.stringify(m.S.show) === was && m.S.undo.length === n, gone: !document.querySelector('#copy-looks'), says: document.querySelector('#toast').textContent }; })()`);
+      check('copy looks: the Undo keys wait while the window is open, and after an Undo behind it Copy changes nothing and says so', keyed && stale.open && stale.undone && stale.same && stale.gone && /nothing was copied/.test(stale.says), JSON.stringify(stale));
+      await js(`(() => { window.__msp.S.dirty = false; document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); })()`);
+      const clUp = await js(`!!document.querySelector('#copy-looks')`);
+      app.emit('open-file', { preventDefault() {} }, clOther);
+      for (let i = 0; i < 50 && (await js(`window.__msp.S.filePath`)) !== clOther; i++) await sleep(100);
+      await sleep(300);
+      const swapped = await js(`({ file: window.__msp.S.filePath, gone: !document.querySelector('#copy-looks'), dirty: window.__msp.S.dirty, undo: window.__msp.S.undo.length })`);
+      check('copy looks: opening another show closes the window and leaves that show alone', clUp && swapped.file === clOther && swapped.gone && !swapped.dirty && swapped.undo === 0, JSON.stringify(swapped));
       await js(`window.__msp.S.dirty = false`);
     }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
