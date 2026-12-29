@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { finalizeFrame, fixtureChannels, litInBlackout, masterChannels, outputChannels } from '../renderer/engine.js';
+import { blackoutReach, finalizeFrame, fixtureChannels, litInBlackout, masterChannels, outputChannels } from '../renderer/engine.js';
 import { fixtureLight } from '../renderer/stage.js';
 
 const lib = JSON.parse(fs.readFileSync(new URL('../renderer/fixtures/library.json', import.meta.url))).fixtures;
@@ -75,6 +75,64 @@ test('Panic can name what may still be on', () => {
   assert.deepEqual(names(new Float32Array(512)), []);
   const look = new Float32Array(512); look[10] = 255; look[20] = 255;
   assert.deepEqual(names(look), []); // red and a dimmer, which Blackout turns off
+});
+
+const ticked = (channels, extra) => light(channels, { darkOnBlackout: true, ...extra });
+test('a light ticked "Goes dark with Blackout" goes to 0, and only then', () => {
+  for (const chs of [['Ch 1', 'Ch 2', 'Ch 3'], ['Haze', 'Fan'], ['Switch 1', 'Switch 2']]) {
+    const fx = ticked(chs), zero = chs.map(() => 0), on = chs.map(() => 200);
+    assert.deepEqual(sent(fx, 1, true), zero);
+    assert.deepEqual(sent(fx, 0, false), zero);
+    assert.deepEqual(sent(fx, 0.5, false), on); // half of a mode or a relay means nothing
+    assert.deepEqual(sent(fx, 1, false), on);
+    assert.deepEqual(litInBlackout([fx], full()), []);
+    for (const v of [undefined, false, 'false', 1]) assert.deepEqual(sent({ ...fx, darkOnBlackout: v }, 1, true), on); // older and damaged shows
+  }
+  assert.deepEqual(sent(ticked(['Ch 1', 'Ch 2'], { defaults: { 1: 90 } }), 1, true), [0, 0]); // resting values too
+});
+
+test('the tick leaves position alone, and adds the rest of a light Blackout only partly reaches', () => {
+  assert.deepEqual(sent(ticked(['Pan', 'Pan fine', 'Tilt', 'Pan/Tilt Programs', 'Lamp']), 1, true), [200, 200, 200, 0, 0]);
+  assert.deepEqual(sent(ticked(['Red', 'Green', 'Blue', 'Color Macros']), 1, true), [0, 0, 0, 0]);
+  assert.deepEqual(sent(ticked(['Red', 'Green', 'Blue', 'Color Macros']), 0.5, false), [100, 100, 100, 200]);
+  assert.deepEqual(sent(ticked(['Dimmer', 'Gobo']), 1, true), [0, 200]); // already goes dark: no difference
+});
+
+test('the tick never opens a light that is brighter at 0, and Panic still names it', () => {
+  const cmy = ticked(['Cyan', 'Magenta', 'Yellow', 'Ch 4']);
+  assert.deepEqual(sent(cmy, 1, true), [200, 200, 200, 0]);
+  assert.equal(litInBlackout([cmy], full()).length, 1);
+  const sel = ticked(['Color Selection', 'Ch 2'], { ranges: { 0: [[0, 9, 'White'], [10, 255, 'Red']] } });
+  assert.deepEqual(sent(sel, 1, true), [200, 0]);
+  assert.equal(litInBlackout([sel], full()).length, 1);
+});
+
+test('Patch knows which lights the tick is for', () => {
+  const reach = (...chs) => blackoutReach(light(chs));
+  assert.equal(reach('Dimmer', 'Red', 'Mode'), 'all');
+  assert.equal(reach('Red', 'Green', 'Blue'), 'all');
+  assert.equal(reach('Red', 'Green', 'Blue', 'Mode'), 'part');
+  assert.equal(reach('Red', 'Ch 2'), 'part');
+  assert.equal(reach('Ch 1', 'Ch 2'), 'none');
+  assert.equal(reach('Haze', 'Fan'), 'none');
+  assert.equal(reach('Pan', 'Tilt'), 'never');
+  assert.equal(reach('Cyan', 'Magenta', 'Yellow'), 'never');
+  // In the library, 'all' and Panic's list never disagree, and a tick empties Panic's list (but for two whose 0 picks white).
+  const still = new Set();
+  for (const f of lib) for (const m of f.modes) {
+    const fx = fromLib(f, m), r = blackoutReach(fx);
+    if (r === 'all') assert.deepEqual(litInBlackout([fx], full()), [], `${f.k} ${m.n}`);
+    else if (r !== 'never' && litInBlackout([{ ...fx, darkOnBlackout: true }], full()).length) still.add(f.k);
+  }
+  assert.deepEqual([...still].sort(), ['laserworld/ds-1000rgb', 'lep-laser/diamond-pro-2-8']);
+});
+
+test('the stage view shows a ticked light dark in a blackout, and as before otherwise', () => {
+  for (const chs of [['Ch 1'], ['Ch 1', 'Ch 2'], ['Haze', 'Fan'], ['Red Master', 'Mode']]) {
+    const at = (fx, m, bo) => fixtureLight(fx, finalizeFrame(new Float32Array(512).fill(100), [fx], m, bo)).intensity;
+    assert.equal(at(ticked(chs), 1, true), 0, chs.join());
+    for (const m of [1, 0.5]) assert.equal(at(ticked(chs), m, false), at(light(chs), m, false), chs.join());
+  }
 });
 
 test('the stage view shows these lights dark in a blackout and dimmed by the grand master', () => {

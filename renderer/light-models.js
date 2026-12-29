@@ -3,7 +3,7 @@
 // The wrong model sends the wrong DMX, so nothing here decides on its own. It lists what the text
 // could mean, and suggests a model and mode only when there is a single answer. The person sees
 // every suggestion before the plot opens. A light nobody picks a model for keeps plain channels.
-import { fixtureChannels, fixtureFootprint, fixtureTypeName, outputChannels, universeOf } from './engine.js';
+import { fixtureChannels, fixtureFootprint, fixtureTypeName, blackoutReach, outputChannels, universeOf } from './engine.js';
 import { describeSet } from './stage-set.js';
 import { knownKind } from './set-mesh.js';
 import { matchLights, tidyPlot, sameLight, inWords } from './stage-plot.js';
@@ -178,7 +178,7 @@ export function briefing(show, data, lib, { sent = contentsOf(data), moves = [],
   if (differ.length) add(check, 'Channel counts differ from the plot', `${some(differ)}. StageQ uses the number here.`);
 
   // what didn't come in, or not as it should
-  if (lit.length) add(bad, `Blackout and Panic can leave ${lit.length} light${lit.length === 1 ? '' : 's'} on`, `${some(lit.map((f) => String(f.name)))}: StageQ doesn't know which channel is the brightness, so the grand master doesn't dim ${lit.length === 1 ? 'it' : 'them'} either. On the Patch page, click Channels… and name that channel "Dimmer". If there isn't one, name the colour channels "Red", "Green" and "Blue".${lit.some((f) => f.profile === 'library') ? ' A light with a model may have a brightness channel in another mode.' : ''}`);
+  if (lit.length) add(bad, `Blackout and Panic can leave ${lit.length} light${lit.length === 1 ? '' : 's'} on`, `${some(lit.map((f) => String(f.name)))}: StageQ doesn't know which channel is the brightness, so the grand master doesn't dim ${lit.length === 1 ? 'it' : 'them'} either. On the Patch page, click Channels… and name that channel "Dimmer". If there isn't one, name the colour channels "Red", "Green" and "Blue".${lit.some((f) => f.profile === 'library') ? ' A light with a model may have a brightness channel in another mode.' : ''}${lit.some((f) => blackoutReach(f) === 'none') ? ` If you don't know the channels, tick Goes dark with Blackout for that light instead. It then goes off with Blackout and Panic, but the grand master still can't dim it part of the way. Don't tick a moving light with plain channels, because it could swing.` : ''}`);
   const clash = newClashes(show.fixtures, fresh);
   if (clash.length) add(bad, 'New lights share DMX channels', `${some(clash.map(([a, b]) => `${a} / ${b}`))}. Change the new lights' addresses on the Patch page.`);
   const sizes = new Set(full.map(fixtureFootprint)), one = sizes.size === 1;

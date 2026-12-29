@@ -100,6 +100,10 @@ test('the briefing warns about exactly the lights Blackout leaves on, and what i
   const flat = lib.find((f) => f.n === 'Flat Par QA12'), macros = flat.modes.find((m) => m.c.join() === 'Color Macros');
   assert.match(warned(macros.c, libraryLight(flat, macros)), /brightness channel in another mode/);
   assert.doesNotMatch(warned(['Ch 1', 'Ch 2']), /another mode/);
+  // The tick is offered where it works, and a ticked light isn't warned about.
+  assert.match(warned(['Ch 1', 'Ch 2']), /tick Goes dark with Blackout for that light instead\. .* because it could swing\.$/);
+  assert.equal(warned(['Ch 1', 'Ch 2'], { darkOnBlackout: true }), undefined);
+  assert.doesNotMatch(warned(['Cyan', 'Magenta', 'Yellow']), /tick/);
 });
 
 test('the briefing lists the addresses that were moved', () => {

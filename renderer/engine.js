@@ -135,16 +135,16 @@ function closesAtZero(fx, name, i) {
   return at0 >= 0 && /^(closed|blackout|dimmer$)/i.test(channelRanges(fx, i)[at0][2]);
 }
 
-// What Blackout and the grand master do to a fixture, as channel indices within it:
+// What StageQ can tell from a fixture's own data about its brightness, as channel indices within it:
 //   scale: what the grand master turns down
-//   off:   what goes to 0 for Blackout, or with the grand master at 0. Empty when StageQ can't tell how
-//          to turn the light off, so it may stay on.
+//   off:   what turns the light off at 0. Empty when StageQ can't tell how to, so it may stay on.
 //   whole: `off` turns off the whole light, whatever its other channels are doing
-// Movement, relays, haze and mode channels are in neither.
-export function outputChannels(fx) {
+//   flags: cyan, magenta and yellow in front of white light, where 0 is brightest
+// Movement, relays, haze and mode channels are in none of them.
+export function lightChannels(fx) {
   const chs = fixtureChannels(fx).map(shortName);
   const exact = chs.map((n, i) => (INTENSITY.test(n) ? i : -1)).filter((i) => i >= 0);
-  let scale = exact, off = exact, whole = exact.length > 0;
+  let scale = exact, off = exact, whole = exact.length > 0, flagged = [];
   if (!whole) {
     const at = { dimmer: [], part: [], shared: [], colour: [], cmy: [], closes: [] };
     chs.forEach((n, i) => { const r = lightRole(n); if (r) at[r].push(i); else if (closesAtZero(fx, n, i)) at.closes.push(i); });
@@ -154,6 +154,7 @@ export function outputChannels(fx) {
     // Cyan, magenta and yellow with no other colour are flags in white light: 0 lets it all out.
     const flags = !at.colour.length && ['cyan', 'magenta', 'yellow'].every((c) => chs.some((n) => n.toLowerCase().startsWith(c)));
     const colours = flags ? at.colour : at.colour.concat(at.cmy);
+    if (flags) flagged = at.cmy;
     scale = at.dimmer.length ? at.dimmer : colours.length ? colours.concat(at.part) : at.part.length ? at.part : at.shared;
     off = [...at.dimmer, ...at.part, ...at.shared, ...colours, ...at.closes];
     whole = at.dimmer.length > 0 || (at.closes.length > 0 && chs.length === 1) || at.closes.some((i) => /^shutter$/i.test(chs[i]));
@@ -164,17 +165,58 @@ export function outputChannels(fx) {
     const names = new Set(off.map((i) => chs[i].toLowerCase()));
     off = off.concat(fine.filter((i) => names.has(chs[i].toLowerCase().replace(/ fine( \d+)?( \/ .*)?$/, ''))));
   }
-  return { scale, off, whole };
+  return { scale, off, whole, flags: flagged };
+}
+
+const POSITION = /^(pan|tilt)\b(?!.*program)/i;
+// Channels that can keep a light going after its brightness and colours are at 0: its own programmes, and
+// ones with no real name.
+const KEEPS_GOING = /macro|program|preset|\bauto|\bshows?\b|\bmode|function|effect|\bsound|pattern|colou?r|^(ch(annel)? ?\d+)?$/i;
+
+// The person's "Goes dark with Blackout" tick on a fixture (Patch): every channel that isn't position goes to 0.
+// Not the ones known to be brighter at 0.
+function tickedChannels(fx, { flags }) {
+  return fixtureChannels(fx).map(shortName).map((n, i) => {
+    if (POSITION.test(n) || (flags.length && /^(cyan|magenta|yellow)\b/i.test(n))) return -1;
+    const r = channelRanges(fx, i), at0 = rangeAt(r, 0);
+    return at0 >= 0 && /^(open|white|on|full)\b/i.test(r[at0][2]) ? -1 : i;
+  }).filter((i) => i >= 0);
+}
+
+// How much of a fixture Blackout turns off without the tick:
+//   'all'   everything that makes light, so the tick has nothing to add
+//   'part'  its brightness and colours, but something else on it can keep going
+//   'none'  nothing: StageQ can't tell what its channels do
+//   'never' nothing, and the tick can't help: no channel of it is known to be off at 0
+export function blackoutReach(fx, known = lightChannels(fx)) {
+  const chs = fixtureChannels(fx).map(shortName);
+  if (known.whole ? !chs.some((n) => /\blaser/i.test(n)) : known.off.length && !chs.some((n, i) => !known.off.includes(i) && KEEPS_GOING.test(n))) return 'all';
+  if (known.off.length) return 'part';
+  return tickedChannels(fx, known).length ? 'none' : 'never';
+}
+
+const isTicked = (fx, known) => fx.darkOnBlackout === true && ['part', 'none'].includes(blackoutReach(fx, known));
+
+// What Blackout and the grand master do to a fixture:
+//   scale: what the grand master turns down
+//   off:   what goes to 0 for Blackout, or with the grand master at 0
+export function outputChannels(fx) {
+  const known = lightChannels(fx);
+  return { scale: known.scale, off: isTicked(fx, known) ? [...new Set([...known.off, ...tickedChannels(fx, known)])] : known.off };
 }
 
 // The fixtures that may still be lit (or running) in `frame`, a frame with Blackout on: the ones Blackout
 // can't turn off, and the ones with a programme of their own going. Position doesn't count.
 export function litInBlackout(fixtures, frame) {
   return fixtures.filter((fx) => {
-    const { off, whole } = outputChannels(fx), chs = fixtureChannels(fx).map(shortName);
+    const known = lightChannels(fx), { off, whole } = known, chs = fixtureChannels(fx).map(shortName);
+    if (isTicked(fx, known)) { // all off, unless something had to be left alone
+      const dark = new Set(outputChannels(fx).off);
+      return chs.some((n, i) => !dark.has(i) && !POSITION.test(n) && (!off.length || KEEPS_GOING.test(n)));
+    }
     if (whole) return chs.some((n, i) => /\blaser/i.test(n) && frame[dmxIndex(fx, i)] > 0); // the dimmer may not cover it
     return chs.some((n, i) => frame[dmxIndex(fx, i)] > 0 && !/^\(unused\)$|^(pan|tilt)\b|speed|focus|zoom/i.test(n)
-      && (!off.length || /macro|program|preset|\bauto|\bshows?\b|\bmode|function|effect|\bsound|pattern|colou?r/i.test(n)));
+      && (!off.length || (!off.includes(i) && KEEPS_GOING.test(n))));
   });
 }
 
