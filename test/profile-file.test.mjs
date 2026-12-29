@@ -33,3 +33,21 @@ test('says what is wrong with a profile it cannot use', () => {
   for (const [more, why] of [[{ version: 2 }, /newer/], [{ version: 'x' }, /newer/], [{ model: ' ' }, /no model/], [{ modes: [] }, /no channel modes/], [{ modes: [{}] }, /no channels/], [{ modes: [null] }, /no channels/],
     [{ modes: [{ channels: many(513) }] }, /too many channels/], [{ modes: Array(101).fill({ channels: many(1) }) }, /too many modes/]]) assert.throws(() => read(file(more)), why);
 });
+
+test('a beam layout goes with a profile: added to a light, exported and read back, and checked', async () => {
+  const { libraryLight } = await import('../renderer/light-models.js');
+  const { draftOf, saveDraft } = await import('../renderer/my-lights.js');
+  const c = Array.from({ length: 9 }, () => ['Red', 'Green', 'Blue']).flat(), layout = { kind: 'grid', cols: 3, snake: true };
+  const { light } = saveDraft([], { k: null, brand: 'A', model: 'Panel', rest: {}, modes: [{ n: '', c, ranges: {}, type: 'pixel', layout }, { n: 'Small', c: ['Red', 'Green', 'Blue'], ranges: {}, layout }] }, 'mine/1');
+  const fx = libraryLight(light, light.modes[0]);
+  assert.deepEqual(fx.layout, layout);
+  assert.notEqual(fx.layout, light.modes[0].layout, 'a copy, so changing the profile never changes a show');
+  assert.deepEqual(draftOf(light).modes[0].layout, layout);
+  const file = profileFile(light), back = readProfileFile(JSON.stringify(file), 'k');
+  assert.deepEqual([back.modes[0].layout, back.modes[1].layout], [layout, undefined], 'none for a mode without sections');
+  const read = (bad) => { file.modes[0].layout = bad; return readProfileFile(JSON.stringify(file), 'k').modes[0].layout; };
+  for (const bad of ['grid', 7, [], { kind: 'toString' }, { kind: 'x' }]) assert.equal(read(bad), undefined);
+  assert.deepEqual(read({ kind: 'rings', rings: [1, 8], html: '<img src=x>', turn: '<b>', flip: { a: 1 } }), { kind: 'rings', rings: [1, 8], flip: true });
+  let deep = 1; for (let i = 0; i < 3000; i++) deep = [deep];
+  assert.deepEqual(read({ kind: 'grid', cols: deep }), { kind: 'grid', cols: 3 });
+});

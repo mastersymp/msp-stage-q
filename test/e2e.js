@@ -715,6 +715,8 @@ app.whenReady().then(async () => {
       // a third mode with sections
       $('#pf-add-mode').click(); $('[data-pfd="3"]').click(); type($('#pf-mode-name'), 'Pixels'); pick($('#pf-sections'), '3');
       out.sections = [$$('#profile-dlg .ce-name').map((x) => x.value).join(), $('#pf-type').value, $('#pf-sections').value];
+      pick($('#pf-layout [data-bl="kind"]'), 'grid'); pick($('#pf-layout [data-bl="cols"]'), '3'); pick($('#pf-layout [data-bl="kind"]'), 'rings'); pick($('#pf-layout [data-bl="rings"]'), '1, 2');
+      out.face = $('#pf-layout .bl-face').querySelectorAll('circle').length; $('[data-pfm="0"]').click(); out.noLayout = !$('#pf-layout [data-bl]'); $('[data-pfm="2"]').click(); out.layoutBack = $('#pf-layout [data-bl="rings"]').value;
       await wait(200); return out;
     })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/profile.png', img.toPNG()));
@@ -724,7 +726,7 @@ app.whenReady().then(async () => {
       const last = () => S.show.fixtures.at(-1);
       $('#pf-save').click(); await wait(400);
       out.ready = [$('#lib-results optgroup').label, $('#lib-results').selectedOptions[0].textContent, $('#lib-mode').value].join('|');
-      pick($('#lib-mode'), '2'); $('#fx-count').value = 1; $('#fx-add').click(); out.bar = [last().stage.shape, last().channels.length]; await wait(200); pick($('#lib-mode'), '1'); $('#fx-count').value = 1; $('#fx-add').click(); out.shape = last().stage.shape; out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
+      pick($('#lib-mode'), '2'); $('#fx-count').value = 1; $('#fx-add').click(); out.bar = [last().stage.shape, last().channels.length]; out.layout = last().layout; await wait(200); pick($('#lib-mode'), '1'); $('#fx-count').value = 1; $('#fx-add').click(); out.shape = last().stage.shape; out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
       $('#patch-panel').scrollTop = 0; return out;
     })()`));
     pf.file = profs();
@@ -764,6 +766,7 @@ app.whenReady().then(async () => {
       && pf.file[0].n === 'Par <54>' && JSON.stringify(pf.file[0].modes.slice(0, 2).map((x) => x.c.join())) === '["Dimmer,Red,Green,Strobe","Dimmer,Red,Green,Strobe,Blue"]', JSON.stringify(pf));
     check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|2' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
     check('light profiles: sections fill in their channels, and the light gets the beam type', pf.sections.join('|') === 'Dimmer,Red,Green,Blue,Red,Green,Blue,Red,Green,Blue|pixel|3' && pf.bar.join() === 'pixel,10' && pf.shape === 'par', JSON.stringify(pf));
+    check('light profiles: a beam layout is chosen in the window, saved, and on the light that is added', pf.face === 3 && pf.noLayout && pf.layoutBack === '1, 2' && [pf.layout, pf.file[0].modes[2].layout].every((x) => JSON.stringify(x) === '{"kind":"rings","rings":[1,2]}'), JSON.stringify(pf));
     check('light profiles: exported to a file and imported whole, asking before it replaces one', pf.exportName === 'Budget Par -54- light profile.json' && pf.refused && pf.whole, JSON.stringify(pf));
     check('light profiles: changing or removing one leaves patched lights alone', pf.kept === 'Dimmer' && pf.fresh === 'Master' && pf.still === 5 && pf.left === 0, JSON.stringify(pf));
     check('light profiles: a copy needs its own name, and closing asks first', pf.copy === 'Par <54> copy' && /already have/.test(pf.clash) && pf.closed, JSON.stringify(pf));

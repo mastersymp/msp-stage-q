@@ -1,13 +1,17 @@
 // A light profile as a file, to use on another computer: plain JSON, read by "Import fixture file…".
 //   { format, version, brand, model, kind: [...], movement: [pan, tilt], beam, modes: [
-//     { name, type, channels: [{ name, ranges: [[from, to, label]], rest }] }] }
+//     { name, type, layout (see beam-layout.js), channels: [{ name, ranges: [[from, to, label]], rest }] }] }
 // The file can come from anyone. Only the fields below are read, each is checked and cut to size, and
 // nothing in it is ever used as a path, an address or markup.
+import { tidyLayout } from './beam-layout.js';
+import { colourChannels } from './colorwheel.js';
 import { TYPES } from './looks.js';
 import { modeRanges } from './my-lights.js';
 
 export const PROFILE_FORMAT = 'stageq-light-profile';
 export const MAX_FILE = 5e6; // bytes, for any kind of fixture file
+
+const layoutIn = (layout, c) => { const n = colourChannels(c).sections, L = n > 1 ? tidyLayout(layout, n) : null; return L ? { layout: L } : {}; };
 
 export function profileFile(f) {
   return {
@@ -15,7 +19,7 @@ export function profileFile(f) {
     ...(f.cat.length ? { kind: f.cat } : {}), ...(f.pt ? { movement: f.pt } : {}), ...(f.ba ? { beam: f.ba } : {}),
     modes: f.modes.map((m) => {
       const ranges = modeRanges(f, m);
-      return { name: m.n || m.s, ...(m.type ? { type: m.type } : {}),
+      return { name: m.n || m.s, ...(m.type ? { type: m.type } : {}), ...layoutIn(m.layout, m.c),
         channels: m.c.map((name, i) => ({ name, ...(ranges[i] ? { ranges: ranges[i] } : {}), ...(m.d && m.d[i] !== undefined ? { rest: m.d[i] } : {}) })) };
     }),
   };
@@ -48,8 +52,7 @@ export function readProfileFile(text, key) {
       if (ranges.length) r[i] = rt.push(ranges) - 1;
       return words(ch?.name, 60) || `Ch ${i + 1}`;
     });
-    // Beam layouts: check x.layout and add it here (and to profileFile above).
-    return { n: words(x.name, 60) || `${c.length}-channel`, s: '', c, ...(typeof x.type === 'string' && Object.hasOwn(TYPES, x.type) ? { type: x.type } : {}),
+    return { n: words(x.name, 60) || `${c.length}-channel`, s: '', c, ...(typeof x.type === 'string' && Object.hasOwn(TYPES, x.type) ? { type: x.type } : {}), ...layoutIn(x.layout, c),
       ...(Object.keys(d).length ? { d } : {}), ...(Object.keys(r).length ? { r } : {}) };
   });
   if (!modes.length) throw new Error('it has no channel modes');

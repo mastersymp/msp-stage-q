@@ -56,6 +56,7 @@ export function libraryLight(f, m) {
   if (m.r && f.rt) fx.ranges = Object.fromEntries(Object.entries(m.r).map(([i, id]) => [i, f.rt[id]]));
   if (f.pt) fx.pt = [...f.pt];
   if (f.ba) fx.beamDeg = f.ba;
+  if (m.layout) fx.layout = structuredClone(m.layout);
   return fx;
 }
 

@@ -23,7 +23,8 @@ export const KINDS = {
   single: { name: 'Single beam', desc: 'Drawn as one beam in its mixed colour' },
 };
 const MAX = 512; // a light can't have more sections than a universe has channels
-const whole = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+const whole = (v, lo, hi, d) => { const n = typeof v === 'object' ? NaN : Math.round(Number(v)); // a file can hold anything
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 const TAU = Math.PI * 2;
 
 // The nearest to a square that fills whole rows: 12 is 4 across, 25 is 5.
