@@ -191,6 +191,7 @@ label.live.on { background: #c62828; color: #fff; border-color: #c62828; }
 .cw-wheel { position: relative; width: 116px; height: 116px; flex: none; border-radius: 50%; cursor: crosshair; touch-action: none; box-shadow: 0 0 0 2px var(--line);
   background: radial-gradient(closest-side, #fff, #fff0), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .cw-wheel:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+#colour-panel.no-wheel :is(.cw-wheel, .cw-now) { display: none; }
 #colour-panel.off .cw-wheel { opacity: .3; cursor: default; }
 .cw-dot { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1.5px #000a, 0 1px 4px #0008; pointer-events: none; }
 .cw-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
@@ -209,6 +210,8 @@ label.live.on { background: #c62828; color: #fff; border-color: #c62828; }
 .fx-card .cw-secs button:not(.link) { padding: 1px 6px; font-size: 11px; }
 .fx-card .cw-secs .link { font-size: 11px; }
 #fixture-cards { display: flex; flex-wrap: wrap; gap: 10px; }
+#fixture-cards.focus .fx-card { max-width: 100%; }
+#fixture-cards.focus .faders { flex-wrap: wrap; }
 .fx-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .fx-card.sel { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; }
 .fx-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }

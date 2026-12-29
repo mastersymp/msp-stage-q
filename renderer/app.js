@@ -107,6 +107,7 @@ const S = {
   selectedSceneId: null,
   sceneLive: false,
   selectedFixtures: new Set(),
+  fxFocus: false, // Scenes shows only the ticked lights' cards (after clicking one on the preview)
   runs: new Map(), // cueId -> run
   lightSource: { type: 'static' },
   look: new Float32Array(512),
@@ -1157,6 +1158,26 @@ function setScenePanTilt(sc, fx, pan, tilt) {
 }
 
 const sceneMovers = (fx) => (S.selectedFixtures.has(fx.id) ? S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id) && isMover(f)) : [fx]);
+
+// A light clicked on the Scenes & FX preview: tick it and show only its controls. Shift, Cmd or Ctrl adds
+// or takes away one. Clicking empty stage goes back to every light.
+function pickSceneLight(fx, add) {
+  document.activeElement?.blur?.(); // a value still being typed belongs to the lights ticked until now
+  if (!fx) {
+    if (!S.fxFocus || S.looksMode !== 'scenes') return;
+    S.selectedFixtures.clear();
+    renderSceneEditor();
+    return;
+  }
+  if (S.looksMode !== 'scenes') { toast('Choose Scenes at the top left to edit one light'); return; }
+  if (!S.show.scenes.some((x) => x.id === S.selectedSceneId)) { toast('Create or select a look on the left first'); return; }
+  const ids = S.selectedFixtures;
+  if (!add) { ids.clear(); ids.add(fx.id); }
+  else if (!ids.delete(fx.id)) ids.add(fx.id);
+  S.fxFocus = true;
+  renderSceneEditor();
+  $('#scene-editor').scrollTop = 0;
+}
 
 let aimUndoPushed = false;
 function aimScene(fx, target, phase) {
@@ -2266,6 +2287,7 @@ function looksDel() {
 }
 
 function renderSceneEditor() {
+  if (!tickedFixtures().length) S.fxFocus = false;
   const el = $('#scene-editor');
   const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId);
   if (!sc) { el.innerHTML = '<div class="empty">Create or select a look on the left.</div>'; return; }
@@ -2282,10 +2304,10 @@ function renderSceneEditor() {
     </div>
     ${tickTools()}
     ${colourPanel(sc)}
-    <div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look ("–"), so those channels are left to whatever else is running; that's different from 0, which sets the channel to 0. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look); the ✕ under a fader takes just that one out. Dimmers show as ${prefs.dimmerRaw ? 'DMX 0-255 (Settings → Appearance switches to %)' : '% (0% = DMX 0, 100% = DMX 255)'}. Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>
+    ${S.fxFocus ? '' : `<div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look ("–"), so those channels are left to whatever else is running; that's different from 0, which sets the channel to 0. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look); the ✕ under a fader takes just that one out. Dimmers show as ${prefs.dimmerRaw ? 'DMX 0-255 (Settings → Appearance switches to %)' : '% (0% = DMX 0, 100% = DMX 255)'}. Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>`}
     <div id="param-edit" class="param-edit muted small"></div>
-    <div id="fixture-cards">
-      ${S.show.fixtures.map((fx) => fixtureCard(fx, sc)).join('')}
+    <div id="fixture-cards" class="${S.fxFocus ? 'focus' : ''}">
+      ${(S.fxFocus ? tickedFixtures() : S.show.fixtures).map((fx) => fixtureCard(fx, sc)).join('')}
     </div>`;
   refreshFaderLabels(sc);
 }
@@ -2368,12 +2390,17 @@ const colourTargets = (list) => list.filter(colourSections).map((f) => {
 }).join(', ');
 
 function tickTools() {
-  const n = tickedFixtures().length;
+  const list = tickedFixtures(), n = list.length;
+  // with only the clicked lights showing, offer to remove only what they have
+  const has = (attr) => !S.fxFocus || list.some((f) => fixtureChannels(f).some((c) => ATTR_RE[attr].test(c.trim())));
+  const rm = (attr, label) => (has(attr) ? `<button data-rm="${attr}">${label}</button>` : '');
   return `<div id="tick-tools" class="cw-row">
-      <label><input type="checkbox" id="fx-all" ${n === S.show.fixtures.length ? 'checked' : ''}/> Select all</label>
-      <span class="muted">${n} of ${S.show.fixtures.length} ticked</span>
+      ${S.fxFocus ? `<button id="fx-show-all" title="Go back to the cards of every light (or click an empty part of the preview)">← All lights</button>
+      <span class="muted">Editing ${n} light${n === 1 ? '' : 's'}. Shift-click another on the preview to add it</span>`
+    : `<label><input type="checkbox" id="fx-all" ${n === S.show.fixtures.length ? 'checked' : ''}/> Select all</label>
+      <span class="muted">${n} of ${S.show.fixtures.length} ticked</span>`}
       <span class="rm-group" title="Take one thing out of the look for the selected fixtures; everything else stays">Remove
-        <button data-rm="colour">Colour</button><button data-rm="dimmer">Dimmer</button><button data-rm="position">Position</button><button data-rm="all" class="danger">All</button></span>
+        ${rm('colour', 'Colour')}${rm('dimmer', 'Dimmer')}${rm('position', 'Position')}<button data-rm="all" class="danger">All</button></span>
     </div>`;
 }
 
@@ -2387,10 +2414,13 @@ function colourPanel(sc) {
   const barPicks = bars.map(pickedSections);
   const extras = ['White', 'Amber', 'UV', 'Lime', 'Warm white', 'Cool white'].filter((x) => list.some((f) => tickedExtra(f, x).length));
   const targets = colourTargets(list), off = mixers ? '' : 'disabled';
-  const note = !list.length ? 'Tick the fixtures you want to colour, below.'
+  // With only the clicked lights showing, leave out what none of them has.
+  const dims = extras.length || list.some((f) => { const chs = fixtureChannels(f); return chs.some(isDimmerChannel) || colourFaders(chs).length; });
+  const shape = !S.fxFocus || mixers ? '' : dims ? 'no-wheel' : 'hidden';
+  const note = shape ? '' : !list.length ? 'Tick the fixtures you want to colour, below.'
     : !mixers ? `${list.length === 1 ? "This light doesn't" : "These lights don't"} mix colours, so the wheel is off.`
       : mixers < list.length ? `${list.length - mixers} of the ${list.length} ticked don't mix colours, so the wheel skips ${list.length - mixers === 1 ? 'it' : 'them'}.` : '';
-  return `<div id="colour-panel" class="${mixers ? '' : 'off'}">
+  return `<div id="colour-panel" class="${mixers ? '' : 'off'} ${shape}">
       <div class="cw-wheel" tabindex="${mixers ? 0 : -1}" role="group" aria-label="Colour wheel" title="Drag to pick a colour: round for the colour, towards the middle for white. Arrow keys nudge it."><span class="cw-dot hidden"></span></div>
       <div class="cw-side">
         ${mixers ? `<div class="cw-target" title="${esc(targets)}"><span class="muted">Colouring</span> ${esc(targets)}</div>` : ''}
@@ -4235,6 +4265,7 @@ function loadShowData(data, filePath) {
   S.selectedChaseId = S.show.chases[0]?.id || null;
   S.selectedEffectId = S.show.effects[0]?.id || null;
   S.selectedButtonId = null;
+  S.fxFocus = false;
   clearOldLights();
   rigSwaps.clear();
   if (S.sandbox) { S.sandbox = null; updateSandboxUi(); }
@@ -5451,6 +5482,7 @@ function wireEvents() {
     else if (t.id === 'fx-all') { S.show.fixtures.forEach((f) => (t.checked ? S.selectedFixtures.add(f.id) : S.selectedFixtures.delete(f.id))); renderSceneEditor(); }
     else if (t.classList.contains('fx-sel')) {
       const id = t.closest('.fx-card').dataset.fx; t.checked ? S.selectedFixtures.add(id) : S.selectedFixtures.delete(id);
+      if (S.fxFocus) { renderSceneEditor(); return; }
       t.closest('.fx-card').classList.toggle('sel', t.checked);
       redrawColourPanel(sc);
     } else if (t.classList.contains('cw-hex')) {
@@ -5478,7 +5510,11 @@ function wireEvents() {
     const t = e.target;
     const selList = S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
     const sec = t.closest('[data-sec]');
-    if (sec) {
+    if (t.id === 'fx-show-all') {
+      S.fxFocus = false;
+      renderSceneEditor();
+      $('#fixture-cards .fx-card.sel')?.scrollIntoView({ block: 'center' });
+    } else if (sec) {
       const k = sec.dataset.sec === 'all' ? 'all' : Number(sec.dataset.sec);
       const card = sec.closest('.fx-card'), fx = card && S.show.fixtures.find((f) => f.id === card.dataset.fx);
       tickSection(fx ? [fx] : tickedFixtures(), k);
@@ -6037,7 +6073,7 @@ function wireStage() {
   });
   miniStage = new StageView($('#mini-stage'));
   liveStage = new StageView($('#live-stage'), { onAim: aimLive });
-  fxStage = new StageView($('#fx-stage'), { onAim: aimScene });
+  fxStage = new StageView($('#fx-stage'), { onAim: aimScene, onPick: pickSceneLight });
   const onMove3d = (moves) => {
     const ends = moves.map(({ fx }) => ({ ...fx.stage }));
     for (const { fx, start } of moves) fx.stage = start;
@@ -6047,8 +6083,9 @@ function wireStage() {
   stageDual = makeStageDual(stageView, 'stage', { editable: true, onSelect: (id) => { stageSelected = id; stageView.select(id ? [id] : [], id); renderStageProps(); }, onMove: onMove3d });
   miniDual = makeStageDual(miniStage, 'mini', {});
   liveDual = makeStageDual(liveStage, 'live', { onAim: aimLive });
-  fxDual = makeStageDual(fxStage, 'fx', { onAim: aimScene });
-  $('#fx-stage').addEventListener('dblclick', () => $('#tabs button[data-tab="stage"]').click());
+  fxDual = makeStageDual(fxStage, 'fx', { onAim: aimScene, onPick: pickSceneLight });
+  $('#fx-stage-3d').title = `Click a light to edit it. ${$('#fx-stage-3d').title}`;
+  $('#fx-stage').addEventListener('dblclick', (e) => { if (!fxStage.lightAt(e)) $('#tabs button[data-tab="stage"]').click(); });
   $('#live-stage').addEventListener('dblclick', () => $('#tabs button[data-tab="stage"]').click());
   const setLiveBig = (big) => { $('#live-left').classList.toggle('big', big); if (resizer && prefs.panelSizes) { delete prefs.panelSizes['live-stage-top']; savePrefs(); resizer.apply(); } $('#live-stage-size').textContent = big ? 'Smaller' : 'Bigger'; localStorage.setItem('msp-live-stage-big', big ? '1' : '0'); };
   setLiveBig(localStorage.getItem('msp-live-stage-big') === '1');

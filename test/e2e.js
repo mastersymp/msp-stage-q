@@ -833,6 +833,52 @@ app.whenReady().then(async () => {
     })()`);
     check('3D view draws the rig and dragging a mover target aims it', !aim3d.failed && aim3d.items === aim3d.fixtures && aim3d.err < 0.3, JSON.stringify(aim3d));
     check('3D backdrop takes the colour of the light on it', !!aim3d.spill && aim3d.spill[0] > 0.005 && aim3d.spill[0] > aim3d.spill[2] * 1.5, JSON.stringify(aim3d.spill));
+    // Clicking a light on the preview shows just that light, with only the controls it has. Dragging still aims.
+    const pick = await js(`(async () => {
+      const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      m.mutate(() => {
+        S.show.fixtures.push({ id: 'pkbar', name: 'Pick bar', profile: 'custom', address: 200, channels: ['Dimmer', ...Array(4).fill(['Red', 'Green', 'Blue']).flat()], stage: { x: 0.2, y: 0.6, shape: 'bar' } });
+        S.show.fixtures.push({ id: 'pkdim', name: 'Pick dimmer', profile: 'dimmer', address: 240, stage: { x: 0.8, y: 0.6, shape: 'par' } });
+        S.show.fixtures.push({ id: 'pkrelay', name: 'Pick relay', profile: 'custom', address: 250, channels: ['Relay'], stage: { x: 0.8, y: 0.45, shape: 'par' } });
+        S.show.fixtures.find((f) => f.id === 'fx3').stage = { x: 0.5, y: 0.3, shape: 'moverbeam' };
+      }, { render: false });
+      S.selectedFixtures.clear(); m.renderSceneEditor(); await wait(300);
+      const look = () => JSON.stringify(S.show.scenes.find((x) => x.id === 'aim').values), fx = (id) => S.show.fixtures.find((f) => f.id === id);
+      const press = (c, x, y, { dx = 0, shift = false } = {}) => {
+        const mk = (type, to, x1) => to.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x1, clientY: y, button: 0, shiftKey: shift }));
+        mk('mousedown', c, x); if (dx) mk('mousemove', window, x + dx); mk('mouseup', window, x + dx);
+      };
+      const at2 = (x, y, o) => { const c = $('#fx-stage'), r = c.getBoundingClientRect(); press(c, r.left + x * r.width + (o?.off || 0), r.top + y * r.height, o); };
+      const on2 = (id, o) => at2(fx(id).stage.x, fx(id).stage.y, o);
+      const seen = (q) => !!$(q) && $(q).offsetParent !== null;
+      const state = () => ({ cards: [...document.querySelectorAll('.fx-card')].map((c) => c.dataset.fx).join(), wheel: seen('.cw-wheel'), dimmer: seen('#sel-int'), sections: seen('#colour-panel .cw-secs'), pad: seen('.pos-pad'), rm: [...document.querySelectorAll('[data-rm]')].map((b) => b.dataset.rm).join() });
+      const n = S.show.fixtures.length, look0 = look(), undo0 = S.undo.length, out = { n };
+      on2('fx3', { dx: 2 }); out.mover = state(); // a shaky click
+      on2('pkbar', { off: 20 }); out.bar = state(); // near the end of the bar
+      on2('pkdim'); out.dim = state();
+      on2('pkrelay'); out.relay = state();
+      out.still = look() === look0 && S.undo.length === undo0;
+      on2('pkbar', { shift: true }); out.two = state().cards;
+      on2('pkbar', { shift: true }); out.one = state().cards;
+      $('#fx-show-all').click(); out.back = document.querySelectorAll('.fx-card').length; out.kept = [...S.selectedFixtures].join();
+      on2('fx3'); at2(0.5, 0.75); out.empty = [document.querySelectorAll('.fx-card').length, S.selectedFixtures.size];
+      on2('fx3', { dx: 60 }); out.dragged = look() !== look0 && S.undo.length === undo0 + 1 && S.selectedFixtures.size === 0;
+      const look1 = look();
+      m.fxDual.set('3d'); await wait(600);
+      const v3 = m.fxDual.v3, c3 = $('#fx-stage-3d'), r3 = c3.getBoundingClientRect();
+      const on3 = (id, o) => { const v = v3.items.get(id).head.position.clone().project(v3.camera); press(c3, r3.left + (v.x * 0.5 + 0.5) * r3.width, r3.top + (0.5 - v.y * 0.5) * r3.height, o); };
+      const cam = JSON.stringify(v3.cam);
+      on3('fx3', { dx: 2 }); out.mover3 = state().cards; on3('pkdim', { dx: 2 }); out.dim3 = state().cards;
+      out.still3 = look() === look1 && JSON.stringify(v3.cam) === cam;
+      m.fxDual.set('2d'); await wait(200);
+      return out;
+    })()`);
+    check('clicking a light on the preview shows only it, with only the controls it has', pick.mover.cards === 'fx3' && pick.mover.pad && pick.mover.wheel && /position/.test(pick.mover.rm)
+      && pick.bar.cards === 'pkbar' && pick.bar.sections && !pick.bar.pad && pick.bar.rm === 'colour,dimmer,all'
+      && pick.dim.cards === 'pkdim' && !pick.dim.wheel && pick.dim.dimmer && pick.dim.rm === 'dimmer,all' && pick.relay.cards === 'pkrelay' && !pick.relay.wheel && !pick.relay.dimmer && pick.relay.rm === 'all', JSON.stringify(pick));
+    check('a click leaves the look and the aim alone, in 2D and 3D; a drag still aims', pick.still && pick.dragged && pick.still3 && pick.mover3 === 'fx3' && pick.dim3 === 'pkdim', JSON.stringify(pick));
+    check('Shift-click adds a light, and All lights or empty stage brings every card back', pick.two === 'pkbar,pkrelay' && pick.one === 'pkrelay' && pick.back === pick.n && pick.kept === 'pkrelay' && pick.empty[0] === pick.n && pick.empty[1] === 0, JSON.stringify(pick));
+    await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^pk/.test(f.id)); }); S.selectedFixtures.clear(); m.renderSceneEditor(); })()`);
     // A bar with its own colour per section: 3D shows each one, first section on the left, hung or on the floor.
     const bar3d = await js(`(async () => {
       const { Stage3D } = await import('./stage3d.js');
