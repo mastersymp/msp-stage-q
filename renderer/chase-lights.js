@@ -27,7 +27,8 @@ export const usesColour = (change) => change === 'both' || change === 'colour';
 
 const DIM = /^(dimmer|intensity|master)$/i;
 const infoCache = new Map(); // channel names -> what they are; the same few sets are asked for on every frame
-function info(fx) {
+// Asking once per light and frame is cheap; pass the answer on instead of asking for every section.
+export function info(fx) {
   const chs = fixtureChannels(fx);
   const key = chs.join('\n');
   let x = infoCache.get(key);
@@ -40,20 +41,19 @@ function info(fx) {
   return x;
 }
 // Put a colour on one section of a light (or all of it: sec null) in `look`. w: how much of it, 0-1.
-export function paintSection(look, fx, sec, rgb, w = 1) {
-  const x = info(fx), v = {};
+export function paintSection(look, fx, sec, rgb, w = 1, x = info(fx)) {
+  const v = {};
   setColour(x.chs, v, rgb, { only: sec === null ? null : new Set([sec]), c: x.c, dimmers: x.dims });
   for (const i of x.dims) delete v[i];
   for (const i of Object.keys(v)) { const a = dmxIndex(fx, Number(i)); if (a >= 0) look[a] += (v[i] - look[a]) * w; }
 }
 // Dim one section by scaling its own colour; a dimmer the whole light shares is left alone.
-export function scaleSection(look, fx, sec, level, w = 1) {
-  const x = info(fx), only = new Set([sec]);
+export function scaleSection(look, fx, sec, level, w = 1, x = info(fx)) {
+  const only = new Set([sec]);
   const put = (i, f) => { const a = dmxIndex(fx, i); if (a >= 0) look[a] += (f(look[a]) - look[a]) * w; };
   for (const p of x.prim) put(p[sec], x.mode === 'cmy' ? (v) => 255 - (255 - v) * level : (v) => v * level);
   for (const n of x.extras) for (const i of extraChannels(x.chs, n, only, x.c)) put(i, (v) => v * level);
 }
-export const dimmersOf = (fx) => info(fx).dims;
 // Where one entry of a chase's lights is along a path (see PATHS in beam-layout.js), or null for a whole light.
 function placeOf(byId, l, path) {
   const fx = byId.get(l.fx), n = fx && l.sec != null ? sectionCount(fx) : 1;
@@ -207,10 +207,12 @@ export function applyLightSteps(look, ch, { prev, cur, k }, amount, fixtures) {
   const A = (ch.grid && ch.grid[prev]) || [], B = (ch.grid && ch.grid[cur]) || [];
   const hi = num(ch.hi, 1), lo = num(ch.lo, 0);
   const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const infos = new Map(); // light -> info
   const opened = new Set(); // lights whose shared dimmer has been opened already
   (ch.lights || []).forEach((L, r) => {
     const fx = byId.get(L.fx); if (!fx) return;
-    const x = info(fx);
+    let x = infos.get(fx);
+    if (!x) infos.set(fx, x = info(fx));
     const sec = L.sec != null && x.sections > 1 ? L.sec : null;
     if (sec !== null && sec >= x.sections) return;
     const p = A[r], q = B[r];
@@ -220,7 +222,7 @@ export function applyLightSteps(look, ch, { prev, cur, k }, amount, fixtures) {
       opened.add(fx.id);
       for (const i of x.dims) { const a = dmxIndex(fx, i); if (a >= 0 && (!onlyIfOff || look[a] < 1)) put(i, v, w); }
     };
-    const paint = (rgb, w = 1) => paintSection(look, fx, sec, rgb, amount * w);
+    const paint = (rgb, w = 1) => paintSection(look, fx, sec, rgb, amount * w, x);
 
     if (ch.change === 'channel') {
       const v = 255 * lerp(lo, hi, lerp(p ? 1 : 0, q ? 1 : 0, k));

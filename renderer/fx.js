@@ -1,7 +1,7 @@
 // Chases and effects. Everything is computed from elapsed time, so the result is
 // the same whether you play through, seek, or start mid-way (timeline-safe).
 import { dmxIndex, fixtureChannels, sceneLevels, masterChannels } from './engine.js';
-import { isLightChase, applyLightSteps, leftToRight, sectionCount, paintSection, scaleSection, dimmersOf } from './chase-lights.js';
+import { isLightChase, applyLightSteps, leftToRight, info, paintSection, scaleSection } from './chase-lights.js';
 import { PATHS, geometry, placeOn } from './beam-layout.js';
 
 export const EFFECT_TYPES = {
@@ -201,14 +201,14 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
   }
   // Along a path over the lights' sections (see beam-layout.js). The effect travels the way the path
   // goes, so what's further along is later in the cycle.
-  const parts = list.map((fx) => { const s = sectionCount(fx); return { fx, s, g: s > 1 ? geometry(fx.layout, s) : null }; });
+  const parts = list.map((fx) => { const x = info(fx), s = Math.max(1, x.sections); return { fx, x, s, g: s > 1 ? geometry(fx.layout, s) : null }; });
   const along = path === 'across' || path === 'back'; // one run over all the lights
   const cols = (p) => (p.g ? p.g.cols.count : 1);
   const total = parts.reduce((t, p) => t + cols(p), 0);
   let base = 0, i = 0;
   for (const p of path === 'back' ? [...parts].reverse() : parts) {
     if (p.g && effect.dimmerFull !== false && (effect.type === 'rainbow' || effect.type === 'colorfade')) {
-      for (const ci of dimmersOf(p.fx)) { const addr = dmxIndex(p.fx, ci); if (addr >= 0 && look[addr] < 1) set1(p.fx, ci, 255); }
+      for (const ci of p.x.dims) { const addr = dmxIndex(p.fx, ci); if (addr >= 0 && look[addr] < 1) set1(p.fx, ci, 255); }
     }
     for (let sec = 0; sec < p.s; sec++, i++) {
       let { at, count } = p.g ? placeOn(p.g, path, sec) : { at: 0, count: 1 };
@@ -218,8 +218,8 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
       let dist = sweepDist(at, count, width);
       if (path === 'clock' || path === 'anti') { const d = Math.abs(at / count - phase); dist = Math.min(d, 1 - d); }
       run(i, ph, dist, width,
-        p.g ? (k) => scaleSection(look, p.fx, sec, k, a) : (k) => scale(p.fx, k),
-        p.g ? (rgb) => paintSection(look, p.fx, sec, rgb, a) : (rgb) => setColour(p.fx, rgb));
+        p.g ? (k) => scaleSection(look, p.fx, sec, k, a, p.x) : (k) => scale(p.fx, k),
+        p.g ? (rgb) => paintSection(look, p.fx, sec, rgb, a, p.x) : (rgb) => setColour(p.fx, rgb));
     }
     base += cols(p);
   }
