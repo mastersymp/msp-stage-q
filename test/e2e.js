@@ -294,10 +294,14 @@ app.whenReady().then(async () => {
       await strip('[data-livefx="pix"]'); await strip('[data-livesec="1"]'); await press('p1'); got.dark = await bar4();
       await strip('[data-livesec="all"]'); await press('p1'); got.whole = await bar4();
       await strip('[data-livesec="1"]'); await strip('[data-livesec="3"]'); await press('p2'); got.two = await bar4();
-      const says = await js(`document.querySelector('#live-side').textContent`);
+      // the panel is redrawn with the screen, which can lag behind the DMX on a busy computer
+      let says = ''; for (let i = 0; i < 30 && !/Bar blue/.test(says); i++) { if (i) await sleep(100); says = await js(`document.querySelector('#live-side').textContent`); }
       const chip = await js(`document.querySelector('#live-fx-bar [data-livefx="pix"]').textContent`);
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/live-sections.png', img.toPNG()));
       await press('p3'); got.mode = await bar4(); const told = await js(`document.querySelector('#toast').textContent`);
+      // a button with nothing stored in it (a damaged show): a message, not an error
+      const noRef = await js(`(() => { const m = window.__msp, b = m.S.show.live.buttons.find((x) => x.id === 'p3'), ref = b.ref; delete b.ref; let err = ''; try { m.pressLive('p3'); } catch (e) { err = String(e); } b.ref = ref; return { err, told: document.querySelector('#toast').textContent }; })()`);
+      check('a Live button with nothing stored says so when a section is picked', !noRef.err && /nothing assigned/.test(noRef.told), JSON.stringify(noRef));
       await strip('[data-livesec="3"]'); await press('p2'); got.off = await bar4(); // section 2 goes back to the show, 4 stays blue
       await strip('[data-livesec="all"]'); await press('p3'); got.modeWhole = await bar4();
       await strip('[data-livefx=""]'); const gone = await js(`document.querySelectorAll('#live-fx-bar [data-livesec]').length`);

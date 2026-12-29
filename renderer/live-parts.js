@@ -30,7 +30,9 @@ function info(fx) {
     for (const g of groups) for (let k = 0; k < n; k++) own[k].push(g[k]);
   }
   // `flags`: cyan, magenta and yellow, where 255 is dark and 0 lets everything through
-  x = { n, own, shared, level: new Set(level), flags: new Set(c.mode === 'cmy' ? c.prim.flat() : []) };
+  const section = chs.map(() => -1); // which section each channel belongs to, -1 = none
+  own.forEach((o, k) => { for (const i of o) section[i] = k; });
+  x = { n, own, shared, section, isShared: chs.map((_, i) => shared.includes(i)), level: chs.map((_, i) => level.includes(i)), flags: chs.map((_, i) => c.mode === 'cmy' && c.prim.some((p) => p.includes(i))) };
   if (cache.size > 500) cache.clear();
   cache.set(key, x);
   return x;
@@ -72,7 +74,7 @@ export function layerParts(L, fixtures) {
     if (gone === null) continue;
     if (!mine && !gone) { out.push({ fx, secs: null, rest: true }); continue; }
     const secs = new Set();
-    for (let k = 0; k < liveSections(fx); k++) if ((!mine || mine.has(k)) && !(gone && gone.has(k))) secs.add(k);
+    for (let k = 0, n = liveSections(fx); k < n; k++) if ((!mine || mine.has(k)) && !(gone && gone.has(k))) secs.add(k);
     if (secs.size) out.push({ fx, secs, rest: !mine });
   }
   return out;
@@ -115,23 +117,21 @@ export function covers(layers, pick, fixtures) {
 // picked sections come out as bright as the layer wants, and the others stay as bright as they were.
 export function takeParts(out, dst, parts) {
   for (const { fx, secs, rest } of parts) {
-    const count = fixtureChannels(fx).length;
-    const each = (f) => { for (let i = 0; i < count; i++) { const a = dmxIndex(fx, i); if (a >= 0) f(i, a); } };
-    if (!secs) { each((i, a) => { out[a] = dst[a]; }); continue; }
-    const x = info(fx);
-    const mine = new Set([...secs].flatMap((k) => x.own[k]));
-    const shared = new Set(x.shared), owned = new Set(x.own.flat());
+    const x = info(fx), count = x.section.length;
+    if (!secs) { for (let i = 0; i < count; i++) { const a = dmxIndex(fx, i); if (a >= 0) out[a] = dst[a]; } continue; }
     let was = 0, want = 0;
     for (const i of x.shared) { const a = dmxIndex(fx, i); if (a >= 0) { was = Math.max(was, out[a]); want = Math.max(want, dst[a]); } }
     const now = Math.max(was, want);
-    each((i, a) => {
-      if (shared.has(i)) { out[a] = Math.max(out[a], dst[a]); return; }
-      const take = mine.has(i) || (rest && !owned.has(i));
+    for (let i = 0; i < count; i++) {
+      const a = dmxIndex(fx, i);
+      if (a < 0) continue;
+      if (x.isShared[i]) { out[a] = Math.max(out[a], dst[a]); continue; }
+      const take = x.section[i] < 0 ? rest : secs.has(x.section[i]);
       if (take) out[a] = dst[a];
-      if (now <= 0 || !x.level.has(i)) return;
+      if (now <= 0 || !x.level[i]) continue;
       const k = (take ? want : was) / now;
-      if (k < 1) out[a] = x.flags.has(i) ? 255 - (255 - out[a]) * k : out[a] * k;
-    });
+      if (k < 1) out[a] = x.flags[i] ? 255 - (255 - out[a]) * k : out[a] * k;
+    }
   }
   return out;
 }

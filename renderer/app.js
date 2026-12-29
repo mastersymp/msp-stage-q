@@ -1089,7 +1089,7 @@ const liveSelection = () => pickOf(S.show.fixtures, S.liveSel || new Set(), S.li
 // A fixture mode sits on a channel the sections of a light bar usually share, so it can't be fired
 // on one section: leave those lights out of the pick.
 function modePick(b, sel) {
-  if (!sel || !b.ref.startsWith('mode:')) return sel;
+  if (!sel || !(b.ref || '').startsWith('mode:')) return sel; // a damaged show can hold a button with no ref
   const m = fixtureModes().get(modeKey(b.ref.slice(5)));
   const out = new Map([...sel].filter(([id, secs]) => !secs || (m && sectionHas(S.show.fixtures.find((f) => f.id === id), m.channels))));
   if (!out.size) toast(`"${buttonLabel(b)}" works on the whole light, not on single sections. Click All sections first.`);
