@@ -185,27 +185,33 @@ tr.t-light .c-type { color: var(--ch); } tr.t-stop .c-type { color: var(--danger
 .scene-head input[type=color] { width: 36px; height: 30px; padding: 0; border: none; background: none; }
 label.live { padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }
 label.live.on { background: #c62828; color: #fff; border-color: #c62828; }
-/* colour wheel for the ticked fixtures: red at the top, white in the middle */
-#colour-panel { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; padding: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
-.cw-wheel { position: relative; width: 148px; height: 148px; flex: none; border-radius: 50%; cursor: crosshair; touch-action: none; box-shadow: 0 0 0 2px var(--line);
+/* colour picker for the ticked fixtures: red at the top of the wheel, white in the middle. It stays put while the cards scroll. */
+#colour-panel { position: sticky; top: -12px; z-index: 5; flex: none; max-height: 60%; overflow: auto; display: flex; gap: 16px; align-items: center; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 14px -8px #0007; }
+#fixture-cards :is(input, select, button) { scroll-margin-top: 210px; } /* tabbing to one doesn't leave it behind the picker */
+.cw-wheel { position: relative; width: 116px; height: 116px; flex: none; border-radius: 50%; cursor: crosshair; touch-action: none; box-shadow: 0 0 0 2px var(--line);
   background: radial-gradient(closest-side, #fff, #fff0), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .cw-wheel:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+#colour-panel.no-wheel :is(.cw-wheel, .cw-now) { display: none; }
 #colour-panel.off .cw-wheel { opacity: .3; cursor: default; }
 .cw-dot { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1.5px #000a, 0 1px 4px #0008; pointer-events: none; }
-.cw-side { flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
+.cw-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.cw-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .cw-target .muted { font-weight: 400; }
 .cw-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.cw-now { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.cw-rgb { width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
 .cw-chip { width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--input); }
 .cw-hex { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace; }
-.cw-extras { gap: 6px 16px; } .cw-extras input[type=range] { width: 90px; }
+.cw-extras { gap: 4px 14px; } .cw-extras input[type=range] { width: 64px; } .cw-extras button { padding: 4px 10px; }
 .cw-secs { gap: 5px; }
 .cw-secs button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; }
+.cw-secs button.some { border: 1px dashed var(--acc); }
 .cw-secs button.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; background: var(--sel); }
 .cw-secs i { width: 12px; height: 12px; border-radius: 3px; background: var(--input); box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
 .fx-card .cw-secs { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: 8px; max-width: 420px; }
 .fx-card .cw-secs button:not(.link) { padding: 1px 6px; font-size: 11px; }
 .fx-card .cw-secs .link { font-size: 11px; }
 #fixture-cards { display: flex; flex-wrap: wrap; gap: 10px; }
+#fixture-cards.focus .fx-card { max-width: 100%; }
+#fixture-cards.focus .faders { flex-wrap: wrap; }
 .fx-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .fx-card.sel { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset; }
 .fx-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
@@ -896,6 +902,9 @@ tr.paused .prog .bar { opacity: .5; }
 .fxbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 14px 0; flex: none; }
 .fxchip { border-radius: 999px; padding: 3px 12px; font-size: 12px; white-space: nowrap; }
 .fxchip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.fxchip.none { opacity: .55; }
+.fxsecs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex-basis: 100%; }
+.fxchip.sec { min-width: 34px; padding: 3px 8px; text-align: center; }
 
 /* scene editor: which parameter you're changing, and taking one out */
 .fader { position: relative; }
@@ -1062,6 +1071,7 @@ body.performing #cuelist .chip.lt { display: none; } /* how many lighting marker
 .plot-dlg .model-note.differs { color: var(--text); font-weight: 600; }
 .plot-dlg .model-note:empty { display: none; }
 .plot-dlg .row-end { display: flex; justify-content: flex-end; gap: 8px; }
+#copy-looks label { flex: none; }
 #plot-progress progress { width: 100%; height: 10px; accent-color: var(--acc); }
 #plot-brief .brief { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 10px 14px; }
 #plot-brief .bad { border-left-color: var(--danger); }

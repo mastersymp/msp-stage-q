@@ -278,6 +278,38 @@ app.whenReady().then(async () => {
       await js(`(() => { const S = window.__msp.S; S.liveSel = new Set(); window.__msp.renderLive(); })()`);
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/live-per-fixture.png', img.toPNG()));
       check('picked fixtures take their own colour; changing one leaves the other', f1.join() === '255,0' && f2.join() === '0,255' && g1.join() === '0,255' && g2.join() === '0,255', JSON.stringify({ f1, f2, g1, g2 }));
+      // single sections of a light bar, picked by clicking in the strip above the buttons
+      await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); const chs = ['Dimmer', ...Array.from({ length: 4 }, () => ['Red', 'Green', 'Blue']).flat(), 'Strobe'];
+        m.mutate(() => { S.show.fixtures.push({ id: 'pix', name: 'Light bar', profile: 'library', address: 300, channels: chs, ranges: { 13: [[0, 9, 'Off'], [10, 255, 'Bar strobe']] }, model: { manufacturer: 'Test', name: 'Bar' }, stage: { x: 0.5, y: 0.3, shape: 'pixel' } });
+          const all = (c) => ({ pix: Object.fromEntries([255, ...c, ...c, ...c, ...c].map((v, i) => [i, v])) });
+          S.show.scenes.push({ id: 'pRed', name: 'Bar red', color: '#ff0000', values: all([255, 0, 0]) }, { id: 'pBlue', name: 'Bar blue', color: '#0000ff', values: all([0, 0, 255]) });
+          const mk = (id, ref, group, x) => ({ id, label: '', ref, color: '', mode: 'toggle', fade: 0, key: '', group, ...x });
+          S.show.live.buttons.push(mk('p1', 'pRed', 'pix', { col: 0, row: 3 }), mk('p2', 'pBlue', 'pix', { col: 2, row: 3 }), mk('p3', 'mode:Bar strobe', '', { col: 4, row: 3 })); });
+        m.renderLive(); })()`);
+      const strip = (sel) => js(`document.querySelector('#live-fx-bar ${sel}').click()`);
+      const press = (id) => js(`(() => { const el = document.querySelector('#live-grid [data-lb="${id}"]'); el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); window.dispatchEvent(new MouseEvent('mouseup')); })()`);
+      const bar4 = async () => { await sleep(250); const p = [...last.slice(299, 313)]; return p[0] + ':' + [0, 1, 2, 3].map((k) => { const [r, , b] = p.slice(1 + k * 3); return r === 255 ? 'R' : b === 255 ? 'B' : r + b ? '?' : '-'; }).join('') + ':' + p[13]; };
+      const got = {};
+      const none = await js(`document.querySelectorAll('#live-fx-bar [data-livesec]').length`);
+      await strip('[data-livefx="pix"]'); await strip('[data-livesec="1"]'); await press('p1'); got.dark = await bar4();
+      await strip('[data-livesec="all"]'); await press('p1'); got.whole = await bar4();
+      await strip('[data-livesec="1"]'); await strip('[data-livesec="3"]'); await press('p2'); got.two = await bar4();
+      // the panel is redrawn with the screen, which can lag behind the DMX on a busy computer
+      let says = ''; for (let i = 0; i < 30 && !/Bar blue/.test(says); i++) { if (i) await sleep(100); says = await js(`document.querySelector('#live-side').textContent`); }
+      const chip = await js(`document.querySelector('#live-fx-bar [data-livefx="pix"]').textContent`);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/live-sections.png', img.toPNG()));
+      await press('p3'); got.mode = await bar4(); const told = await js(`document.querySelector('#toast').textContent`);
+      // a button with nothing stored in it (a damaged show): a message, not an error
+      const noRef = await js(`(() => { const m = window.__msp, b = m.S.show.live.buttons.find((x) => x.id === 'p3'), ref = b.ref; delete b.ref; let err = ''; try { m.pressLive('p3'); } catch (e) { err = String(e); } b.ref = ref; return { err, told: document.querySelector('#toast').textContent }; })()`);
+      check('a Live button with nothing stored says so when a section is picked', !noRef.err && /nothing assigned/.test(noRef.told), JSON.stringify(noRef));
+      await strip('[data-livesec="3"]'); await press('p2'); got.off = await bar4(); // section 2 goes back to the show, 4 stays blue
+      await strip('[data-livesec="all"]'); await press('p3'); got.modeWhole = await bar4();
+      await strip('[data-livefx=""]'); const gone = await js(`document.querySelectorAll('#live-fx-bar [data-livesec]').length`);
+      await js(`window.__msp.releaseAllLive()`); got.after = await bar4();
+      check('Live buttons change single sections of a light bar and leave the rest', none === 0 && gone === 0 && got.dark === '255:-R--:0' && got.whole === '255:RRRR:0' && got.two === '255:RBRB:0' && got.off === '255:R-RB:0' && got.after === '0:----:0', JSON.stringify({ none, gone, got }));
+      check('Live says which sections a button is on', /Bar red \(.*Light bar · 1, 3/.test(says) && /Bar blue \(Light bar · 2, 4\)/.test(says) && chip === 'Light bar · 2, 4', JSON.stringify({ says: says.slice(0, 160), chip }));
+      check('a mode the sections share is not fired on one section, and says why', got.mode === got.two && /whole light/.test(told) && /:1\d\d$/.test(got.modeWhole), JSON.stringify({ got, told }));
+      await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => f.id !== 'pix'); S.show.scenes = S.show.scenes.filter((x) => !['pRed', 'pBlue'].includes(x.id)); S.show.live.buttons = S.show.live.buttons.filter((b) => !['p1', 'p2', 'p3'].includes(b.id)); }); m.renderLive(); })()`);
       await js(`(() => { const m = window.__msp, S = m.S; m.releaseAllLive(); m.mutate(() => { S.show.live.buttons = S.show.live.buttons.filter((b) => !['b7', 'b8'].includes(b.id)); S.show.live.touchExclusive = true; }); })()`);
       await sleep(300);
       // Button sizes: long names wrap onto two lines at every size, smaller sizes are shorter and closer together.
@@ -661,7 +693,7 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('.cw-secs [data-sec="1"]').click()`);
     await cwDrag([[0, 0]]); // the middle: white
     const sec = await cwVals();
-    check('picking a section colours only that section, white on its white LED', sec.cwbar[6] === 0 && sec.cwbar[9] === 255 && sec.cwbar[2] === 255 && sec.cwbar[5] === 0 && sec.fx1[1] === 255 && sec.fx1[2] === 0, JSON.stringify(sec));
+    check('picking a section colours only that section of the bar, white on its white LED, and the other ticked lights', sec.cwbar[6] <= 3 && sec.cwbar[9] === 255 && sec.cwbar[2] === 255 && sec.cwbar[5] === 0 && sec.fx1[1] >= 250 && sec.fx1[2] >= 250, JSON.stringify(sec));
     await js(`document.querySelector('.cw-secs [data-sec="all"]').click()`);
     const cwUi = await js(`(async () => {
       const hex = document.querySelector('.cw-hex'); hex.value = '#0000ff'; hex.dispatchEvent(new Event('change', { bubbles: true }));
@@ -690,6 +722,36 @@ app.whenReady().then(async () => {
     await sleep(150);
     const nud = await cwVals();
     check('arrow keys nudge the wheel and nothing else', nud.fx1[3] === 255 && nud.fx1[1] > 0 && nud.fx1[2] > 0 && (await js(`window.__msp.S.selectedCueId`)) === cueSel, JSON.stringify(nud.fx1));
+    // The picker stays in reach at the bottom of a long list of cards, and each bar keeps its own ticked sections.
+    const reach = await js(`(async () => { const m = window.__msp, S = m.S, ed = document.querySelector('#scene-editor'), $ = (q) => document.querySelector(q);
+      m.mutate(() => { S.show.fixtures.push({ ...S.show.fixtures.find((f) => f.id === 'cwbar'), id: 'cwbar2', name: 'Light bar 2', address: 260 }); }); m.renderSceneEditor();
+      const wait = () => new Promise((r) => setTimeout(r, 60)), click = async (q) => { $(q).click(); await wait(); };
+      const type = (q, v) => { const b = $(q); b.focus(); b.value = v; b.dispatchEvent(new Event('change', { bubbles: true })); return document.activeElement === b; };
+      const vals = () => JSON.parse(JSON.stringify(S.show.scenes.find((x) => x.id === 'cwtest').values));
+      if ($('.fx-card[data-fx="cwdim"] .fx-sel').checked) await click('.fx-card[data-fx="cwdim"] .fx-sel');
+      ed.scrollTop = ed.scrollHeight - ed.clientHeight - 100; await wait();
+      const top0 = ed.scrollTop, cardTop = () => $('.fx-card[data-fx="cwbar2"]').getBoundingClientRect().top, card0 = cardTop();
+      await click('.fx-card[data-fx="cwbar"] [data-sec="0"]'); await click('.fx-card[data-fx="cwbar2"] [data-sec="2"]');
+      const p = $('#colour-panel').getBoundingClientRect(), e = ed.getBoundingClientRect();
+      const inView = p.top >= e.top - 1 && p.bottom < e.bottom && $('.cw-wheel').contains(document.elementFromPoint(p.left + 60, p.top + p.height / 2));
+      const before = vals(), says = $('.cw-target').textContent, some = $('#colour-panel [data-sec="0"]').className, ticked = S.selectedFixtures.has('cwbar2'), undo = S.undo.length;
+      const kept = type('.cw-hex', '#102030') && type('.cw-rgb[data-c="0"]', '200') && type('.cw-rgb[data-c="1"]', '999');
+      const steps = S.undo.length - undo, hex = $('.cw-hex').value, rgb = [...document.querySelectorAll('.cw-rgb')].map((b) => b.value).join();
+      $('.cw-rgb[data-c="1"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+      const nudged = $('.cw-hex').value, after = vals(); type('.cw-rgb[data-c="2"]', 'x'); const bad = $('.cw-rgb[data-c="2"]').value;
+      await wait(); const moved = cardTop() - card0;
+      await click('#colour-panel [data-sec="1"]'); const both = $('.cw-target').textContent; await click('#colour-panel [data-sec="all"]'); const all = $('.cw-target').textContent;
+      // section 2 ticked on the first bar only: its Red fader leaves the other bar's other sections alone
+      await click('.fx-card[data-fx="cwbar"] [data-sec="1"]'); const v0 = vals().cwbar2, f = [...document.querySelectorAll('.fx-card[data-fx="cwbar"] .fader')].find((x) => x.offsetParent && x.dataset.name === 'Red').querySelector('input[type=range]');
+      f.value = 99; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); await wait();
+      const v1 = vals(), lone = { own: [2, 6, 10, 14].map((i) => v1.cwbar[i] === 99), other: [2, 6, 10, 14].map((i) => v1.cwbar2[i] !== v0[i]), six: v1.cwbar2[6] };
+      return { top0, moved, lone, inView, says, some, ticked, kept, steps, hex, rgb, nudged, bad, both, all, before, after }; })()`);
+    const same = (id, from, to) => { for (let i = from; i < to; i++) if (((reach.before[id] || {})[i]) !== ((reach.after[id] || {})[i])) return false; return true; };
+    check('the colour picker stays in view at the bottom of the cards, and says what it colours', reach.top0 > 100 && Math.abs(reach.moved) < 10 && reach.inView && reach.ticked
+      && /Light bar \(section 1\)/.test(reach.says) && /Light bar 2 \(section 3\)/.test(reach.says) && reach.some === 'some' && /Light bar \(sections 1, 2\).*Light bar 2 \(sections 2, 3\)/.test(reach.both) && !/section/.test(reach.all), JSON.stringify(reach));
+    check('a section ticked on one bar: its fader moves only that section on the other ticked bars', JSON.stringify(reach.lone) === JSON.stringify({ own: [false, true, false, false], other: [false, true, false, false], six: 99 }), JSON.stringify(reach.lone));
+    check('typed red, green and blue colour each bar\'s own ticked sections, and match the hex box', reach.kept && reach.steps === 3 && reach.hex === '#c8ff30' && reach.rgb === '200,255,48' && reach.nudged === '#c8f530' && reach.bad === '48'
+      && same('cwbar', 6, 18) && same('cwbar2', 2, 10) && same('cwbar2', 14, 18) && !same('cwbar', 2, 6) && !same('cwbar2', 10, 14) && reach.after.fx1[1] === 200 && reach.after.fx1[2] === 245 && reach.after.fx1[3] === 48, JSON.stringify(reach.after));
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/colour-wheel.png', img.toPNG()));
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^cw/.test(f.id)); S.show.scenes = S.show.scenes.filter((x) => x.id !== 'cwtest'); }); S.selectedFixtures.clear(); S.selectedSceneId = 'rtest'; m.renderAll(); document.querySelector('#tabs button[data-tab="show"]').click(); })()`);
     await sleep(150);
@@ -771,6 +833,68 @@ app.whenReady().then(async () => {
     })()`);
     check('3D view draws the rig and dragging a mover target aims it', !aim3d.failed && aim3d.items === aim3d.fixtures && aim3d.err < 0.3, JSON.stringify(aim3d));
     check('3D backdrop takes the colour of the light on it', !!aim3d.spill && aim3d.spill[0] > 0.005 && aim3d.spill[0] > aim3d.spill[2] * 1.5, JSON.stringify(aim3d.spill));
+    // Clicking a light on the preview shows just that light, with only the controls it has. Dragging still aims.
+    const pick = await js(`(async () => {
+      const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      m.mutate(() => {
+        S.show.fixtures.push({ id: 'pkbar', name: 'Pick bar', profile: 'custom', address: 200, channels: ['Dimmer', ...Array(4).fill(['Red', 'Green', 'Blue']).flat()], stage: { x: 0.2, y: 0.6, shape: 'bar' } });
+        S.show.fixtures.push({ id: 'pkdim', name: 'Pick dimmer', profile: 'dimmer', address: 240, stage: { x: 0.8, y: 0.6, shape: 'par' } });
+        S.show.fixtures.push({ id: 'pkrelay', name: 'Pick relay', profile: 'custom', address: 250, channels: ['Relay'], stage: { x: 0.8, y: 0.45, shape: 'par' } });
+        S.show.fixtures.find((f) => f.id === 'fx3').stage = { x: 0.5, y: 0.3, shape: 'moverbeam' };
+      }, { render: false });
+      S.selectedFixtures.clear(); m.renderSceneEditor(); await wait(300);
+      const look = () => JSON.stringify(S.show.scenes.find((x) => x.id === 'aim').values), fx = (id) => S.show.fixtures.find((f) => f.id === id);
+      const press = (c, x, y, { dx = 0, shift = false } = {}) => {
+        const mk = (type, to, x1) => to.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x1, clientY: y, button: 0, shiftKey: shift }));
+        mk('mousedown', c, x); if (dx) mk('mousemove', window, x + dx); mk('mouseup', window, x + dx);
+      };
+      const at2 = (x, y, o) => { const c = $('#fx-stage'), r = c.getBoundingClientRect(); press(c, r.left + x * r.width + (o?.off || 0), r.top + y * r.height, o); };
+      const on2 = (id, o) => at2(fx(id).stage.x, fx(id).stage.y, o);
+      const seen = (q) => !!$(q) && $(q).offsetParent !== null;
+      const state = () => ({ cards: [...document.querySelectorAll('.fx-card')].map((c) => c.dataset.fx).join(), wheel: seen('.cw-wheel'), dimmer: seen('#sel-int'), sections: seen('#colour-panel .cw-secs'), pad: seen('.pos-pad'), rm: [...document.querySelectorAll('[data-rm]')].map((b) => b.dataset.rm).join() });
+      const n = S.show.fixtures.length, look0 = look(), undo0 = S.undo.length, out = { n };
+      on2('fx3', { dx: 2 }); out.mover = state(); // a shaky click
+      on2('pkbar', { off: 20 }); out.bar = state(); // near the end of the bar
+      on2('pkdim'); out.dim = state();
+      on2('pkrelay'); out.relay = state();
+      out.still = look() === look0 && S.undo.length === undo0;
+      on2('pkbar', { shift: true }); out.two = state().cards;
+      on2('pkbar', { shift: true }); out.one = state().cards;
+      $('#fx-show-all').click(); out.back = document.querySelectorAll('.fx-card').length; out.kept = [...S.selectedFixtures].join();
+      on2('fx3'); at2(0.5, 0.75); out.empty = [document.querySelectorAll('.fx-card').length, S.selectedFixtures.size];
+      on2('fx3', { dx: 60 }); out.dragged = look() !== look0 && S.undo.length === undo0 + 1 && S.selectedFixtures.size === 0;
+      const look1 = look();
+      m.fxDual.set('3d'); await wait(600);
+      const v3 = m.fxDual.v3, c3 = $('#fx-stage-3d'), r3 = c3.getBoundingClientRect();
+      const on3 = (id, o) => { const v = v3.items.get(id).head.position.clone().project(v3.camera); press(c3, r3.left + (v.x * 0.5 + 0.5) * r3.width, r3.top + (0.5 - v.y * 0.5) * r3.height, o); };
+      const cam = JSON.stringify(v3.cam);
+      on3('fx3', { dx: 2 }); out.mover3 = state().cards; on3('pkdim', { dx: 2 }); out.dim3 = state().cards;
+      out.still3 = look() === look1 && JSON.stringify(v3.cam) === cam;
+      m.fxDual.set('2d'); await wait(200);
+      return out;
+    })()`);
+    check('clicking a light on the preview shows only it, with only the controls it has', pick.mover.cards === 'fx3' && pick.mover.pad && pick.mover.wheel && /position/.test(pick.mover.rm)
+      && pick.bar.cards === 'pkbar' && pick.bar.sections && !pick.bar.pad && pick.bar.rm === 'colour,dimmer,all'
+      && pick.dim.cards === 'pkdim' && !pick.dim.wheel && pick.dim.dimmer && pick.dim.rm === 'dimmer,all' && pick.relay.cards === 'pkrelay' && !pick.relay.wheel && !pick.relay.dimmer && pick.relay.rm === 'all', JSON.stringify(pick));
+    check('a click leaves the look and the aim alone, in 2D and 3D; a drag still aims', pick.still && pick.dragged && pick.still3 && pick.mover3 === 'fx3' && pick.dim3 === 'pkdim', JSON.stringify(pick));
+    check('Shift-click adds a light, and All lights or empty stage brings every card back', pick.two === 'pkbar,pkrelay' && pick.one === 'pkrelay' && pick.back === pick.n && pick.kept === 'pkrelay' && pick.empty[0] === pick.n && pick.empty[1] === 0, JSON.stringify(pick));
+    await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^pk/.test(f.id)); }); S.selectedFixtures.clear(); m.renderSceneEditor(); })()`);
+    // + New copies the selected look, and changing the copy leaves the original alone. Undo takes it away.
+    const fresh = await js(`(() => {
+      const m = window.__msp, S = m.S, n = S.show.scenes.length, was = S.selectedSceneId;
+      const src = S.show.scenes.find((x) => x.id === was), before = JSON.stringify(src.values);
+      document.querySelector('#scene-new').click();
+      const sc = S.show.scenes[S.show.scenes.length - 1], out = { added: S.show.scenes.length - n, picked: S.selectedSceneId === sc.id && sc.id !== was, name: sc.name, same: JSON.stringify(sc.values) === before, some: before.length > 2 };
+      document.querySelector('#scene-clear').click();
+      out.cleared = Object.keys(S.show.scenes.find((x) => x.id === sc.id).values).length;
+      out.kept = JSON.stringify(S.show.scenes.find((x) => x.id === was).values) === before;
+      m.undo(); m.undo(); out.undone = S.show.scenes.length === n;
+      S.selectedSceneId = null; m.renderAll(); document.querySelector('#scene-new').click();
+      out.none = JSON.stringify(S.show.scenes[S.show.scenes.length - 1].values);
+      m.undo(); S.selectedSceneId = was; m.renderAll();
+      return out;
+    })()`);
+    check('+ New starts from the selected look and leaves that one alone', fresh.added === 1 && fresh.picked && /^Look /.test(fresh.name) && fresh.same && fresh.some && fresh.cleared === 0 && fresh.kept && fresh.undone && fresh.none === '{}', JSON.stringify(fresh));
     // A bar with its own colour per section: 3D shows each one, first section on the left, hung or on the floor.
     const bar3d = await js(`(async () => {
       const { Stage3D } = await import('./stage3d.js');
@@ -1811,6 +1935,55 @@ app.whenReady().then(async () => {
       check('damaged colours in a plot are left out, and the stage still draws', esc.drew === true && /^#[0-9a-f]{6}$/i.test(esc.wall) && /^#[0-9a-f]{6}$/i.test(esc.floor), JSON.stringify(esc));
       fs.unlinkSync(file);
       dialog.showOpenDialog = realOpen; dialog.showMessageBox = realBox;
+      await js(`window.__msp.S.dirty = false`);
+    }
+    // Patch → "Copy looks from…": a new light joins what an existing one is in; Live lights it; one Undo; save and reopen.
+    {
+      const setup = await js(`(async () => { const m = window.__msp, wait = (n) => new Promise((r) => setTimeout(r, n)); for (let i = 0; i < 100 && document.querySelector('.plot-dlg'); i++) await wait(50);
+        if (m.S.blackout) document.querySelector('#blackout-btn').click();
+        const par = (id, address, more) => ({ id, name: id, profile: 'drgb', address, ...more });
+        m.loadShowData({ format: 'msp-show', version: 1, cues: [{ id: 'song', type: 'audio', number: '1', name: 'Song', notes: '', file: '', volumeDb: 0, fadeIn: 0, fadeOut: 0, start: 0, end: null, events: [{ id: 'ev', time: 1, fade: 0, sceneId: 'cl1' }], lightAuto: [{ id: 'ln', target: 'fx:Old', param: 'bright', points: [{ t: 0, v: 1 }] }] }],
+          fixtures: [par('Old', 1), par('Other', 11), { id: 'New', name: 'New', profile: 'rgbw', address: 21 }],
+          scenes: [{ id: 'cl1', name: 'Red', color: '#ff0000', values: { Old: { 0: 128, 1: 255, 2: 0, 3: 0 }, Other: { 0: 9 } } }, { id: 'cl2', name: 'Not Old', color: '#00ff00', values: { Other: { 0: 50 } } }],
+          chases: [{ id: 'ch', name: 'Run', color: '#f39c12', steps: [], bpm: 120, beatsPerStep: 1, fade: 0, mode: 'loop', change: 'both', lights: [{ fx: 'Old' }, { fx: 'Other' }], grid: [['#ff0000', null], [null, '#ff0000']], pattern: 'each', colors: ['#ff0000'], hi: 1, lo: 0 }],
+          effects: [{ id: 'ef', name: 'Fade', type: 'rainbow', color: '#9b59b6', fixtures: ['Old'], bpm: 120, beats: 4, useTempo: false, colors: ['#ff0000', '#0000ff'], spread: 1, depth: 1, duty: 0.5, dimmerFull: true }], live: { bpm: 120, columns: 6, buttons: [{ id: 'clb', ref: 'cl1', label: 'Red', mode: 'toggle' }] }, settings: {}, stage: {} }, null);
+        document.querySelector('#tabs [data-tab="patch"]').click(); await wait(300);
+        window.__was = JSON.stringify(m.S.show); window.__undo = m.S.undo.length;
+        document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); await wait(300);
+        const d = document.querySelector('#copy-looks'); return { from: d.querySelector('#copy-from').value, says: d.querySelector('#copy-says').textContent, same: JSON.stringify(m.S.show) === window.__was }; })()`);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/copy-looks.png', img.toPNG()));
+      check('copy looks: says what the light will join before anything changes', setup.from === 'Old' && setup.same && /New joins 1 look, 1 chase and 1 effect/.test(setup.says) && /1 song has automation for Old alone/.test(setup.says), JSON.stringify(setup));
+      const cancelled = await js(`(async () => { const m = window.__msp, wait = (n) => new Promise((r) => setTimeout(r, n)); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); const calm = !m.S.blackout; document.querySelector('#copy-looks [value=""]').click(); await wait(100); return calm && !document.querySelector('#copy-looks') && JSON.stringify(m.S.show) === window.__was && m.S.undo.length === window.__undo; })()`);
+      check('copy looks: Esc does not panic, and Cancel changes nothing', cancelled);
+      const copied = await js(`(async () => { const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n));
+        document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); document.querySelector('#copy-go').click(); await wait(200);
+        const now = JSON.stringify(S.show), steps = S.undo.length - window.__undo, x = JSON.parse(now); const mine = { look: x.scenes[0].values.New, lights: x.chases[0].lights.length, col: x.chases[0].grid.map((r) => r[2]), fx: [...x.effects[0].fixtures] };
+        delete x.scenes[0].values.New; x.chases[0].lights.pop(); x.chases[0].grid.forEach((r) => r.pop()); x.chases[0].pattern = 'each'; x.effects[0].fixtures.pop();
+        m.pressLive('clb'); await wait(2500); const lit = [...m.computeLook()].slice(20, 24); m.releaseAllLive(); await wait(300);
+        m.undo(); const undone = JSON.stringify(S.show) === window.__was; m.redo(); const redone = JSON.stringify(S.show) === now;
+        return { mine, rest: JSON.stringify(x) === window.__was, steps, lit, undone, redone, now }; })()`);
+      const clFile = path.join(tmp, 'Copied.stageq');
+      await js(`(async () => { const m = window.__msp; m.S.filePath = ${JSON.stringify(clFile)}; await m.onMenu('save'); })()`);
+      for (let i = 0; i < 50 && !fs.existsSync(clFile); i++) await sleep(100);
+      await sleep(300);
+      copied.back = await js(`(() => { const S = window.__msp.S, now = ${JSON.stringify(copied.now)}; window.__msp.loadShowData(${fs.readFileSync(clFile, 'utf8')}, null); return JSON.stringify(['scenes', 'chases', 'effects', 'cues', 'fixtures'].map((k) => S.show[k])) === JSON.stringify(['scenes', 'chases', 'effects', 'cues', 'fixtures'].map((k) => JSON.parse(now)[k])); })()`);
+      delete copied.now;
+      check('copy looks: only the new light changes, as one Undo, and it comes back after reopening', copied.rest && copied.steps === 1 && copied.undone && copied.redone && copied.back && JSON.stringify(copied.mine) === JSON.stringify({ look: { 0: 128, 1: 0, 2: 0, 3: 0 }, lights: 3, col: ['#ff0000', null], fx: ['Old', 'New'] }), JSON.stringify(copied));
+      check('copy looks: a Live button now lights the new light', copied.lit.join() === '128,0,0,0', JSON.stringify(copied.lit));
+      // Another show opened from outside while the window is up closes it; after an Undo, Copy does nothing.
+      const clOther = path.join(tmp, 'Other.stageq');
+      fs.writeFileSync(clOther, fs.readFileSync(clFile)); // the same light ids, so a stale window could really copy
+      await js(`(async () => { const m = window.__msp; m.S.dirty = false; m.mutate(() => { m.S.show.scenes[0].values.New = { 0: 5 }; }); document.querySelector('#tabs [data-tab="patch"]').click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); })()`);
+      const keyed = await js(`(() => { const n = window.__msp.S.undo.length; for (const k of [{ ctrlKey: true }, { metaKey: true }]) document.querySelector('#copy-from').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', bubbles: true, cancelable: true, ...k })); const held = window.__msp.S.undo.length === n; window.__msp.undo(); return held; })()`);
+      const stale = await js(`(async () => { const m = window.__msp, was = JSON.stringify(m.S.show), n = m.S.undo.length, d = document.querySelector('#copy-looks'); document.querySelector('#copy-go').click(); await new Promise((r) => setTimeout(r, 200)); return { open: !!d, undone: m.S.redo.length === 1, same: JSON.stringify(m.S.show) === was && m.S.undo.length === n, gone: !document.querySelector('#copy-looks'), says: document.querySelector('#toast').textContent }; })()`);
+      check('copy looks: the Undo keys wait while the window is open, and after an Undo behind it Copy changes nothing and says so', keyed && stale.open && stale.undone && stale.same && stale.gone && /nothing was copied/.test(stale.says), JSON.stringify(stale));
+      await js(`(() => { window.__msp.S.dirty = false; document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); })()`);
+      const clUp = await js(`!!document.querySelector('#copy-looks')`);
+      app.emit('open-file', { preventDefault() {} }, clOther);
+      for (let i = 0; i < 50 && (await js(`window.__msp.S.filePath`)) !== clOther; i++) await sleep(100);
+      await sleep(300);
+      const swapped = await js(`({ file: window.__msp.S.filePath, gone: !document.querySelector('#copy-looks'), dirty: window.__msp.S.dirty, undo: window.__msp.S.undo.length })`);
+      check('copy looks: opening another show closes the window and leaves that show alone', clUp && swapped.file === clOther && swapped.gone && !swapped.dirty && swapped.undo === 0, JSON.stringify(swapped));
       await js(`window.__msp.S.dirty = false`);
     }
     check('no renderer errors', logs.length === 0, logs.join(' | '));

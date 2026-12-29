@@ -4,7 +4,7 @@
 // its ring) to aim it; drag empty space to orbit, right-drag / Shift-drag to pan,
 // scroll to zoom, double-click to reset the view.
 import * as T from './vendor/three.min.js';
-import { fixtureLight, sectionLights, sectionGroups, sectionCount, DEFAULT_STAGE } from './stage.js';
+import { fixtureLight, sectionLights, sectionGroups, sectionCount, DEFAULT_STAGE, pressMoved, addsToPick } from './stage.js';
 import { trussEnds, trussCentre } from './truss.js';
 import { fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, mountOf, panTiltDegrees, isMover } from './aim.js';
 import { setOf, setId, backWallZ, polyBox, houseFloor } from './stage-set.js';
@@ -195,12 +195,14 @@ function trisGeometry(t) {
 }
 
 export class Stage3D {
-  constructor(canvas, { editable = false, onSelect, onMove, onAim, key = '' } = {}) {
+  constructor(canvas, { editable = false, onSelect, onMove, onAim, onPick, key = '' } = {}) {
     this.canvas = canvas;
     this.editable = editable;
     this.onSelect = onSelect;
     this.onMove = onMove;
     this.onAim = onAim;
+    this.onPick = onPick; // as in StageView
+    this.press = null;
     this.key = key;
     this.selectedId = null;
     this.selected = new Set();
@@ -215,7 +217,7 @@ export class Stage3D {
     window.addEventListener('mouseup', (e) => this.up(e));
     canvas.addEventListener('mousemove', (e) => this.hover(e));
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.cam.r = Math.max(2, Math.min(80, this.cam.r * Math.exp(e.deltaY * 0.0012))); this.saveCam(); }, { passive: false });
-    canvas.addEventListener('dblclick', (e) => { if (!this.pick(e)) { this.cam = this.defaultCam(); this.saveCam(); } });
+    canvas.addEventListener('dblclick', (e) => { if (!(this.onPick ? this.lightAt(e) : this.pick(e))) { this.cam = this.defaultCam(); this.saveCam(); } });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -892,6 +894,23 @@ export class Stage3D {
     return { fx: h.object.userData.fx, ring: !!h.object.userData.ring };
   }
 
+  // The light a click means: the body under the pointer, else the nearest body within a few pixels
+  // (they are small from the audience), else a mover by its target ring.
+  lightAt(e) {
+    const p = this.pick(e);
+    if (p && !p.ring) return p.fx;
+    if (!this.camera) return null;
+    const r = this.canvas.getBoundingClientRect(), v = new T.Vector3();
+    let best = null, bd = 14;
+    for (const it of this.items.values()) {
+      v.copy(it.head.position).project(this.camera);
+      if (v.z > 1) continue; // behind the camera
+      const d = Math.hypot(r.left + (v.x * 0.5 + 0.5) * r.width - e.clientX, r.top + (0.5 - v.y * 0.5) * r.height - e.clientY);
+      if (d < bd) { bd = d; best = it.fx; }
+    }
+    return best || (p && p.fx);
+  }
+
   // Stage point (metres) under the pointer: the floor or the back wall, whichever it meets first.
   surfacePoint(e) {
     const S = stageSize(this.stage || DEFAULT_STAGE);
@@ -913,6 +932,7 @@ export class Stage3D {
   hover(e) {
     if (this.ptr || this.aimDrag || !this.camera) return;
     const p = this.pick(e);
+    if (this.onPick && !(p && p.ring) && this.lightAt(e)) { this.canvas.style.cursor = 'pointer'; return; }
     const aimable = p && this.onAim && this.aimInfo && this.aimInfo.has(p.fx.id);
     this.canvas.style.cursor = aimable ? 'crosshair' : p && this.editable ? 'grab' : '';
   }
@@ -921,7 +941,11 @@ export class Stage3D {
     if (!this.camera) return;
     e.preventDefault();
     const p = e.button === 0 && !e.shiftKey ? this.pick(e) : null;
-    if (p && this.onAim && this.aimInfo && this.aimInfo.has(p.fx.id)) {
+    const aimable = !!(p && this.onAim && this.aimInfo && this.aimInfo.has(p.fx.id));
+    if (this.onPick && e.button === 0) {
+      this.press = { cx: e.clientX, cy: e.clientY, fx: this.lightAt(e), aim: aimable ? p.fx : null, add: addsToPick(e) };
+      if (aimable) return;
+    } else if (aimable) {
       this.aimDrag = { fx: p.fx };
       this.readout = p.fx.id;
       const t = this.surfacePoint(e);
@@ -945,6 +969,12 @@ export class Stage3D {
   }
 
   move(e) {
+    if (this.press) {
+      if (!pressMoved(this.press, e)) return;
+      const { aim } = this.press;
+      this.press = null;
+      if (aim) { this.aimDrag = { fx: aim }; this.readout = aim.id; this.onAim(aim, null, 'start'); }
+    }
     if (this.aimDrag) { const t = this.surfacePoint(e); if (t) this.onAim(this.aimDrag.fx, t, 'move'); return; }
     if (this.fxDrag) {
       // slide the fixture over the stage at its own height (sets its depth, which the 2D view can't)
@@ -991,6 +1021,7 @@ export class Stage3D {
   }
 
   up() {
+    if (this.press) { const { fx, add } = this.press; this.press = null; this.ptr = null; this.onPick(fx, add); return; }
     if (this.aimDrag) { const fx = this.aimDrag.fx; this.aimDrag = null; this.onAim(fx, null, 'end'); return; }
     if (this.fxDrag) {
       const d = this.fxDrag; this.fxDrag = null;

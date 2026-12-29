@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('msp', {
   readFile: (p) => ipcRenderer.invoke('file:read', p),
   loadPeaks: (p) => ipcRenderer.invoke('peaks:load', p),
   savePeaks: (p, peaks) => ipcRenderer.invoke('peaks:save', p, peaks),
+  checkNetwork: (files) => ipcRenderer.invoke('network:check', files),
   fileExists: (p) => ipcRenderer.invoke('file:exists', p),
   openShow: () => ipcRenderer.invoke('show:open'),
   openShowPath: (p) => ipcRenderer.invoke('show:open-path', p),
@@ -66,6 +67,10 @@ contextBridge.exposeInMainWorld('msp', {
   onRemoteClients: (fn) => ipcRenderer.on('remote:clients', (_e, clients, change) => fn(clients, change)),
   onMenu: (fn) => ipcRenderer.on('menu', (_e, cmd) => fn(cmd)),
   pathForFile: (file) => {
-    try { return webUtils.getPathForFile(file); } catch { return ''; }
+    try {
+      const p = webUtils.getPathForFile(file);
+      if (p) ipcRenderer.send('network:picked', p); // dropped here by the person (src/network-files.js)
+      return p;
+    } catch { return ''; }
   },
 });

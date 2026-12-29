@@ -14,6 +14,7 @@ const bugReport = require('./src/bug-report');
 const { UsageCount } = require('./src/usage-count');
 const { RemoteServer } = require('./src/remote-server');
 const { RecentShows, checkShow } = require('./src/recent-shows');
+const { NetworkFiles, serverOf, isForeignUrl, showName } = require('./src/network-files');
 const QRCode = require('qrcode');
 const os = require('os');
 
@@ -182,20 +183,43 @@ ipcMain.handle('dialog:open-audio', async () => {
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Audio', extensions: ['wav', 'aif', 'aiff', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'caf'] }],
   });
-  return r.canceled ? [] : r.filePaths;
+  if (r.canceled) return [];
+  netFiles.trust(...r.filePaths);
+  return r.filePaths;
 });
 
+// Songs on another computer (src/network-files.js). Everything that touches a path from a show asks this first.
+const netFiles = new NetworkFiles(path.join(app.getPath('userData'), 'network-computers.json'), {
+  known: async () => (await recent.load()).map((e) => e.path),
+  ask: async (servers) => {
+    const names = servers.map(showName);
+    const one = names.length === 1;
+    const r = await dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Connect', "Don't Connect"], defaultId: 1, cancelId: 1, noLink: true,
+      message: one ? `This show has songs on another computer, "${names[0]}". Connect to it?` : 'This show has songs on other computers. Connect to them?',
+      detail: `${one ? '' : `${names.map((n) => `"${n}"`).join('\n')}\n\n`}Connecting can send your Windows sign-in to ${one ? 'that computer' : 'those computers'}. Only connect if you know ${one ? 'it, such as your own network drive' : 'them all, such as your own network drives'}.\n\nIf you don't connect, those songs show as missing and everything else in the show works. StageQ asks again the next time you open it.`,
+    });
+    log('info', 'show', `songs on another computer: ${r.response === 0 ? 'connected' : 'not connected'}`);
+    return r.response === 0;
+  },
+});
+ipcMain.handle('network:check', (_e, files) => netFiles.check(Array.isArray(files) ? files : []));
+ipcMain.on('network:picked', (_e, file) => { netFiles.trust(file); });
+const mayRead = async (p) => { if (!(await netFiles.allowed(p))) throw new Error('This file is on another computer that StageQ is not connected to.'); };
+
 ipcMain.handle('file:read', async (_e, filePath) => {
+  await mayRead(filePath);
   const buf = await fs.readFile(filePath);
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 });
 
 // Waveform cache (see src/peak-cache.js).
 const peakDir = () => path.join(app.getPath('userData'), 'waveforms');
-ipcMain.handle('peaks:load', (_e, p) => peakCache.load(peakDir(), p));
-ipcMain.handle('peaks:save', (_e, p, peaks) => peakCache.save(peakDir(), p, peaks).catch(() => false));
+ipcMain.handle('peaks:load', async (_e, p) => ((await netFiles.allowed(p)) ? peakCache.load(peakDir(), p) : null));
+ipcMain.handle('peaks:save', async (_e, p, peaks) => ((await netFiles.allowed(p)) ? peakCache.save(peakDir(), p, peaks).catch(() => false) : false));
 
 ipcMain.handle('file:exists', async (_e, filePath) => {
+  if (!(await netFiles.allowed(filePath))) return false;
   try { await fs.access(filePath); return true; } catch { return false; }
 });
 
@@ -203,6 +227,7 @@ ipcMain.handle('file:exists', async (_e, filePath) => {
 
 const recent = new RecentShows(path.join(app.getPath('userData'), 'recent-shows.json'));
 async function rememberShow(file, data) {
+  netFiles.trust(file);
   try { await recent.add(file, data); app.addRecentDocument(file); buildMenu(); } catch (e) { log('warn', 'show', `recent list: ${e.message || e}`); }
 }
 
@@ -217,7 +242,8 @@ async function readShowFile(file) {
   let data;
   try { data = JSON.parse(text); } catch { return { error: 'not-a-show' }; }
   if (!data || data.format !== 'msp-show') return { error: 'not-a-show' };
-  const relinked = await showFolder.relinkFromFolder(data, path.dirname(file)).catch(() => 0);
+  netFiles.trust(file); // the person opened it there, so its songs can be there too
+  const relinked = await showFolder.relinkFromFolder(data, path.dirname(file), { allowed: (p) => netFiles.allowed(p) }).catch(() => 0);
   return { path: file, data, relinked };
 }
 
@@ -339,7 +365,7 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
   if (data.audioFolder) {
     audio = await showFolder.collectAudio(data, path.dirname(target), (done, total, name) => {
       toWindow('show:copy-progress', { done, total, name, moving: moveAudio });
-    }, { move: moveAudio });
+    }, { move: moveAudio, allowed: (p) => netFiles.allowed(p) });
     audio.moved = moveAudio;
     showFolder.applyMap(data, audio.map);
     if (audio.copied || audio.missing.length) log('info', 'show', `audio folder: ${audio.copied} ${moveAudio ? 'moved' : 'copied'}, ${audio.reused} already there, ${audio.missing.length} missing`);
@@ -529,7 +555,7 @@ ipcMain.handle('usage:off', () => usage.off());
 
 ipcMain.on('dmx:frame', (_e, data) => dmx.setFrame(data));
 
-ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('shell:reveal', async (_e, p) => { if (await netFiles.allowed(p)) shell.showItemInFolder(p); });
 
 // Only our own download page / repo can be opened from the renderer.
 // Donation links (PayPal), shown under Help → Support StageQ.
@@ -644,6 +670,11 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(ALLOWED_PERMISSIONS.has(permission));
   });
+  // The window itself never fetches anything from another computer either (a picture or colour in a show could name one).
+  if (netFiles.on) {
+    const own = serverOf(__dirname);
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (d, cb) => cb({ cancel: isForeignUrl(d.url, own) }));
+  }
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   app.setAboutPanelOptions({
     applicationName: 'MSP StageQ',
