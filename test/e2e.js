@@ -589,7 +589,7 @@ app.whenReady().then(async () => {
     // ---- Fixture library
     await js(`document.querySelector('#tabs button[data-tab="patch"]').click()`);
     await sleep(600);
-    const libAll = await js(`(() => { const s = document.querySelector('#lib-results'), o = s.options;
+    const libAll = await js(`(() => { const s = document.querySelector('#lib-results'), o = [...s.options].filter((x) => !x.disabled);
       s.scrollTop = s.scrollHeight; const last = o[o.length - 1], r = last.getBoundingClientRect(), b = s.getBoundingClientRect();
       return { rows: o.length, count: document.querySelector('#lib-count').textContent, last: last.textContent, seen: r.height > 0 && r.top >= b.top && r.bottom <= b.bottom + 1 }; })()`);
     await sleep(600);
@@ -690,28 +690,69 @@ app.whenReady().then(async () => {
       const at = () => S.show.fixtures.filter((f) => f.id.startsWith('cm')).map((f) => f.channels.join('|')), lines = () => S.show.cues.find((c) => c.id === 'cmcue').lightAuto.map((l) => l.param).join();
       $('#ce-save').click(); out.saved = at(); out.lines = lines();
       m.undo(); out.undone = [at()[0], lines()];
-      // Add fixtures, Custom: the same menu for each channel
-      $('#tabs button[data-tab="patch"]').click(); pick($('#fx-profile'), 'custom'); const n = S.show.fixtures.length;
-      $('#fx-add').click(); out.refused = S.show.fixtures.length === n && /Choose what the channels do/.test($('#toast').textContent);
-      const cu = () => [...document.querySelectorAll('#custom-picker .ce-name')];
-      pick(cu()[0], 'Dimmer'); for (const c of ['Red', 'Strobe', 'Green']) { $('#cu-add').click(); pick(cu().at(-1), c); }
-      document.querySelectorAll('[data-act="cu-del"]')[2].click(); $('#cu-add').click();
-      $('#custom-picker').scrollIntoView({ block: 'center' }); await wait(200);
-      return out;
-    })()`));
-    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/custom-menu.png', img.toPNG()));
-    Object.assign(cm, await js(`(() => {
-      const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q);
-      $('#fx-count').value = 1; $('#fx-add').click(); const added = S.show.fixtures.at(-1).channels.join('|');
-      const p = $('#fx-profile'); p.value = 'library'; p.dispatchEvent(new Event('change', { bubbles: true }));
       m.loadShowData(JSON.parse(window.__cmWas), S.filePath); delete window.__cmWas; m.mutate(() => {}); // as it was
-      return { added };
+      return out;
     })()`));
     check('channel menu: names already in a show stay exactly as they are until changed', cm.untouched && cm.boxes.join('|') === 'Dimer| rde|Rde 2|Not named (Ch 4)|Gobo <1>|Zom', JSON.stringify(cm));
     check('channel menu: picking names fixes Blackout, and a typed name says what StageQ makes of it', cm.warn && cm.warnGone && cm.focus && /won't treat this as brightness or colour/.test(cm.typed), JSON.stringify(cm));
     check('channel menu: automation follows the new names, the window says what cannot, and one Undo takes it back', /2 automation lines will follow/.test(cm.follow) && /will stop working.*Zom in "Menu song"/.test(cm.lost)
       && cm.saved.every((x) => x === 'Dimmer|Red|Rde 2|Gren|Gobo <1>|Zoom') && cm.lines === 'Zoom,Dimmer' && cm.undone.join() === 'Dimer| rde|Rde 2|Ch 4|Gobo <1>|Zom,Zom,Dimer', JSON.stringify(cm));
-    check('channel menu: a new Custom light is built from the same menu', cm.refused && cm.added === 'Dimmer|Red|Green|Ch 4', JSON.stringify(cm));
+    // Light profiles: a light set up once, with its modes, is there to add again. Patched lights are copies.
+    const profFile = path.join(app.getPath('userData'), 'user-profiles.json');
+    const profs = () => (fs.existsSync(profFile) ? JSON.parse(fs.readFileSync(profFile, 'utf8')).lights : []);
+    const pf = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const last = () => S.show.fixtures.at(-1);
+      window.__pfWas = JSON.stringify(S.show);
+      $('#tabs button[data-tab="patch"]').click(); await wait(300);
+      pick($('#fx-profile'), 'custom'); await wait(100); out.opens = !!$('#profile-dlg') && $('#fx-profile').value !== 'custom';
+      type($('#pf-brand'), 'Budget'); out.needs = $('#pf-save').disabled && $('#pf-says').textContent; type($('#pf-model'), 'Par <54>');
+      ['Dimmer', 'Red', 'Green', 'Strobe', 'Blue'].forEach((n, i) => { if (i) $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), n); });
+      type($$('#profile-dlg .ce-ranges')[3], '0-7 No flash\\n8-255 Strobe'); $('[data-pfd="4"]').click();
+      $('#pf-add-mode').click(); $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), 'Blue'); type($$('#profile-dlg .ce-ranges')[0], '');
+      $('[data-pfm="0"]').click(); $('[data-pfm="1"]').click(); out.tabs = $$('#pf-modes [data-pfm]').map((b) => b.textContent + (b.className ? '*' : '')).join();
+      await wait(200); return out;
+    })()`);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/profile.png', img.toPNG()));
+    Object.assign(pf, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      const last = () => S.show.fixtures.at(-1);
+      $('#pf-save').click(); await wait(400);
+      out.ready = [$('#lib-results optgroup').label, $('#lib-results').selectedOptions[0].textContent, $('#lib-mode').value].join('|');
+      $('#fx-count').value = 1; $('#fx-add').click(); out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
+      $('#patch-panel').scrollTop = 0; return out;
+    })()`));
+    pf.file = profs();
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/user-profiles.png', img.toPNG()));
+    Object.assign(pf, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const last = () => S.show.fixtures.at(-1), ask = window.confirm; let asked = 0; window.confirm = () => { asked++; return true; };
+      $('[data-act="pf-edit"]').click(); pick($$('#profile-dlg .ce-name')[0], 'Master'); $('#pf-save').click(); await wait(400);
+      out.kept = last().channels[0]; $('#fx-count').value = 1; $('#fx-add').click(); out.fresh = last().channels[0]; await wait(200);
+      $('[data-act="pf-copy"]').click(); out.copy = $('#pf-model').value; type($('#pf-model'), 'Par <54>'); out.clash = $('#pf-save').disabled && $('#pf-says').textContent;
+      $('#profile-dlg').dispatchEvent(new Event('cancel', { cancelable: true })); await wait(50); out.closed = !$('#profile-dlg') && asked === 1;
+      // a light that's already patched, with its value ranges
+      $('#patch-panel tr[data-fx="fx1"] [data-act="edit-ch"]').click(); $('#ce-profile').click(); await wait(100); type($('#pf-model'), 'From the rig'); $('#pf-save').click(); await wait(400); out.open = !!$('#ch-editor');
+      return new Promise((done) => { window.__pfAsk = ask; done(out); });
+    })()`));
+    pf.rig = profs().find((f) => f.n === 'From the rig');
+    Object.assign(pf, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q);
+      for (const n of ['Par <54>', 'From the rig']) { const o = [...document.querySelectorAll('#lib-results option')].find((x) => x.textContent.endsWith(n)), l = $('#lib-results'); l.value = o.value; l.dispatchEvent(new Event('change', { bubbles: true })); $('[data-act="pf-remove"]').click(); await wait(400); }
+      window.confirm = window.__pfAsk; const still = S.show.fixtures.at(-1).channels.length;
+      m.loadShowData(JSON.parse(window.__pfWas), S.filePath); delete window.__pfWas; m.mutate(() => {});
+      return { still };
+    })()`));
+    pf.left = profs().filter((f) => f.k.startsWith('mine/')).length;
+    check('light profiles: made in one window, with modes and value ranges, and saved outside the app', pf.opens && /Type the model/.test(pf.needs) && pf.tabs === '4-channel,5-channel*'
+      && pf.file[0].n === 'Par <54>' && JSON.stringify(pf.file[0].modes.map((x) => x.c.join())) === '["Dimmer,Red,Green,Strobe","Dimmer,Red,Green,Strobe,Blue"]', JSON.stringify(pf));
+    check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|1' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
+    check('light profiles: changing or removing one leaves patched lights alone', pf.kept === 'Dimmer' && pf.fresh === 'Master' && pf.still === 5 && pf.left === 0, JSON.stringify(pf));
+    check('light profiles: a copy needs its own name, and closing asks first', pf.copy === 'Par <54> copy' && /already have/.test(pf.clash) && pf.closed, JSON.stringify(pf));
+    check('light profiles: a patched light can be saved as one, with its value ranges', pf.open && pf.rig.modes[0].c.join() === 'Dimmer,Red,Green,Blue' && /Strobe slow to fast/.test(JSON.stringify(pf.rig.rt)), JSON.stringify(pf));
     // Colour wheel: drag it to colour the ticked fixtures; sections of a light bar; folded colour faders.
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => {
       S.show.fixtures.push({ id: 'cwbar', name: 'Light bar', profile: 'custom', address: 200, channels: ['Dimmer', 'Strobe', ...Array(4).fill(['Red', 'Green', 'Blue', 'White']).flat()] });

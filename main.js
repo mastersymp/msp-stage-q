@@ -14,6 +14,7 @@ const bugReport = require('./src/bug-report');
 const { UsageCount } = require('./src/usage-count');
 const { RemoteServer } = require('./src/remote-server');
 const { RecentShows, checkShow } = require('./src/recent-shows');
+const { UserProfiles } = require('./src/user-profiles');
 const { NetworkFiles, serverOf, isForeignUrl, showName } = require('./src/network-files');
 const QRCode = require('qrcode');
 const os = require('os');
@@ -380,6 +381,10 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
 
 // Lighting templates (renderer/rig-template.js): the patch, stage and looks on their own.
 // Saved as .stageqlx; templates from 1.13.0 and earlier are .stageqlights and still open.
+const profiles = new UserProfiles(path.join(app.getPath('userData'), 'user-profiles.json'), log);
+ipcMain.handle('profiles:load', () => profiles.load());
+ipcMain.handle('profiles:save', (_e, lights) => profiles.save(lights));
+
 ipcMain.handle('rig:save', async (_e, { data, name }) => {
   const r = await dialog.showSaveDialog(win, {
     title: 'Save lighting template',
