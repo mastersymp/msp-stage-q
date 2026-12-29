@@ -14,6 +14,7 @@ const bugReport = require('./src/bug-report');
 const { UsageCount } = require('./src/usage-count');
 const { RemoteServer } = require('./src/remote-server');
 const { RecentShows, checkShow } = require('./src/recent-shows');
+const { NetworkFiles, serverOf, isForeignUrl, showName } = require('./src/network-files');
 const QRCode = require('qrcode');
 const os = require('os');
 
@@ -46,6 +47,8 @@ function dmxLogLine(st) {
 const dmx = new DmxRig();
 let win = null;
 const IS_STORE = store.isStore(app.isPackaged);
+// The test version (tools/test-version.js) is a separate app beside StageQ: it never updates or counts itself.
+const IS_TEST = app.getName() === 'MSP StageQ Test';
 const openStoreUpdates = () => shell.openExternal(store.UPDATES_URL);
 
 function createWindow() {
@@ -55,7 +58,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#0e0e0b',
-    title: 'MSP StageQ',
+    title: IS_TEST ? 'MSP StageQ Test' : 'MSP StageQ',
     icon: path.join(__dirname, 'renderer', 'brand', 'icon-256.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -63,7 +66,7 @@ function createWindow() {
       nodeIntegration: false,
       // A show must keep running (audio + DMX) when the window is in the background.
       backgroundThrottling: false,
-      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`, ...(IS_STORE ? ['--msp-store'] : [])],
+      additionalArguments: [`--msp-version=${app.getVersion()}`, `--msp-stable=${channels.stable}`, ...(IS_STORE ? ['--msp-store'] : []), ...(IS_TEST ? ['--msp-test'] : [])],
     },
   });
   // The window only ever shows StageQ itself; web links open in the browser (shell:open-external).
@@ -83,18 +86,21 @@ function createWindow() {
   });
 }
 
-function sendMenu(cmd) { if (win) win.webContents.send('menu', cmd); }
+// Everything that tells the window something goes through here. StageQ keeps running for a moment
+// after its window has closed (letting go of DMX, phones disconnecting), and writing to it then throws.
+function toWindow(channel, ...args) { if (win && !win.isDestroyed()) win.webContents.send(channel, ...args); }
+function sendMenu(cmd) { toWindow('menu', cmd); }
 
 // File → Open Recent: the same list as the start screen.
 function recentMenu() {
   const items = recent.items.slice(0, 15).map((e) => ({
     label: e.name, sublabel: path.dirname(e.path),
-    click: () => { if (win) win.webContents.send('show:open-recent', e.path); },
+    click: () => { toWindow('show:open-recent', e.path); },
   }));
   return [
     ...(items.length ? items : [{ label: 'No recent shows', enabled: false }]),
     { type: 'separator' },
-    { label: 'Clear Menu', enabled: items.length > 0, click: async () => { await recent.clear().catch(() => {}); buildMenu(); if (win) win.webContents.send('recent:changed'); } },
+    { label: 'Clear Menu', enabled: items.length > 0, click: async () => { await recent.clear().catch(() => {}); buildMenu(); toWindow('recent:changed'); } },
   ];
 }
 
@@ -127,6 +133,7 @@ function buildMenu() {
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => sendMenu('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => sendMenu('save-as') },
         { type: 'separator' },
+        { label: 'Open StageM Plot…', click: () => sendMenu('open-plot') },
         { label: 'Save Lighting Template…', click: () => sendMenu('save-rig') },
         { label: 'Load Lighting Template…', click: () => sendMenu('load-rig') },
         { label: 'New Show from Lighting Template…', click: () => sendMenu('new-from-rig') },
@@ -176,20 +183,43 @@ ipcMain.handle('dialog:open-audio', async () => {
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Audio', extensions: ['wav', 'aif', 'aiff', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'caf'] }],
   });
-  return r.canceled ? [] : r.filePaths;
+  if (r.canceled) return [];
+  netFiles.trust(...r.filePaths);
+  return r.filePaths;
 });
 
+// Songs on another computer (src/network-files.js). Everything that touches a path from a show asks this first.
+const netFiles = new NetworkFiles(path.join(app.getPath('userData'), 'network-computers.json'), {
+  known: async () => (await recent.load()).map((e) => e.path),
+  ask: async (servers) => {
+    const names = servers.map(showName);
+    const one = names.length === 1;
+    const r = await dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Connect', "Don't Connect"], defaultId: 1, cancelId: 1, noLink: true,
+      message: one ? `This show has songs on another computer, "${names[0]}". Connect to it?` : 'This show has songs on other computers. Connect to them?',
+      detail: `${one ? '' : `${names.map((n) => `"${n}"`).join('\n')}\n\n`}Connecting can send your Windows sign-in to ${one ? 'that computer' : 'those computers'}. Only connect if you know ${one ? 'it, such as your own network drive' : 'them all, such as your own network drives'}.\n\nIf you don't connect, those songs show as missing and everything else in the show works. StageQ asks again the next time you open it.`,
+    });
+    log('info', 'show', `songs on another computer: ${r.response === 0 ? 'connected' : 'not connected'}`);
+    return r.response === 0;
+  },
+});
+ipcMain.handle('network:check', (_e, files) => netFiles.check(Array.isArray(files) ? files : []));
+ipcMain.on('network:picked', (_e, file) => { netFiles.trust(file); });
+const mayRead = async (p) => { if (!(await netFiles.allowed(p))) throw new Error('This file is on another computer that StageQ is not connected to.'); };
+
 ipcMain.handle('file:read', async (_e, filePath) => {
+  await mayRead(filePath);
   const buf = await fs.readFile(filePath);
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 });
 
 // Waveform cache (see src/peak-cache.js).
 const peakDir = () => path.join(app.getPath('userData'), 'waveforms');
-ipcMain.handle('peaks:load', (_e, p) => peakCache.load(peakDir(), p));
-ipcMain.handle('peaks:save', (_e, p, peaks) => peakCache.save(peakDir(), p, peaks).catch(() => false));
+ipcMain.handle('peaks:load', async (_e, p) => ((await netFiles.allowed(p)) ? peakCache.load(peakDir(), p) : null));
+ipcMain.handle('peaks:save', async (_e, p, peaks) => ((await netFiles.allowed(p)) ? peakCache.save(peakDir(), p, peaks).catch(() => false) : false));
 
 ipcMain.handle('file:exists', async (_e, filePath) => {
+  if (!(await netFiles.allowed(filePath))) return false;
   try { await fs.access(filePath); return true; } catch { return false; }
 });
 
@@ -197,6 +227,7 @@ ipcMain.handle('file:exists', async (_e, filePath) => {
 
 const recent = new RecentShows(path.join(app.getPath('userData'), 'recent-shows.json'));
 async function rememberShow(file, data) {
+  netFiles.trust(file);
   try { await recent.add(file, data); app.addRecentDocument(file); buildMenu(); } catch (e) { log('warn', 'show', `recent list: ${e.message || e}`); }
 }
 
@@ -211,7 +242,8 @@ async function readShowFile(file) {
   let data;
   try { data = JSON.parse(text); } catch { return { error: 'not-a-show' }; }
   if (!data || data.format !== 'msp-show') return { error: 'not-a-show' };
-  const relinked = await showFolder.relinkFromFolder(data, path.dirname(file)).catch(() => 0);
+  netFiles.trust(file); // the person opened it there, so its songs can be there too
+  const relinked = await showFolder.relinkFromFolder(data, path.dirname(file), { allowed: (p) => netFiles.allowed(p) }).catch(() => 0);
   return { path: file, data, relinked };
 }
 
@@ -263,7 +295,7 @@ ipcMain.handle('recent:clear', async () => { await recent.clear(); buildMenu(); 
 const showArg = (args) => args.slice(1).find((a) => /\.(stageq|mspshow)$/i.test(a) && !a.startsWith('-')) || null;
 let launchFile = process.platform === 'win32' || process.platform === 'linux' ? showArg(process.argv) : null;
 function openFromOutside(file) {
-  if (win && !win.isDestroyed() && win.__booted) win.webContents.send('show:open-recent', file);
+  if (win && !win.isDestroyed() && win.__booted) toWindow('show:open-recent', file);
   else launchFile = file;
 }
 app.on('open-file', (e, file) => { e.preventDefault(); openFromOutside(file); });
@@ -332,8 +364,8 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
   let audio = null;
   if (data.audioFolder) {
     audio = await showFolder.collectAudio(data, path.dirname(target), (done, total, name) => {
-      if (win && !win.isDestroyed()) win.webContents.send('show:copy-progress', { done, total, name, moving: moveAudio });
-    }, { move: moveAudio });
+      toWindow('show:copy-progress', { done, total, name, moving: moveAudio });
+    }, { move: moveAudio, allowed: (p) => netFiles.allowed(p) });
     audio.moved = moveAudio;
     showFolder.applyMap(data, audio.map);
     if (audio.copied || audio.missing.length) log('info', 'show', `audio folder: ${audio.copied} ${moveAudio ? 'moved' : 'copied'}, ${audio.reused} already there, ${audio.missing.length} missing`);
@@ -363,19 +395,27 @@ ipcMain.handle('rig:save', async (_e, { data, name }) => {
   return { path: r.filePath };
 });
 
-ipcMain.handle('rig:open', async () => {
+const MAX_RIG_BYTES = 60e6; // a big plot with a photo is 1 or 2 MB
+ipcMain.handle('rig:open', async (_e, plot) => {
   const r = await dialog.showOpenDialog(win, {
-    title: 'Load lighting template',
+    title: plot ? 'Open a StageM plot' : 'Load lighting template',
     properties: ['openFile'],
-    filters: [{ name: 'MSP StageQ lighting template', extensions: ['stageqlx', 'stageqlights', 'json'] }],
+    filters: [{ name: plot ? 'StageQ file from MSP StageM' : 'MSP StageQ lighting template', extensions: ['stageqlx', 'stageqlights', 'json'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
   let data;
-  try { data = JSON.parse(await fs.readFile(r.filePaths[0], 'utf8')); } catch { data = null; }
+  try {
+    if ((await fs.stat(r.filePaths[0])).size > MAX_RIG_BYTES) return { path: r.filePaths[0], data: null, error: 'This file is too big to be a plot or a lighting template.' };
+    data = JSON.parse(await fs.readFile(r.filePaths[0], 'utf8'));
+  } catch { data = null; }
   return { path: r.filePaths[0], data };
 });
 
-ipcMain.handle('rig:confirm-replace', async (_e, { name, what }) => {
+ipcMain.handle('rig:confirm-replace', async (_e, { name, what, plotDetail }) => {
+  if (plotDetail) {
+    const p = await dialog.showMessageBox(win, { type: 'question', buttons: ['Open Plot', 'Cancel'], defaultId: 0, cancelId: 1, message: `Open the StageM plot "${name}" in this show?`, detail: plotDetail });
+    return p.response === 0;
+  }
   const r = await dialog.showMessageBox(win, {
     type: 'question', buttons: ['Load Template', 'Cancel'], defaultId: 0, cancelId: 1,
     message: `Load "${name}" into this show?`,
@@ -446,13 +486,13 @@ ipcMain.handle('dmx:disconnect', () => { log('info', 'dmx', 'disconnected by han
 // Notice a USB interface being unplugged / plugged back in, and reconnect by itself.
 dmx.startWatch((st) => {
   log(st.connected ? 'info' : 'warn', 'dmx', st.connected ? `${dmxLogLine(st)} (reconnected)` : dmxLogLine(st));
-  if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', st);
+  toWindow('dmx:status-changed', st);
 });
 
 // Windows can take a while to tell an interface's name: show it when it comes in.
 DmxOutputManager.namesFound = async () => {
   const st = await dmx.updateNames();
-  if (win && !win.isDestroyed()) win.webContents.send('dmx:status-changed', { ...st, newNames: true });
+  toWindow('dmx:status-changed', { ...st, newNames: true });
 };
 
 // ---------- Log + bug reports ----------
@@ -501,6 +541,7 @@ ipcMain.handle('bug:copy', (_e, report) => { clipboard.writeText(String(report |
 // ---------- Counting computers that use StageQ (src/usage-count.js) ----------
 // Only the installed app counts. While developing / testing, MSP_USAGE_URL can point at a local test server.
 function usageUrl() {
+  if (IS_TEST) return '';
   const dev = !app.isPackaged && process.env.MSP_USAGE_URL;
   const url = app.isPackaged ? bugReport.BUG_REPORT_URL : dev;
   return bugReport.isAllowedUrl(url, { allowLocal: !!dev }) ? url : '';
@@ -514,7 +555,7 @@ ipcMain.handle('usage:off', () => usage.off());
 
 ipcMain.on('dmx:frame', (_e, data) => dmx.setFrame(data));
 
-ipcMain.handle('shell:reveal', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('shell:reveal', async (_e, p) => { if (await netFiles.allowed(p)) shell.showItemInFolder(p); });
 
 // Only our own download page / repo can be opened from the renderer.
 // Donation links (PayPal), shown under Help → Support StageQ.
@@ -561,6 +602,7 @@ ipcMain.handle('backup:dir', () => backupDir());
 ipcMain.handle('update:open-store', () => IS_STORE && openStoreUpdates());
 ipcMain.handle('update:latest', async (_e, beta) => {
   if (IS_STORE) return { error: 'The Microsoft Store updates this version.' };
+  if (IS_TEST) return { error: 'The test version does not update.' };
   try {
     const { release, stable, newest } = await updater.findRelease(net, !!beta);
     return { tag_name: release.tag_name, html_url: release.html_url, prerelease: !!release.prerelease, stable: stable.tag_name, newestBeta: newest && newest.prerelease ? { tag_name: newest.tag_name, html_url: newest.html_url } : null };
@@ -573,6 +615,7 @@ ipcMain.handle('backup:reveal', () => shell.openPath(store.realPath(backupDir())
 let updating = false;
 ipcMain.handle('update:install', async (e, beta) => {
   if (IS_STORE) return { error: 'The Microsoft Store updates this version.' };
+  if (IS_TEST) return { error: 'The test version does not update.' };
   if (updating) return { error: 'An update is already downloading.' };
   updating = true;
   try {
@@ -597,8 +640,8 @@ const remote = new RemoteServer({
   dir: path.join(__dirname, 'remote'),
   stageDir: path.join(__dirname, 'renderer'),
   log: (level, msg) => log(level, 'remote', msg),
-  onCommand: (cmd, from) => { if (win) win.webContents.send('remote:cmd', cmd, from); },
-  onClients: (clients, change) => { if (win) win.webContents.send('remote:clients', clients, change || null); },
+  onCommand: (cmd, from, id) => { toWindow('remote:cmd', cmd, from, id); },
+  onClients: (clients, change) => { toWindow('remote:clients', clients, change || null); },
 });
 let remoteAddr = ''; // address the QR code uses (picked in Settings)
 async function remoteStatus() {
@@ -627,6 +670,11 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(ALLOWED_PERMISSIONS.has(permission));
   });
+  // The window itself never fetches anything from another computer either (a picture or colour in a show could name one).
+  if (netFiles.on) {
+    const own = serverOf(__dirname);
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (d, cb) => cb({ cancel: isForeignUrl(d.url, own) }));
+  }
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   app.setAboutPanelOptions({
     applicationName: 'MSP StageQ',

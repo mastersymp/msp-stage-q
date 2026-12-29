@@ -78,7 +78,7 @@ function lanAddresses() {
 }
 
 // StageQ's own stage drawing code, served to the remote so its stage view matches StageQ exactly.
-const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js']);
+const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js', 'set-front.js', 'stage-set.js']);
 
 const randomPin = () => String(crypto.randomInt(10000000, 100000000)); // 8 numbers
 
@@ -107,6 +107,7 @@ class RemoteServer {
     this.pin = '';
     this.state = null; // last JSON string from the show
     this.fails = new Map(); // ip -> { n, until }
+    this.joined = 0; // counts remotes, to tell apart two with the same name
     this.error = '';
   }
 
@@ -165,7 +166,9 @@ class RemoteServer {
   async stop() {
     clearInterval(this.ping);
     if (this.wss) { for (const ws of this.wss.clients) ws.terminate(); this.wss.close(); }
-    if (this.http) await new Promise((r) => this.http.close(() => r()));
+    // Cut every connection too: close() alone waits for ones that never send anything (browsers open
+    // spare ones) or never finish, so the remote would never turn off.
+    if (this.http) await new Promise((r) => { this.http.close(() => r()); this.http.closeAllConnections(); });
     const had = this.running;
     this.http = null; this.wss = null; this.port = 0;
     if (had) { this.log('info', 'remote off'); this.onClients(this.clients()); }
@@ -177,7 +180,7 @@ class RemoteServer {
     if (p.includes('\0')) { res.writeHead(400); res.end(); return; }
     if (p === '/' || p === '') p = '/index.html';
     let file;
-    const m = /^\/stage\/([a-z0-9]+\.js)$/.exec(p);
+    const m = /^\/stage\/([a-z0-9-]+\.js)$/.exec(p);
     if (m) {
       if (!this.stageDir || !STAGE_FILES.has(m[1]) || req.method !== 'GET') { res.writeHead(404); res.end(); return; }
       file = path.join(this.stageDir, m[1]);
@@ -220,6 +223,7 @@ class RemoteServer {
         clearTimeout(timer);
         ws.authed = true;
         ws.deviceName = String(msg.name || 'Remote').slice(0, 40);
+        ws.remoteId = ++this.joined;
         send({ t: 'welcome' });
         if (this.state) send(this.state);
         if (this.stage) send(this.stage);
@@ -230,12 +234,12 @@ class RemoteServer {
       }
       if (msg.t === 'cmd') {
         const c = cleanCommand(msg);
-        if (c) this.onCommand(c, ws.deviceName);
+        if (c) this.onCommand(c, ws.deviceName, ws.remoteId);
       }
     });
     ws.on('close', () => {
       clearTimeout(timer);
-      if (ws.authed) { this.log('info', `remote left: ${ws.deviceName}`); this.onClients(this.clients(), { left: ws.deviceName }); }
+      if (ws.authed) { this.log('info', `remote left: ${ws.deviceName}`); this.onClients(this.clients(), { left: ws.deviceName, id: ws.remoteId }); }
     });
     ws.on('error', () => {});
   }

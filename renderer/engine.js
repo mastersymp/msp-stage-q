@@ -25,6 +25,7 @@ export const PROFILES = {
   custom: { name: 'Custom', channels: [] },
   library: { name: 'Fixture library', channels: [] },
 };
+Object.setPrototypeOf(PROFILES, null); // a damaged file's profile "constructor" is then just an unknown one
 
 // Display name for a fixture's type.
 export function fixtureTypeName(fx) {

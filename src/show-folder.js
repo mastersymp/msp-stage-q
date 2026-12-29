@@ -21,7 +21,7 @@ async function statOrNull(p) {
 const sameFile = (a, b) => a && b && a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < 2000;
 
 function audioFiles(show) {
-  return [...new Set((show?.cues || []).filter((c) => c && c.type === 'audio' && c.file).map((c) => c.file))];
+  return [...new Set((show?.cues || []).filter((c) => c && c.type === 'audio' && c.file && typeof c.file === 'string').map((c) => c.file))];
 }
 
 // Copy every audio file the show uses into `<showDir>/Audio`. Files already in that folder
@@ -29,8 +29,9 @@ function audioFiles(show) {
 // with the same file name get "Name (2).wav". Returns { map: {oldPath: newPath}, copied,
 // reused, missing: [paths] }. `onProgress(done, total, name)` is called before each copy.
 // With { move: true } each song is moved instead (its original is gone afterwards); a song
-// that already has an identical copy in the folder keeps its original.
-async function collectAudio(show, showDir, onProgress, { move = false } = {}) {
+// that already has an identical copy in the folder keeps its original. `allowed(path)` says whether
+// a song may be looked at (see network-files.js); one that may not counts as missing.
+async function collectAudio(show, showDir, onProgress, { move = false, allowed = async () => true } = {}) {
   const audioDir = path.join(showDir, AUDIO_DIR);
   const files = audioFiles(show);
   const map = {}; const missing = [];
@@ -40,7 +41,7 @@ async function collectAudio(show, showDir, onProgress, { move = false } = {}) {
   if (todo.length) await fs.mkdir(audioDir, { recursive: true });
   for (let i = 0; i < todo.length; i++) {
     const src = todo[i];
-    const st = await statOrNull(src);
+    const st = (await allowed(src)) ? await statOrNull(src) : null;
     if (!st || !st.isFile()) { missing.push(src); continue; }
     const ext = path.extname(src), stem = path.basename(src, ext);
     let dest = null;
@@ -85,13 +86,13 @@ function applyMap(show, map) {
 // When a show folder has moved (another computer, another drive), its cues still point at
 // the old place. Find each missing song in `<showDir>/Audio` by file name and point the cue
 // there. Returns the number of cues fixed.
-async function relinkFromFolder(show, showDir) {
+async function relinkFromFolder(show, showDir, { allowed = async () => true } = {}) {
   if (!show || !show.audioFolder || !showDir) return 0;
   const audioDir = path.join(showDir, AUDIO_DIR);
   let fixed = 0;
   for (const c of show.cues || []) {
     if (!c || c.type !== 'audio' || !c.file) continue;
-    if (await statOrNull(c.file)) continue;
+    if ((await allowed(c.file)) && (await statOrNull(c.file))) continue;
     const name = String(c.file).split(/[\\/]/).pop();
     const cand = path.join(audioDir, name);
     if (name && (await statOrNull(cand))) { c.file = cand; fixed++; }

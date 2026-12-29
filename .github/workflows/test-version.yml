@@ -1,0 +1,46 @@
+name: Test version
+
+# Builds "MSP StageQ Test", which installs beside StageQ, for a pull request with the label
+# "test version". It only makes files to download from the run: nothing is released.
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: contains(github.event.pull_request.labels.*.name, 'test version')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same Mac app on four runner pools, as in build.yml: GitHub often cancels Mac jobs for lack of
+          # capacity, so use whichever finishes.
+          - { os: macos-latest, flags: --mac --x64 --arm64, name: mac-1 }
+          - { os: macos-15, flags: --mac --x64 --arm64, name: mac-2 }
+          - { os: macos-15-intel, flags: --mac --x64 --arm64, name: mac-3 }
+          - { os: macos-26-intel, flags: --mac --x64 --arm64, name: mac-4 }
+          - { os: windows-latest, flags: --win --x64, name: windows }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:test -- ${{ matrix.flags }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CSC_FOR_PULL_REQUEST: 'true'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: stageq-test-${{ matrix.name }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+          if-no-files-found: error

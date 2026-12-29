@@ -1,7 +1,7 @@
 // The stage views only keep drawing every frame when the look moves by itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stageAnimates } from '../renderer/stage.js';
+import { stageAnimates, stackNames } from '../renderer/stage.js';
 
 const frame = (vals) => { const f = new Uint8Array(512); for (const [i, v] of Object.entries(vals)) f[i] = v; return f; };
 const par = { id: 'p', name: 'Par', profile: 'drgb', address: 1, stage: { x: 0.5, y: 0.1, shape: 'par' } };
@@ -24,4 +24,11 @@ test('lasers, derbies and hazers animate when on', () => {
 
 test('fixtures not on the stage are ignored', () => {
   assert.equal(stageAnimates([{ ...par, stage: null }], frame({ 0: 255 })), false);
+});
+
+test('names of lights that line up from the front are stacked, not printed over each other', () => {
+  const at = (x, y) => ({ x, y, w: 30 }), ys = (list) => stackNames(list).map((n) => n.y);
+  assert.deepEqual(ys([at(50, 100), at(50, 100), at(52, 100), at(200, 100)]), [100, 88, 76, 100]);
+  assert.deepEqual(ys([at(50, 100), at(75, 100), at(100, 100)]), [100, 88, 100], 'a tight row uses two lines');
+  assert.deepEqual(ys([at(50, 12), at(50, 12)]), [12, 12], 'never off the top');
 });

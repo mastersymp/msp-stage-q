@@ -50,5 +50,8 @@ later. It counts computers, not people, and only ones that are online with the c
 - **Limits:** the script accepts at most 30 reports an hour in total and 5 an hour from one
   computer, and refuses very large reports. A free Google account can send about 100 emails a day.
   The sheet keeps every report even if email runs out.
+- **StageM's reports:** the same script and web address also take problem reports from MSP StageM. They
+  go to their own **StageM reports** tab and are emailed too, with their own limits (20 an hour in
+  total, 5 an hour from one browser), so they don't use up StageQ's.
 - **Junk:** the token stops casual junk but isn't secret (StageQ is public). If junk gets through,
   change `APP_TOKEN` in the script and `BUG_REPORT_TOKEN` in StageQ together.

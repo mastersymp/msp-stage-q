@@ -8,11 +8,13 @@ contextBridge.exposeInMainWorld('msp', {
   version: verArg ? verArg.split('=')[1] : '',
   stableVersion: stableArg ? stableArg.split('=')[1] : '', // the stable version when this one was built
   store: process.argv.includes('--msp-store'), // the Microsoft Store version
+  test: process.argv.includes('--msp-test'), // the separate test version
   openStoreUpdates: () => ipcRenderer.invoke('update:open-store'),
   openAudioDialog: () => ipcRenderer.invoke('dialog:open-audio'),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
   loadPeaks: (p) => ipcRenderer.invoke('peaks:load', p),
   savePeaks: (p, peaks) => ipcRenderer.invoke('peaks:save', p, peaks),
+  checkNetwork: (files) => ipcRenderer.invoke('network:check', files),
   fileExists: (p) => ipcRenderer.invoke('file:exists', p),
   openShow: () => ipcRenderer.invoke('show:open'),
   openShowPath: (p) => ipcRenderer.invoke('show:open-path', p),
@@ -27,8 +29,8 @@ contextBridge.exposeInMainWorld('msp', {
   saveShow: (filePath, data, saveAs) => ipcRenderer.invoke('show:save', { filePath, data, saveAs }),
   onCopyProgress: (fn) => ipcRenderer.on('show:copy-progress', (_e, p) => fn(p)),
   saveRig: (data, name) => ipcRenderer.invoke('rig:save', { data, name }),
-  openRig: () => ipcRenderer.invoke('rig:open'),
-  confirmRigReplace: (name, what) => ipcRenderer.invoke('rig:confirm-replace', { name, what }),
+  openRig: (plot) => ipcRenderer.invoke('rig:open', !!plot),
+  confirmRigReplace: (name, what, plotDetail) => ipcRenderer.invoke('rig:confirm-replace', { name, what, plotDetail }),
   confirmDiscard: () => ipcRenderer.invoke('show:confirm-discard'),
   confirmRealLights: (what) => ipcRenderer.invoke('show:confirm-real-lights', what),
   confirmStop: () => ipcRenderer.invoke('show:confirm-stop'),
@@ -61,10 +63,14 @@ contextBridge.exposeInMainWorld('msp', {
   remoteStop: () => ipcRenderer.invoke('remote:stop'),
   remoteStatus: (addr) => ipcRenderer.invoke('remote:status', addr),
   remoteState: (json, kind) => ipcRenderer.send('remote:state', json, kind),
-  onRemoteCmd: (fn) => ipcRenderer.on('remote:cmd', (_e, cmd, from) => fn(cmd, from)),
+  onRemoteCmd: (fn) => ipcRenderer.on('remote:cmd', (_e, cmd, from, id) => fn(cmd, from, id)),
   onRemoteClients: (fn) => ipcRenderer.on('remote:clients', (_e, clients, change) => fn(clients, change)),
   onMenu: (fn) => ipcRenderer.on('menu', (_e, cmd) => fn(cmd)),
   pathForFile: (file) => {
-    try { return webUtils.getPathForFile(file); } catch { return ''; }
+    try {
+      const p = webUtils.getPathForFile(file);
+      if (p) ipcRenderer.send('network:picked', p); // dropped here by the person (src/network-files.js)
+      return p;
+    } catch { return ''; }
   },
 });

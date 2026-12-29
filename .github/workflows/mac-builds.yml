@@ -1,0 +1,28 @@
+name: Evening Mac builds
+
+# Builds the open pull requests for Mac when GitHub has Macs free (see tools/mac-builds.js).
+# 5:45 PM, 8:15 PM, 11:15 PM and 2:15 AM in Jamaica. The later ones pick up new changes and
+# anything that still has no Mac build. GitHub can start these late.
+on:
+  schedule:
+    - cron: '45 22 * * *'
+    - cron: '15 1,4,7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write # to start the builds
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: node tools/mac-builds.js
+        env:
+          GH_TOKEN: ${{ github.token }}

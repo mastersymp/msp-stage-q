@@ -2,7 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
+const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const WebSocket = require('ws');
 const { RemoteServer, cleanCommand } = require('../src/remote-server');
 
@@ -136,6 +138,16 @@ test('serves StageQ stage drawing files to the remote, and nothing else from the
   assert.strictEqual(ok.code, 200);
   assert.match(ok.type, /javascript/);
   assert.match(ok.body, /export class StageView/);
+  // Everything the drawing code imports is served too, or the remote's stage stays blank.
+  const todo = ['stage.js'], seen = new Set();
+  while (todo.length) {
+    const f = todo.pop(); if (seen.has(f)) continue;
+    seen.add(f);
+    assert.strictEqual((await get(`/stage/${f}`)).code, 200, `${f} is not served to the remote`);
+    const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
+    for (const m of src.matchAll(/^(?:import|export)[^;]*?from '\.\/([^']+)'/gm)) todo.push(m[1]);
+  }
+  assert.ok(seen.size > 5);
   assert.strictEqual((await get('/stage/app.js')).code, 404);
   assert.strictEqual((await get('/stage/..%2Fmain.js')).code, 404);
   await srv.stop();
@@ -152,6 +164,23 @@ test('new remotes get the last stage and frame', async () => {
   await new Promise((resolve) => { ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', pin: '1234' }))); ws.on('message', (m) => { got.push(JSON.parse(String(m)).t); if (got.length === 4) resolve(); }); });
   assert.deepStrictEqual(got, ['welcome', 'state', 'stage', 'frame']);
   ws.close();
+  await srv.stop();
+});
+
+test('tells two phones with the same name apart, when they press and when they leave', async () => {
+  const seen = [];
+  const srv = new RemoteServer({ dir, onCommand: (c, from, id) => seen.push([c.cmd, from, id]), onClients: (_list, ch) => { if (ch && ch.left) seen.push(['left', ch.left, ch.id]); } });
+  await srv.start({ port: 0, pin: '24681357' });
+  const phones = [client(srv.port), client(srv.port)];
+  for (const p of phones) { await p.opened; p.send({ t: 'hello', pin: '24681357', name: 'Android phone' }); await p.next((m) => m.t === 'welcome'); }
+  for (const p of phones) { p.send({ t: 'cmd', cmd: 'livePress', id: 'b1' }); await new Promise((r) => setTimeout(r, 50)); }
+  phones[0].ws.terminate();
+  await new Promise((r) => setTimeout(r, 100));
+  const [first, second, left] = seen;
+  assert.deepStrictEqual([first[1], second[1]], ['Android phone', 'Android phone']);
+  assert.notStrictEqual(first[2], second[2]);
+  assert.deepStrictEqual(left, ['left', 'Android phone', first[2]]);
+  phones[1].ws.terminate();
   await srv.stop();
 });
 
@@ -225,4 +254,34 @@ test('the number of open connections is limited', async () => {
   assert.strictEqual(await opens(srv.port, {}), true);
   list.forEach((c) => c.ws.terminate());
   await srv.stop();
+});
+
+test('turning the remote off never waits for a device', async (t) => {
+  const plain = (text) => (port) => new Promise((resolve, reject) => {
+    const s = net.connect(port, '127.0.0.1', () => { s.pause(); if (text) s.write(text); resolve(s); });
+    s.on('error', reject);
+  });
+  const paired = async (port) => { const c = client(port); await c.opened; c.send({ t: 'hello', pin: '24681357' }); await c.next((m) => m.t === 'welcome'); return c.ws; };
+  const devices = {
+    'a spare connection that has sent nothing': plain(''),
+    'a request that never finishes': plain('GET / HTTP/1.1\r\nHost: x\r\n'),
+    'a paired phone': paired,
+  };
+  for (const [name, connect] of Object.entries(devices)) {
+    await t.test(name, async () => {
+      const srv = new RemoteServer({ dir, stageDir: path.join(__dirname, '..', 'renderer') });
+      await srv.start({ port: 0, pin: '24681357' });
+      const { port, http: server } = srv;
+      const device = await connect(port);
+      device.on('error', () => {}); // being cut off is expected
+      await new Promise((r) => setTimeout(r, 200)); // let the remote notice it
+      const off = await Promise.race([srv.stop().then(() => true), new Promise((r) => setTimeout(() => r(false), 2000))]);
+      if (!off) server.closeAllConnections(); // so a failure doesn't hang the tests
+      assert.ok(off, 'still waiting after 2 s');
+      assert.strictEqual(srv.running, false);
+      const again = await srv.start({ port, pin: '24681357' }); // the same port is free again
+      assert.strictEqual(again.error, '');
+      await srv.stop();
+    });
+  }
 });

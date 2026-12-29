@@ -29,12 +29,19 @@ var USAGE_SUMMARY_SHEET = 'Usage summary';
 var MAX_USAGE_PER_HOUR = 2000;    // all usage messages together
 var MAX_NEW_USERS_PER_HOUR = 200; // computers not seen before, so junk can't fill the sheet
 
+var STAGEM_SHEET = 'StageM reports';
+var STAGEM_TOKEN = 'sm-7be1f0c2d94a4c31a6e85f20'; // must match renderer/web.js in msp-stage-m. Not a secret
+var STAGEM_MAX_PER_HOUR = 20;     // all StageM reports together, counted apart from StageQ's
+var STAGEM_MAX_PER_INSTALL = 5;   // from one browser, per hour
+var STAGEM_MAIL_RESERVE = 50;     // StageM stops emailing when this few emails are left today, so StageQ's still go
+
 function doPost(e) {
   try {
     var body = e && e.postData && e.postData.contents;
     if (!body || body.length > MAX_REPORT_CHARS + 8 * MAX_FIELD_CHARS) return reply_(false, 'too big');
     var r = JSON.parse(body);
     if (r.kind === 'usage') return usage_(r);
+    if (r.kind === 'stagem') return stagem_(r);
     var token = PropertiesService.getScriptProperties().getProperty('APP_TOKEN');
     if (!token || r.token !== token) return reply_(false, 'not accepted');
     if (r.website) return reply_(true, 'ok'); // hidden field: only robots fill it
@@ -75,6 +82,41 @@ function doPost(e) {
 
 // A quick check that the web app is up (open the /exec URL in a browser).
 function doGet() { return reply_(true, 'StageQ bug reports are open'); }
+
+function stagem_(r) {
+  if (r.token !== STAGEM_TOKEN) return reply_(false, 'not accepted');
+  if (r.website) return reply_(true, 'ok'); // hidden field: only robots fill it
+  var id = String(r.id || ''), what = clip_(r.what, MAX_FIELD_CHARS).trim();
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) || !what) return reply_(false, 'not accepted');
+  var install = clip_(r.install, 64).trim() || 'unknown', contact = clip_(r.contact, 200).trim();
+  var version = 'v' + clip_(r.version, 40).replace(/\s+/g, ' ').trim(); // the v keeps Sheets from reading a version as a date
+  var device = clip_(r.device, 120).trim(), report = clip_(r.report, MAX_REPORT_CHARS).trim() || what;
+  var hour = Math.floor(Date.now() / 3600000), cache = CacheService.getScriptCache();
+  // Turn a flood away before it takes the lock StageQ's reports and usage count also wait for.
+  var full = Number(cache.get('rl:sm:' + hour) || 0) >= STAGEM_MAX_PER_HOUR || Number(cache.get('rl:smi:' + hour + ':' + install) || 0) >= STAGEM_MAX_PER_INSTALL;
+  if (full && !cache.get('smid:' + id)) return reply_(false, 'too many reports, try again later');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sh = tab_(SpreadsheetApp.getActiveSpreadsheet(), STAGEM_SHEET, ['Received', 'Version', 'Browser and device', 'What happened', 'Contact', 'Install', 'Report ID', 'Full report']);
+    // StageM sends a report again, with the same ID, when it didn't hear that the first one arrived.
+    if (sh.getRange('G:G').createTextFinder(id).matchEntireCell(true).findNext()) return reply_(true, 'ok');
+    if (!allow_('smi:' + hour + ':' + install, STAGEM_MAX_PER_INSTALL) || !allow_('sm:' + hour, STAGEM_MAX_PER_HOUR)) return reply_(false, 'too many reports, try again later');
+    sh.appendRow([new Date(), version, device, what, contact, install, id, report].map(plain_));
+    SpreadsheetApp.flush();
+    cache.put('smid:' + id, '1', 21600);
+  } finally { lock.releaseLock(); }
+
+  // The report is saved by now, so an email that can't go must not make StageM say it failed.
+  try {
+    var me = Session.getEffectiveUser().getEmail();
+    if (me && MailApp.getRemainingDailyQuota() > STAGEM_MAIL_RESERVE) {
+      MailApp.sendEmail({ to: me, subject: 'StageM bug report ' + version + ': ' + what.split(/[\r\n]/)[0].slice(0, 60), body: report, replyTo: validEmail_(contact) ? contact : undefined });
+    }
+  } catch (err) { /* it is in the sheet */ }
+  return reply_(true, 'ok');
+}
 
 // One "in use" message: update that computer's row, and today's count the first time it is heard today.
 function usage_(r) {

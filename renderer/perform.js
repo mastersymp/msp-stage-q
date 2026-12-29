@@ -9,7 +9,7 @@ import { RIDE_MIN_DB } from './audio.js';
 export const PERFORM_ACTIONS = new Set(['go', 'panic', 'pause', 'stopAll', 'stopCue', 'pauseCue', 'endLoop', 'house', 'blackout',
   'standbyUp', 'standbyDown', 'tapTempo', 'releaseLive', 'backToShow', 'tabShow', 'tabLive', 'help']);
 // Menu bar commands that would change the show, swap it for another one or open a locked page.
-export const PERFORM_BLOCKED_MENU = new Set(['new', 'open', 'start-screen', 'open-demo', 'test-stageq', 'load-rig', 'new-from-rig', 'add-audio', 'restore-backup', 'settings', 'shortcuts']);
+export const PERFORM_BLOCKED_MENU = new Set(['new', 'open', 'start-screen', 'open-demo', 'test-stageq', 'load-rig', 'open-plot', 'new-from-rig', 'add-audio', 'restore-backup', 'settings', 'shortcuts']);
 export const PERFORM_TABS = new Set(['show', 'live']);
 export const HOLD_MS = 1000; // how long to hold Edit to unlock
 

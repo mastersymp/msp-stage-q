@@ -193,7 +193,7 @@
           <button data-mode="scenes" class="on">Scenes</button><button data-mode="chases">Chases</button><button data-mode="effects">Effects</button>
         </div>
         <div class="toolbar">
-          <button id="scene-new">+ New</button>
+          <button id="scene-new" title="Scenes: a new look that starts with the selected look's settings. Chases and Effects: a new one">+ New</button>
           <button id="scene-dup">Duplicate</button>
           <button id="scene-del">Delete</button>
           <select id="looks-preset" title="Add a ready-made look, chase or effect"></select>
@@ -203,8 +203,8 @@
       <div id="scene-editor" class="panel"></div>
       <div id="fx-right">
         <div class="panel" id="fx-stage-panel">
-          <div class="lsp-head"><strong>Stage preview</strong><span class="muted small">shows what you're editing</span></div>
-          <canvas id="fx-stage" title="Preview of what you're editing (double-click to open the Stage tab)"></canvas>
+          <div class="lsp-head"><strong>Stage preview</strong><span class="muted small">click a light to edit it</span></div>
+          <canvas id="fx-stage" title="Click a light to edit it, Shift-click to add more. Drag a moving light or its ring to aim it. Double-click an empty part to open the Stage tab"></canvas>
         </div>
         <div class="panel" id="fx-sandbox-panel">
           <button id="fx-sandbox" class="sandbox-btn" title="Try out lights and effects. Nothing is kept unless you choose Keep changes (S)">Try in sandbox</button>
@@ -235,6 +235,7 @@
           <label>Floor <input type="range" id="stage-floor" min="50" max="98" data-default="86" data-unit="%" /></label>
           <label>Haze <input type="range" id="stage-haze" min="0" max="100" data-default="50" data-unit="%" /></label>
           <label><input type="checkbox" id="stage-labels" /> Labels</label>
+          <label id="stage-set-wrap" class="hidden" title="The gear and room from your StageM plot"><input type="checkbox" id="stage-set" /> Stage set</label>
           <label title="The backdrop and floor show the light the fixtures throw on them, with colours mixing where beams overlap"><input type="checkbox" id="stage-real" /> Light the set</label>
           <label title="What colour the backdrop is under white light">Set <input type="color" id="stage-wall" /></label>
           <label title="What colour the floor is under white light">Floor <input type="color" id="stage-floortone" /></label>
