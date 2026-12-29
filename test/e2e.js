@@ -662,6 +662,56 @@ app.whenReady().then(async () => {
     await sleep(300);
     const picked = await js(`(() => { const sel = document.querySelector('#fixture-cards .fx-card[data-fx="fx1"] select.frange[data-ch="3"]'); if (!sel) return 'no menu'; sel.value = '1'; sel.dispatchEvent(new Event('change', { bubbles: true })); return window.__msp.S.show.scenes.find((x) => x.id === 'rtest').values.fx1[3]; })()`);
     check('channel value ranges: typed on Patch, picked from a menu in the look', rg === '{"3":[[0,10,"Off"],[11,255,"Strobe slow to fast"]]}' && picked === 133, `${rg} -> ${picked}`);
+    // Channel names come from a menu on Patch: what was saved stays as it is, and what goes by a name follows it.
+    const cm = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      window.__cmWas = JSON.stringify(S.show);
+      const names = ['Dimer', ' rde', 'Rde 2', 'Ch 4', 'Gobo <1>', 'Zom'];
+      S.show.fixtures.push(...[1, 2].map((i) => ({ id: 'cm' + i, name: 'Menu ' + i, profile: 'custom', address: 440 + i * 10, channels: [...names] })));
+      S.show.cues.push({ id: 'cmcue', type: 'audio', name: 'Menu song', events: [], lightAuto: [{ id: 'l1', target: 'type:Custom', param: 'Zom', points: [{ t: 0, v: 1 }] }, { id: 'l2', target: 'fx:cm1', param: 'Dimer', points: [{ t: 0, v: 1 }] }] });
+      S.show.fixtures = S.show.fixtures.filter((f) => f.profile !== 'custom' || f.id.startsWith('cm'));
+      $('#tabs button[data-tab="patch"]').click(); await wait(200);
+      const open = () => $('#patch-panel tr[data-fx="cm1"] [data-act="edit-ch"]').click(), sel = (i) => $('#ch-editor .ce-name[data-ch="' + i + '"]'), box = (i) => $('#ch-editor .ce-other[data-ch="' + i + '"]');
+      const chs = (i) => S.show.fixtures.find((f) => f.id === 'cm' + i).channels, seen = (el) => el.getClientRects().length > 0;
+      open(); out.boxes = names.map((_, i) => (seen(box(i)) ? box(i).value : sel(i).selectedOptions[0].textContent)); out.warn = /can't turn this one off/.test($('#ce-effects').textContent);
+      $('#ce-save').click(); out.untouched = chs(1).join('|') === names.join('|') && chs(2).join('|') === names.join('|');
+      pick(sel(0), 'Dimmer'); out.warnGone = !/can't turn/.test($('#ce-effects').textContent);
+      pick(sel(1), 'Red'); pick(sel(5), 'Zoom'); pick(sel(3), ' other'); out.focus = document.activeElement === box(3); type(box(3), 'Gren'); out.typed = $('#ch-editor .ce-note:not(.hidden)') && box(3).parentElement.querySelector('.ce-note').textContent;
+      out.follow = $('#ce-effects').textContent;
+      $('#ce-all').click(); out.lost = $('#ce-effects').textContent; $('#ce-all').click();
+      sel(0).scrollIntoView({ block: 'center' }); await wait(200);
+      return out;
+    })()`);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/channel-menu.png', img.toPNG()));
+    Object.assign(cm, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      const at = () => S.show.fixtures.filter((f) => f.id.startsWith('cm')).map((f) => f.channels.join('|')), lines = () => S.show.cues.find((c) => c.id === 'cmcue').lightAuto.map((l) => l.param).join();
+      $('#ce-save').click(); out.saved = at(); out.lines = lines();
+      m.undo(); out.undone = [at()[0], lines()];
+      // Add fixtures, Custom: the same menu for each channel
+      $('#tabs button[data-tab="patch"]').click(); pick($('#fx-profile'), 'custom'); const n = S.show.fixtures.length;
+      $('#fx-add').click(); out.refused = S.show.fixtures.length === n && /Choose what the channels do/.test($('#toast').textContent);
+      const cu = () => [...document.querySelectorAll('#custom-picker .ce-name')];
+      pick(cu()[0], 'Dimmer'); for (const c of ['Red', 'Strobe', 'Green']) { $('#cu-add').click(); pick(cu().at(-1), c); }
+      document.querySelectorAll('[data-act="cu-del"]')[2].click(); $('#cu-add').click();
+      $('#custom-picker').scrollIntoView({ block: 'center' }); await wait(200);
+      return out;
+    })()`));
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/custom-menu.png', img.toPNG()));
+    Object.assign(cm, await js(`(() => {
+      const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q);
+      $('#fx-count').value = 1; $('#fx-add').click(); const added = S.show.fixtures.at(-1).channels.join('|');
+      const p = $('#fx-profile'); p.value = 'library'; p.dispatchEvent(new Event('change', { bubbles: true }));
+      m.loadShowData(JSON.parse(window.__cmWas), S.filePath); delete window.__cmWas; m.mutate(() => {}); // as it was
+      return { added };
+    })()`));
+    check('channel menu: names already in a show stay exactly as they are until changed', cm.untouched && cm.boxes.join('|') === 'Dimer| rde|Rde 2|Not named (Ch 4)|Gobo <1>|Zom', JSON.stringify(cm));
+    check('channel menu: picking names fixes Blackout, and a typed name says what StageQ makes of it', cm.warn && cm.warnGone && cm.focus && /won't treat this as brightness or colour/.test(cm.typed), JSON.stringify(cm));
+    check('channel menu: automation follows the new names, the window says what cannot, and one Undo takes it back', /2 automation lines will follow/.test(cm.follow) && /will stop working.*Zom in "Menu song"/.test(cm.lost)
+      && cm.saved.every((x) => x === 'Dimmer|Red|Rde 2|Gren|Gobo <1>|Zoom') && cm.lines === 'Zoom,Dimmer' && cm.undone.join() === 'Dimer| rde|Rde 2|Ch 4|Gobo <1>|Zom,Zom,Dimer', JSON.stringify(cm));
+    check('channel menu: a new Custom light is built from the same menu', cm.refused && cm.added === 'Dimmer|Red|Green|Ch 4', JSON.stringify(cm));
     // Colour wheel: drag it to colour the ticked fixtures; sections of a light bar; folded colour faders.
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => {
       S.show.fixtures.push({ id: 'cwbar', name: 'Light bar', profile: 'custom', address: 200, channels: ['Dimmer', 'Strobe', ...Array(4).fill(['Red', 'Green', 'Blue', 'White']).flat()] });

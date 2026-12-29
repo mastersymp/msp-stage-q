@@ -2,7 +2,7 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout,
+  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout, outputChannels,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
@@ -26,6 +26,7 @@ import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { bestSource, copyLooks } from './copy-looks.js';
+import { NAME_GROUPS, followNames, isPlainName, menuName, namedAs, nameNote } from './channel-names.js';
 import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
@@ -3040,7 +3041,6 @@ function renderPatch() {
         <option value="library" ${patchUi.profile === 'library' ? 'selected' : ''}>From the fixture library (real models)…</option>
         <optgroup label="Generic">${Object.entries(PROFILES).filter(([k, p]) => k !== 'library' && !p.legacy).map(([k, p]) => `<option value="${k}" ${patchUi.profile === k ? 'selected' : ''}>${esc(p.name)}${k !== 'custom' ? ` (${p.channels.length}ch)` : ''}</option>`).join('')}</optgroup>
       </select></label>
-      <label id="fx-custom-wrap" style="display:${patchUi.profile === 'custom' ? '' : 'none'}">Channels (comma separated) <input id="fx-custom" placeholder="Dimmer, Red, Green, Blue, Strobe" size="36" /></label>
       <label>How many <input id="fx-count" type="number" min="1" max="64" value="4" class="num" /></label>
       ${many ? `<label>Universe <select id="fx-univ">${uOpts(slot.universe)}</select></label>` : ''}
       <label>Start address <input id="fx-addr" type="number" min="1" max="512" value="${slot.address}" class="num" /></label>
@@ -3059,6 +3059,7 @@ function renderPatch() {
         <div id="lib-detail" class="muted small"></div>
       </div>
     </div>
+    <div id="custom-picker" class="${patchUi.profile === 'custom' ? '' : 'hidden'}">${customRows()}</div>
     ${conflicts.length ? `<div class="banner error">Address clash: ${conflicts.map(([a, b]) => `${esc(a)} / ${esc(b)}`).join(', ')}</div>` : ''}
     ${unsent.length ? `<div class="banner error">Universe ${unsent.join(', ')} has fixtures but no DMX output yet. <button class="link" id="patch-dmx">Choose where it goes…</button></div>` : ''}
     <h3>Patch</h3>
@@ -3080,6 +3081,7 @@ function renderPatch() {
     </table>
     ${renderChannelEditor()}`;
   if (patchUi.profile === 'library') renderLibResults();
+  renderNameEffects();
 }
 
 // Patch → "Copy looks from…": put this light in every look, chase and effect another one is in.
@@ -3134,27 +3136,88 @@ function openCopyLooks(id) {
 
 // ---------------------------------------------------------------- fixture library (Open Fixture Library data, bundled)
 
-const patchUi = { profile: 'library', q: '', cat: '', key: '', mode: 0, edit: null };
+const patchUi = { profile: 'library', q: '', cat: '', key: '', mode: 0, edit: null, custom: ['Ch 1'] };
 
 // Fixtures that are the same type as fx (same model/profile and channel list).
 const sameTypeAs = (fx) => S.show.fixtures.filter((f) => fixtureTypeName(f) === fixtureTypeName(fx) && fixtureChannels(f).join('|') === fixtureChannels(fx).join('|'));
 
-// Channel names and what each value range does, typed in from the fixture's manual.
+// ---- choosing a channel's name from a menu, so StageQ always understands it
+// `was` is the name it has now. A name that isn't in the menu shows under Other, just as it is.
+const NOT_NAMED = ' none', OTHER = ' other'; // no name in the menu starts with a space
+function nameMenu(was, i) {
+  const known = menuName(was), plain = isPlainName(was), other = !known && !plain;
+  return `<select class="ce-name" data-ch="${i}" aria-label="What channel ${i + 1} does">
+      <option value="${NOT_NAMED}" ${plain ? 'selected' : ''}>Not named (${esc(plain && String(was).trim() ? was : `Ch ${i + 1}`)})</option>
+      ${NAME_GROUPS.map(([g, names]) => `<optgroup label="${esc(g)}">${names.map((n) => `<option value="${esc(n)}" ${n === known ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join('')}
+      <option value="${OTHER}" ${other ? 'selected' : ''}>Other…</option>
+    </select><input class="ce-other ${other ? '' : 'hidden'}" data-ch="${i}" value="${esc(other ? was : '')}" placeholder="e.g. Pattern size" size="14" aria-label="Name of channel ${i + 1}" />
+    <div class="ce-note muted small ${other ? '' : 'hidden'}">${other ? esc(nameNote(was)) : ''}</div>`;
+}
+// The names chosen in the menus inside `el`. One nobody touched stays exactly as it was, spelling and all.
+function chosenNames(el, was) {
+  return $$('.ce-name', el).map((sel, i) => {
+    const old = was[i], typed = sel.parentElement.querySelector('.ce-other');
+    if (sel.value === NOT_NAMED) return old !== undefined && isPlainName(old) ? old : `Ch ${i + 1}`;
+    if (sel.value !== OTHER) return sel.value === menuName(old) ? old : sel.value;
+    if (typed.defaultValue && typed.value === typed.defaultValue) return old;
+    return typed.value.trim() || `Ch ${i + 1}`;
+  });
+}
+// A menu or an Other box changed: show or hide the box and what StageQ makes of the name.
+function nameMenuChanged(t) {
+  const cell = t.parentElement, other = $('.ce-name', cell).value === OTHER, box = $('.ce-other', cell), note = $('.ce-note', cell);
+  box.classList.toggle('hidden', !other); note.classList.toggle('hidden', !other);
+  note.textContent = other ? nameNote(box.value) : '';
+  if (other && t !== box) box.focus();
+  if (t.closest('#ch-editor')) renderNameEffects();
+  else patchUi.custom = chosenNames($('#custom-picker'), patchUi.custom);
+}
+
+// Add fixtures → Custom: a menu for each channel, in order.
+function customRows() {
+  return `<p class="muted small">Choose what each channel does, in the order the light's manual lists them. Brightness and colour names let the colour wheel, effects and Blackout work.</p>
+    <ol class="cu-rows">${patchUi.custom.map((n, i) => `<li><span class="cu-n">${i + 1}</span><span class="cu-name">${nameMenu(n, i)}</span>${patchUi.custom.length > 1 ? `<button class="link" data-act="cu-del" data-ch="${i}" aria-label="Remove channel ${i + 1}">✕</button>` : ''}</li>`).join('')}</ol>
+    <button class="link" id="cu-add">+ Add a channel</button>`;
+}
+function setCustomRows(names) {
+  patchUi.custom = names.slice(0, 512).map((n, i) => (isPlainName(n) ? `Ch ${i + 1}` : n));
+  $('#custom-picker').innerHTML = customRows();
+  if (!$('#fx-addr').dataset.touched) suggestSlot(patchUi.custom.length);
+}
+
+const editorTargets = (fx) => ($('#ce-all') && $('#ce-all').checked ? sameTypeAs(fx) : [fx]);
+// Under the channel editor: whether Blackout can turn the light off with these names, and what happens to
+// automation and chases that go by the old ones.
+function renderNameEffects() {
+  const fx = S.show.fixtures.find((f) => f.id === patchUi.edit), el = $('#ce-effects');
+  if (!fx || !el) return;
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), { follow, lost } = followNames(S.show, editorTargets(fx).map((f) => f.id), names);
+  const n = (list, kind) => list.filter((x) => x.kind === kind).length;
+  const both = [n(follow, 'line') && plural(n(follow, 'line'), 'automation line'), n(follow, 'chase') && plural(n(follow, 'chase'), 'chase')].filter(Boolean).join(' and ');
+  el.innerHTML = [
+    outputChannels({ ...fx, ...namedAs(fx, names) }).off.length ? '' : `<p class="small"><b>Blackout and Panic can't turn this one off</b>, because no channel is named as brightness or colour. If it's a light, choose <b>Dimmer</b> for its brightness channel, or <b>Red</b>, <b>Green</b> and <b>Blue</b> if it has none.</p>`,
+    both ? `<p class="muted small">${both} will follow the new names.</p>` : '',
+    lost.length ? `<p class="small"><b>These go by the old names and will stop working on the channels you rename:</b> ${esc(listed(lost.map((x) => x.name)))}. Set them up again after you save.</p>` : '',
+  ].join('');
+}
+
+// Channel names, and what each value range does, typed in from the fixture's manual.
 function renderChannelEditor() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
   if (!fx) return '';
   const same = sameTypeAs(fx);
   return `<div class="panel ch-editor" id="ch-editor">
     <h3>Channels: ${esc(fx.name)} <span class="muted small">${esc(fixtureTypeName(fx))}</span></h3>
-    <p class="muted small">Name each channel. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), type the ranges from the manual, one per line: <code>0-10 Off</code>, <code>11-255 Strobe slow to fast</code>. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
+    <p class="muted small">Choose what each channel does. StageQ uses the names under Brightness and Colour for the colour wheel, effects, Blackout and the GM. For anything that isn't in the menu, such as a laser pattern, choose <b>Other…</b> and type a name. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), type the ranges from the manual, one per line: <code>0-10 Off</code>, <code>11-255 Strobe slow to fast</code>. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
     <table class="patch ch-table"><thead><tr><th>Ch</th><th>DMX</th><th>Name</th><th>Value ranges (optional)</th></tr></thead><tbody>
       ${fixtureChannels(fx).map((n, i) => `<tr>
         <td>${i + 1}</td><td class="muted">${fx.address + i}</td>
-        <td><input class="ce-name" data-ch="${i}" value="${esc(n)}" size="14" /></td>
+        <td class="ce-cell">${nameMenu(n, i)}</td>
         <td><textarea class="ce-ranges" data-ch="${i}" rows="${Math.min(8, Math.max(2, (channelRanges(fx, i) || []).length + 1))}" cols="44" placeholder="e.g. 0-10 Off&#10;11-255 Strobe slow to fast">${esc(formatRanges(channelRanges(fx, i)))}</textarea></td>
       </tr>`).join('')}
     </tbody></table>
     <p><button class="link" id="ce-addch">+ Add a channel</button></p>
+    <div id="ce-effects" role="status"></div>
     <p>${same.length > 1 ? `<label><input type="checkbox" id="ce-all" checked /> Apply to all ${same.length} fixtures of this type</label> ` : ''}
       <button id="ce-save" class="primary">Save channels</button> <button id="ce-cancel">Close</button></p>
   </div>`;
@@ -3163,15 +3226,14 @@ function renderChannelEditor() {
 function saveChannelEditor() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
   if (!fx) return;
-  const names = $$('#ch-editor .ce-name').map((i) => i.value.trim() || `Ch ${Number(i.dataset.ch) + 1}`);
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx));
   const ranges = {};
   $$('#ch-editor .ce-ranges').forEach((t) => { const r = parseRanges(t.value); if (r.length) ranges[t.dataset.ch] = r; });
-  const targets = $('#ce-all') && $('#ce-all').checked ? sameTypeAs(fx) : [fx];
+  const targets = editorTargets(fx);
   mutate(() => {
+    for (const x of followNames(S.show, targets.map((f) => f.id), names).follow) Object.assign(x.on, x.set);
     for (const f of targets) {
-      const renamed = names.join('|') !== fixtureChannels(f).join('|');
-      if (renamed && f.profile !== 'library') f.profile = 'custom';
-      if (renamed || f.profile === 'custom' || f.profile === 'library') f.channels = [...names];
+      Object.assign(f, namedAs(f, names));
       f.ranges = JSON.parse(JSON.stringify(ranges));
       if (!Object.keys(f.ranges).length) delete f.ranges;
     }
@@ -3243,7 +3305,7 @@ function renderLibDetail() {
 function newFootprint() {
   const k = $('#fx-profile').value;
   if (k === 'library') return selectedLibMode()?.m.c.length || 4;
-  return k === 'custom' ? $('#fx-custom').value.split(',').filter((x) => x.trim()).length || 1 : PROFILES[k].channels.length;
+  return k === 'custom' ? patchUi.custom.length : PROFILES[k].channels.length;
 }
 // Fill in the first free address for a new fixture: in universe `u` if given, else wherever there's room.
 function suggestSlot(footprint, u) {
@@ -5627,10 +5689,13 @@ function wireEvents() {
   // patch
   const pp = $('#patch-panel');
   pp.addEventListener('input', (e) => {
+    if (e.target.classList.contains('ce-other')) { nameMenuChanged(e.target); return; }
     if (e.target.id === 'lib-q') { patchUi.q = e.target.value; clearTimeout(pp._qt); pp._qt = setTimeout(renderLibResults, 120); }
   });
   pp.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.classList.contains('ce-name')) { nameMenuChanged(t); return; }
+    if (t.id === 'ce-all') { renderNameEffects(); return; }
     if (t.id === 'lib-cat') { patchUi.cat = t.value; renderLibResults(); return; }
     if (t.id === 'lib-import-file') {
       const file = t.files && t.files[0]; t.value = '';
@@ -5648,7 +5713,7 @@ function wireEvents() {
     if (t.id === 'fx-profile') {
       patchUi.profile = t.value;
       $('#lib-picker').classList.toggle('hidden', t.value !== 'library');
-      $('#fx-custom-wrap').style.display = t.value === 'custom' ? '' : 'none';
+      $('#custom-picker').classList.toggle('hidden', t.value !== 'custom');
       if (t.value === 'library') { renderLibResults(); return; }
       suggestSlot(newFootprint());
       $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover', custom: 'Fixture' }[t.value] || 'Par';
@@ -5700,8 +5765,8 @@ function wireEvents() {
         if (slots.length === count) toast(addedText(slots, `${count} × ${pick.f.m} ${pick.f.n}`));
         return;
       }
-      const custom = $('#fx-custom').value.split(',').map((s) => s.trim()).filter(Boolean);
-      if (profile === 'custom' && !custom.length) { toast('List the channels, e.g. Dimmer, Red, Green, Blue', 'error'); return; }
+      if (profile === 'custom') patchUi.custom = chosenNames($('#custom-picker'), patchUi.custom);
+      if (profile === 'custom' && patchUi.custom.every(isPlainName)) { toast('Choose what the channels do first, e.g. Dimmer, Red, Green and Blue', 'error'); return; }
       const count = Math.max(1, Math.min(64, Number($('#fx-count').value) || 1));
       const slots = slotsForNew(newFootprint(), count);
       if (!slots.length) return;
@@ -5710,7 +5775,7 @@ function wireEvents() {
         const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
         for (const [i, at] of slots.entries()) {
           const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile, ...at };
-          if (profile === 'custom') fx.channels = custom;
+          if (profile === 'custom') fx.channels = [...patchUi.custom];
           S.show.fixtures.push(fx);
         }
         defaultPlacementAppend();
@@ -5726,7 +5791,10 @@ function wireEvents() {
     } else if (t.id === 'ce-cancel') { patchUi.edit = null; renderPatch();
     } else if (t.id === 'ce-addch') {
       const tb = $('#ch-editor tbody'); const i = tb.children.length; const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
-      tb.insertAdjacentHTML('beforeend', `<tr><td>${i + 1}</td><td class="muted">${fx.address + i}</td><td><input class="ce-name" data-ch="${i}" value="Ch ${i + 1}" size="14" /></td><td><textarea class="ce-ranges" data-ch="${i}" rows="2" cols="44"></textarea></td></tr>`);
+      tb.insertAdjacentHTML('beforeend', `<tr><td>${i + 1}</td><td class="muted">${fx.address + i}</td><td class="ce-cell">${nameMenu(`Ch ${i + 1}`, i)}</td><td><textarea class="ce-ranges" data-ch="${i}" rows="2" cols="44"></textarea></td></tr>`);
+      renderNameEffects();
+    } else if (t.id === 'cu-add') { setCustomRows([...chosenNames($('#custom-picker'), patchUi.custom), '']); $$('#custom-picker .ce-name').at(-1).focus();
+    } else if (t.dataset.act === 'cu-del') { setCustomRows(chosenNames($('#custom-picker'), patchUi.custom).filter((_, i) => i !== Number(t.dataset.ch)));
     } else if (t.dataset.act === 'del-fx') {
       const id = t.closest('tr').dataset.fx;
       mutate(() => {

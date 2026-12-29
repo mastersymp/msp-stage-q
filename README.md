@@ -11,7 +11,7 @@ Show playback for macOS and Windows. It plays a cue list of songs and runs DMX-5
 - **Lighting cues with a length.** Give a lighting cue a length and it plays looks, chases, effects and automation along its own timeline, no song needed.
 - **Lighting timeline per song.** Drop looks on the waveform, each with a fade time. Lights are worked out from the playhead, so seeking or starting mid-song always shows the right look. You can drag markers, nudge them with the arrow keys, or record live: arm ● Rec and press 1-9 while the song plays.
 - **Looks (scenes).** A colour wheel and dimmer for the selected fixtures (it mixes RGB, RGBW, CMY and light bars with sections), faders per fixture, plus "Live on stage" while editing. A look only sets the channels you touched, and everything else holds.
-- **Patch.** Comes with built-in profiles (Dimmer, RGB, RGBW, D+RGB, RGBWA+UV, a basic 8-channel mover) and custom channel lists. It warns you about address clashes.
+- **Patch.** Comes with built-in profiles (Dimmer, RGB, RGBW, D+RGB, RGBWA+UV, a basic 8-channel mover) and custom lights, with a menu of the channel names StageQ understands. It warns you about address clashes.
 - **DMX output:**
   - USB: **DMXking ultraDMX Micro / ultraDMX Pro**, Enttec DMX USB Pro, or any interface that speaks the Enttec Pro protocol
   - Network: **Art-Net** (DMXking eDMX nodes) and **sACN / E1.31**

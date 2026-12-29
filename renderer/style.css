@@ -469,6 +469,13 @@ body.no-stage:not(.insp-side) #right-col, body.performing.no-stage #right-col { 
 .fader.ranged { width: 92px; }
 .fader select.frange { width: 90px; font-size: 10px; margin-top: 3px; }
 .ch-editor { margin-top: 14px; }
+.ce-cell { vertical-align: top; min-width: 200px; }
+.ce-name { width: 190px; }
+#patch-panel .ce-other { display: block; width: 190px; margin-top: 4px; }
+.ce-note { max-width: 210px; margin-top: 3px; }
+.cu-rows { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 14px; }
+.cu-rows li { display: flex; align-items: baseline; gap: 8px; }
+.cu-n { min-width: 2ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ch-editor textarea { font-family: 'IBM Plex Mono', monospace; font-size: 11px; }
 
 /* 2D / 3D stage views */
