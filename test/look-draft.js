@@ -137,7 +137,7 @@ app.whenReady().then(async () => {
     check('closing StageQ asks; Keep editing stays open', s.ask && !quit && !win.isDestroyed(), s);
     await js('window.__msp.discardLook()');
     const left = await js(`JSON.parse(localStorage.getItem('msp-autosave'))`);
-    check('discarded changes are not offered back at the next start', !left.lookDraft && !left.dirty, Object.keys(left));
+    check('discarded changes are not offered back at the next start', !left.draft && !left.dirty, Object.keys(left));
     check('no errors', !errors.length, errors);
   } catch (e) { check('ran to the end', false, e.stack); }
   app.exit(failed ? 1 : 0);

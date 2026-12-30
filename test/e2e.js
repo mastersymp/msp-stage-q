@@ -1258,7 +1258,7 @@ app.whenReady().then(async () => {
       q('#looks-mode button[data-mode="chases"]').click();
       const out = { scenes0: S.show.scenes.length };
       q('#scene-new').click();
-      const ch = () => S.show.chases.find((c) => c.id === S.selectedChaseId);
+      const ch = () => m.shown('chases'); // with its unsaved changes
       out.made = ch().lights.length > 0 && ch().grid.length === ch().lights.length && ch().change === 'both';
       q('#ch-lights [data-act="lights-none"]').click();
       out.none = ch().lights.length;
@@ -1288,6 +1288,7 @@ app.whenReady().then(async () => {
       out.white = [...S.previewFrame.slice(299, 308)].join();
       q('[data-change="looks"]').click();
       out.looks = !!q('#ch-add') && !q('.chg');
+      m.saveLook();
       out.scenes1 = S.show.scenes.length;
       // ready-made looks
       q('#looks-mode button[data-mode="scenes"]').click();
