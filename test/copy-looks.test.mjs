@@ -193,3 +193,18 @@ test('any library light to any other: values stay 0-255 on channels the new ligh
     assert.ok(targetFor('s0', new Map([['s0', s.scenes[0]]]), s.fixtures).levels.length >= Object.keys(v).length);
   }
 });
+
+test('a chase that follows the beam layouts still does after a light joins it', () => {
+  const chs = Array(6).fill(['Red', 'Green', 'Blue']).flat(), grid = (cols) => ({ layout: { kind: 'grid', cols } });
+  const join = (more, count = 6) => {
+    const a = fx('a', chs, 1, grid(3)), b = fx('b', chs.slice(0, count * 3), 101, more);
+    const ch = newLightChase('c', 'C', { pattern: 'rows', lights: Array.from({ length: 6 }, (_, sec) => ({ fx: 'a', sec })), fixtures: [a] });
+    const s = showOf([a, b], [], { chases: [ch] });
+    assert.equal(copyLooks(s, 'a', 'b').chases, 1);
+    return [ch.pattern, ch.grid.map((r) => r.map((v) => (v ? 1 : 0)).join(''))];
+  };
+  assert.deepEqual(join(grid(3)), ['rows', ['111000111000', '000111000111']]);
+  assert.deepEqual(join(grid(2), 4), ['rows', ['1110001100', '0001110011']]);
+  assert.deepEqual(join({}), ['rows', ['111000111111', '000111000000']], 'its own layout: one row');
+  assert.deepEqual(join(grid(2)), ['custom', ['111000111000', '000111000111']], 'three rows would make the chase longer for the first light');
+});

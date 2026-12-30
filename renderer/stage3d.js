@@ -4,9 +4,10 @@
 // its ring) to aim it; drag empty space to orbit, right-drag / Shift-drag to pan,
 // scroll to zoom, double-click to reset the view.
 import * as T from './vendor/three.min.js';
-import { fixtureLight, sectionLights, sectionGroups, sectionCount, DEFAULT_STAGE, pressMoved, addsToPick } from './stage.js';
+import { fixtureLight, sectionLights, sectionGroups, sectionCount, drawnShape, faceOf, facePatches, faceShare, DEFAULT_STAGE, pressMoved, addsToPick } from './stage.js';
 import { trussEnds, trussCentre } from './truss.js';
 import { fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, mountOf, panTiltDegrees, isMover } from './aim.js';
+import { geometry, patches } from './beam-layout.js';
 import { setOf, setId, backWallZ, polyBox, houseFloor } from './stage-set.js';
 import { buildSet, deckTop, screens } from './set-mesh.js';
 import { paintScreen } from './set-front.js';
@@ -33,6 +34,8 @@ const MAX_RAYS = 14;
 // Lights with separately coloured sections (LED bars): the length of the lit strip in metres, and
 // how many beams / patches of light on the set they are mixed down to when they have more sections.
 const STRIP = 0.92, MAX_SECTION_BEAMS = 16, MAX_SECTION_POOLS = 4;
+// How long the longest side of a laid-out panel's face is, in metres; other lights' faces are 0.3 m.
+const panelSize = (g) => Math.max(0.3, Math.min(STRIP, g.size * 0.11));
 
 const BEAM_VERT = `
 varying float vAlong; varying vec3 vN; varying vec3 vV;
@@ -56,13 +59,13 @@ void main() {
 // All of a light's section beams (and all its section glows) in one mesh each, so a bar costs
 // the same number of draw calls however many sections it has. aColor = colour x brightness.
 const SECTION_BEAM_VERT = `
-attribute float aOff; attribute vec3 aColor;
+attribute vec2 aOff; attribute vec3 aColor;
 uniform float uRad; uniform float uLen;
 varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vC;
 void main() {
   vAlong = -position.y; vC = aColor;
   float r = mix(min(0.03, uRad), uRad, vAlong);
-  vec4 wp = modelMatrix * vec4(aOff + position.x * r, position.y * uLen, position.z * r, 1.0);
+  vec4 wp = modelMatrix * vec4(aOff.x + position.x * r, position.y * uLen, aOff.y + position.z * r, 1.0);
   vN = normalize(mat3(modelMatrix) * vec3(position.x, 0.0, position.z));
   vV = normalize(cameraPosition - wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -76,12 +79,12 @@ void main() {
   gl_FragColor = vec4(vC * uHaze * uGain * (0.1 + 0.85 * pow(fall, 1.6)) * edge, 1.0);
 }`;
 const SECTION_GLOW_VERT = `
-attribute float aOff; attribute vec3 aColor;
+attribute vec2 aOff; attribute vec3 aColor;
 uniform float uSize;
 varying vec2 vP; varying vec3 vC;
 void main() {
   vP = position.xy; vC = aColor;
-  vec4 mv = viewMatrix * modelMatrix * vec4(aOff, 0.0, 0.0, 1.0);
+  vec4 mv = viewMatrix * modelMatrix * vec4(aOff.x, 0.0, aOff.y, 1.0);
   mv.xy += position.xy * uSize;
   gl_Position = projectionMatrix * mv;
 }`;
@@ -92,32 +95,34 @@ void main() {
   gl_FragColor = vec4(vC * d * d, 1.0);
 }`;
 
-function sectionGeometry(n, verts, index) {
+// spots: where each beam is on the light, [across, up its face] in metres.
+const rowSpots = (n) => Array.from({ length: n }, (_, i) => [((i + 0.5) / n - 0.5) * STRIP, 0]);
+function sectionGeometry(spots, verts, index) {
   const pos = [], off = [], idx = [];
   const each = verts.length / 3;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < spots.length; i++) {
     pos.push(...verts);
-    for (let v = 0; v < each; v++) off.push(((i + 0.5) / n - 0.5) * STRIP);
+    for (let v = 0; v < each; v++) off.push(...spots[i]);
     for (const v of index) idx.push(v + i * each);
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('aOff', new T.Float32BufferAttribute(off, 1));
+  geo.setAttribute('aOff', new T.Float32BufferAttribute(off, 2));
   geo.setAttribute('aColor', new T.Float32BufferAttribute(new Float32Array(pos.length), 3));
   geo.setIndex(idx);
   return geo;
 }
-// n open cones, unit size, pointing down -Y
-function sectionBeamGeometry(n, seg = 28) {
+// open cones, unit size, pointing down -Y
+function sectionBeamGeometry(spots, seg = 28) {
   const verts = [], index = [];
   for (let k = 0; k <= seg; k++) {
     const a = (k / seg) * Math.PI * 2, x = Math.sin(a), z = Math.cos(a);
     verts.push(x, 0, z, x, -1, z);
     if (k < seg) { const j = k * 2; index.push(j, j + 1, j + 2, j + 2, j + 1, j + 3); }
   }
-  return sectionGeometry(n, verts, index);
+  return sectionGeometry(spots, verts, index);
 }
-const sectionGlowGeometry = (n) => sectionGeometry(n, [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], [0, 1, 2, 0, 2, 3]);
+const sectionGlowGeometry = (spots) => sectionGeometry(spots, [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], [0, 1, 2, 0, 2, 3]);
 // the lit strip on the bar: one tile per section
 function sectionLensGeometry(n) {
   const w = STRIP / n, hw = (w - Math.min(0.015, w * 0.2)) / 2, y = 0.01, z = 0.035;
@@ -134,13 +139,26 @@ function sectionLensGeometry(n) {
   geo.setIndex(idx);
   return geo;
 }
+// the face of a light with a beam layout: a flat LED per dot, `size` metres across the longest side
+function faceGeometry(g, size) {
+  const pos = [], idx = [], k = g.round ? 12 : 4, r = g.dot * size * (g.round ? 0.44 : 0.62); // 0.62: to a square's corners
+  g.dots.forEach((p, i) => {
+    for (let v = 0; v < k; v++) { const a = ((v + 0.5) / k) * Math.PI * 2; pos.push(p.x * size + Math.cos(a) * r, 0, -p.y * size + Math.sin(a) * r); }
+    for (let v = 1; v < k - 1; v++) idx.push(i * k, i * k + v, i * k + v + 1);
+  });
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(pos.length), 3));
+  geo.setIndex(idx);
+  return geo;
+}
 // Give each section's vertices its colour: fn(section) -> [r, g, b].
 function paintSections(geo, name, list, fn) {
   const at = geo.attributes[name], each = at.count / list.length;
   list.forEach((s, i) => { const c = fn(s); for (let v = 0; v < each; v++) at.setXYZ(i * each + v, c[0], c[1], c[2]); });
   at.needsUpdate = true;
 }
-const X_AXIS = new T.Vector3(1, 0, 0);
+const X_AXIS = new T.Vector3(1, 0, 0), Z_AXIS = new T.Vector3(0, 0, 1);
 // Turn a bar about its own beam so it lies left to right as the audience sees it, with its first
 // section on the left (as in 2D), whether it hangs or stands on the floor. q already aims it.
 function levelBar(q, dir) {
@@ -350,7 +368,7 @@ export class Stage3D {
   }
 
   buildFixtures(fixtures, stage) {
-    const key = fixtures.map((f) => f.stage ? `${f.stage.stand ? 's' : ''}${f.id}:${f.stage.shape}:${sectionCount(f)}:${f.name}:${mountOf(f.stage, stage)}:${f.stage.y.toFixed(3)}:${(f.stage.z ?? '').toString()}:${f.stage.x.toFixed(3)}` : '').join('|') + `|${stage.showLabels !== false}|${JSON.stringify(stage.size || {})}|${JSON.stringify(stage.trusses || [])}|${stage.floor}`;
+    const key = fixtures.map((f) => f.stage ? `${f.stage.stand ? 's' : ''}${f.id}:${f.stage.shape}:${sectionCount(f)}:${f.layout ? JSON.stringify(f.layout) : ''}:${f.name}:${mountOf(f.stage, stage)}:${f.stage.y.toFixed(3)}:${(f.stage.z ?? '').toString()}:${f.stage.x.toFixed(3)}` : '').join('|') + `|${stage.showLabels !== false}|${JSON.stringify(stage.size || {})}|${JSON.stringify(stage.trusses || [])}|${stage.floor}`;
     if (key === this.fxKey) return;
     this.fxKey = key;
     for (const o of [...this.fxGroup.children]) { o.traverse((m) => { if (m.userData.dispose) m.geometry.dispose(); }); this.fxGroup.remove(o); }
@@ -444,15 +462,22 @@ export class Stage3D {
   }
 
   makeFixture(fx, labels) {
-    const shape = fx.stage.shape || 'par';
+    const shape = drawnShape(fx);
     const root = new T.Group();
     const head = new T.Group(); root.add(head); // oriented so -Y is the beam direction
     const geos = [];
     const mesh = (geo, mat) => { geos.push(geo); const m = new T.Mesh(geo, mat); m.userData.fx = fx; return m; };
     const sections = sectionCount(fx);
+    const face = fx.layout && sections ? geometry(fx.layout, sections) : null;
+    const size = face && (shape === 'pixel' || shape === 'bar') ? panelSize(face) : 0.3;
     const lensMat = new T.MeshBasicMaterial(sections ? { vertexColors: true, side: T.DoubleSide } : { color: 0x222222 });
     let lens;
-    if (shape === 'bar' || shape === 'pixel') {
+    if (face) {
+      const flat = !isMoverType(shape) && shape !== 'spot' && shape !== 'gobo' && shape !== 'beam' && shape !== 'par';
+      const deep = flat ? 0.12 : 0.28;
+      head.add(mesh(face.round ? new T.CylinderGeometry(size / 2 + 0.02, (size / 2 + 0.02) * (flat ? 1 : 0.95), deep, 28) : new T.BoxGeometry(face.w * size + 0.04, deep, face.h * size + 0.04), this.bodyMat));
+      lens = mesh(faceGeometry(face, size), lensMat); lens.position.y = -deep / 2 - 0.004;
+    } else if (shape === 'bar' || shape === 'pixel') {
       head.add(mesh(new T.BoxGeometry(1.0, 0.12, 0.12), this.bodyMat));
       lens = mesh(sections ? sectionLensGeometry(sections) : new T.BoxGeometry(STRIP, 0.02, 0.07), lensMat); lens.position.y = -0.065;
     } else if (shape === 'blinder') {
@@ -491,7 +516,7 @@ export class Stage3D {
     const poolGeo = new T.PlaneGeometry(1, 1); geos.push(poolGeo);
     const pool = new T.Mesh(poolGeo, new T.MeshBasicMaterial({ map: this.poolTex, blending: T.AdditiveBlending, depthWrite: false, transparent: true }));
     pool.renderOrder = 1; root.add(pool);
-    const sec = sections ? this.makeSections(sections, root, geos) : null;
+    const sec = sections && shape === 'pixel' ? this.makeSections(sections, root, geos, face, size) : null;
     // laser lines / derby rays, and puffs of haze, for the types that have them
     let rays = null, puffs = null;
     const kind = typeOf(shape).kind;
@@ -529,30 +554,30 @@ export class Stage3D {
     const pickables = [];
     root.traverse((o) => { if (o.userData.fx && o.isMesh) pickables.push(o); });
     return {
-      fx, root, head, base, yoke, lens, lensMat, beam, beamMat, glow, pool, ring, line, label, pickables, rays, puffs, sec,
+      fx, root, head, base, yoke, lens, lensMat, beam, beamMat, glow, pool, ring, line, label, pickables, rays, puffs, sec, size, faced: !!face,
       dispose() { geos.forEach((g) => g.dispose()); rays?.forEach((r) => r.material.dispose()); puffs?.forEach((p) => p.material.dispose()); sec?.mats.forEach((m) => m.dispose()); lensMat.dispose(); beamMat.dispose(); glow.material.dispose(); pool.material.dispose(); ring?.material.dispose(); ring?.children[0]?.material.dispose(); line?.material.dispose(); if (label) { label.material.map.dispose(); label.material.dispose(); } },
     };
   }
 
   // The beams, glows and patches of light of a bar whose sections each have their own colour.
-  makeSections(n, root, geos) {
+  makeSections(n, root, geos, face, size) {
     const add = (geo, mat, order) => { geos.push(geo); const m = new T.Mesh(geo, mat); m.renderOrder = order; m.frustumCulled = false; m.visible = false; root.add(m); return m; };
     const see = { transparent: true, depthWrite: false, blending: T.AdditiveBlending };
-    const beams = Math.min(n, MAX_SECTION_BEAMS);
-    const beam = add(sectionBeamGeometry(beams), new T.ShaderMaterial({ ...see, vertexShader: SECTION_BEAM_VERT, fragmentShader: SECTION_BEAM_FRAG, side: T.DoubleSide,
+    const spots = face ? patches(face, MAX_SECTION_BEAMS).map((p) => [p.x * size, -p.y * size]) : rowSpots(Math.min(n, MAX_SECTION_BEAMS));
+    const beam = add(sectionBeamGeometry(spots), new T.ShaderMaterial({ ...see, vertexShader: SECTION_BEAM_VERT, fragmentShader: SECTION_BEAM_FRAG, side: T.DoubleSide,
       uniforms: { uRad: { value: 1 }, uLen: { value: 1 }, uHaze: { value: 0.5 }, uSoft: { value: 1.4 }, uGain: { value: 1 } } }), 2);
-    const glow = add(sectionGlowGeometry(beams), new T.ShaderMaterial({ ...see, vertexShader: SECTION_GLOW_VERT, fragmentShader: SECTION_GLOW_FRAG, uniforms: { uSize: { value: Math.max(0.12, Math.min(0.3, (STRIP / beams) * 1.2)) } } }), 3);
-    const pools = Array.from({ length: Math.min(n, MAX_SECTION_POOLS) }, () => add(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ ...see, map: this.poolTex }), 1));
+    const glow = add(sectionGlowGeometry(spots), new T.ShaderMaterial({ ...see, vertexShader: SECTION_GLOW_VERT, fragmentShader: SECTION_GLOW_FRAG, uniforms: { uSize: { value: Math.max(0.12, Math.min(0.3, (STRIP / spots.length) * 1.2)) } } }), 3);
+    const pools = Array.from({ length: face ? patches(face, MAX_SECTION_POOLS).length : Math.min(n, MAX_SECTION_POOLS) }, () => add(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ ...see, map: this.poolTex }), 1));
     return { beam, glow, pools, mats: [beam.material, glow.material, ...pools.map((p) => p.material)] };
   }
 
   // Colour a sectioned bar's strip, beams and glows, and list the light its sections throw on the set.
-  drawSections(it, L, P, dir, half, len, lk, haze, stage) {
+  drawSections(it, L, face, P, dir, half, len, lk, haze, stage) {
     const { beam, glow, pools } = it.sec;
     const all = sectionLights(L);
-    const beams = sectionGroups(all, MAX_SECTION_BEAMS);
+    const beams = face ? facePatches(face, MAX_SECTION_BEAMS) : sectionGroups(all, MAX_SECTION_BEAMS);
     const out = (s) => s.rgb.map((v) => (v / 255) * s.I);
-    paintSections(it.lens.geometry, 'color', all, (s) => out(s).map((v) => 0.08 + v * 0.92));
+    if (!face) paintSections(it.lens.geometry, 'color', all, (s) => out(s).map((v) => 0.08 + v * 0.92));
     const on = beams.some((s) => s.I > 0.01);
     const narrow = half * 0.55; // each section's own beam, as in 2D
     beam.visible = on && haze > 0; glow.visible = on;
@@ -567,10 +592,11 @@ export class Stage3D {
     u.uHaze.value = haze; u.uSoft.value = lk.soft; u.uGain.value = lk.gain;
     // the set gets a few patches of light, sharing out what one single-colour bar throws
     const along = X_AXIS.clone().applyQuaternion(it.head.quaternion);
+    const up = Z_AXIS.clone().applyQuaternion(it.head.quaternion);
     const lit = [];
-    sectionGroups(all, MAX_SECTION_POOLS).forEach((s, i, list) => {
+    (face ? facePatches(face, MAX_SECTION_POOLS) : sectionGroups(all, MAX_SECTION_POOLS)).forEach((s, i, list) => {
       if (s.I <= 0.01) return;
-      const from = P.clone().addScaledVector(along, s.o * STRIP);
+      const from = face ? P.clone().addScaledVector(along, s.x * it.size).addScaledVector(up, -s.y * it.size) : P.clone().addScaledVector(along, s.o * STRIP);
       const hit = beamHit([from.x, from.y, from.z], [dir.x, dir.y, dir.z], stage);
       const l = Math.min(hit.length, 40);
       const col = new T.Color(s.rgb[0] / 255, s.rgb[1] / 255, s.rgb[2] / 255);
@@ -613,7 +639,12 @@ export class Stage3D {
     for (const fx of fixtures) {
       const it = this.items.get(fx.id);
       if (!it || !fx.stage) continue;
-      const L = fixtureLight(fx, frame);
+      let L = fixtureLight(fx, frame);
+      const face = it.faced ? faceOf(fx, L) : null;
+      if (face) {
+        paintSections(it.lens.geometry, 'color', face.g.dots, (d) => { const s = face.lights[d.sec]; return s.rgb.map((v) => 0.08 + (v / 255) * s.I * 0.92); });
+        if (!it.sec) L = { ...L, intensity: L.intensity * faceShare(face) };
+      }
       const mover = L.pan !== null || L.tilt !== null;
       const pos = fixturePos(fx, stage);
       const d = beamDir(fx, stage, mover ? { pan: L.pan, tilt: L.tilt } : null);
@@ -623,7 +654,7 @@ export class Stage3D {
       it.root.position.set(0, 0, 0);
       it.head.position.copy(P);
       it.head.quaternion.setFromUnitVectors(DOWN, dir);
-      if (it.sec) levelBar(it.head.quaternion, dir);
+      if (it.sec || it.faced) levelBar(it.head.quaternion, dir);
       const hang = mountOf(fx.stage, stage) === 'hang';
       if (it.base) {
         it.base.position.set(P.x, P.y + (hang ? 0.3 : -0.3), P.z);
@@ -635,11 +666,11 @@ export class Stage3D {
       if (it.base) { it.base.material = sel ? this.selMat : this.bodyMat; }
       const I = L.intensity;
       const col = new T.Color(L.rgb[0] / 255, L.rgb[1] / 255, L.rgb[2] / 255);
-      if (!it.sec) it.lensMat.color.setRGB(0.08 + col.r * I * 0.92, 0.08 + col.g * I * 0.92, 0.09 + col.b * I * 0.91);
+      if (!it.sec && !it.faced) it.lensMat.color.setRGB(0.08 + col.r * I * 0.92, 0.08 + col.g * I * 0.92, 0.09 + col.b * I * 0.91);
       const half = beamHalfAngle(fx);
       const len = Math.min(hit.length, 40);
       const rad = Math.max(0.05, len * Math.tan(half));
-      const kind = lookKind(fx.stage.shape, L);
+      const kind = lookKind(drawnShape(fx), L);
       const lk = LOOK3D[kind] || LOOK3D.wash;
       const cone = lk.soft != null;
       it.beam.visible = !it.sec && I > 0.01 && cone && (haze > 0 || !!lk.minHaze);
@@ -663,7 +694,7 @@ export class Stage3D {
       it.pool.material.map = lk.gobo ? this.goboTex(L.gobo || 1) : this.poolTex;
       if (lk.gobo) it.pool.rotateZ((performance.now() / 1000) * (L.goboSpin || 0));
       if (lk.gobo && I > 0.01 && hit.surface !== 'air') it.pool.visible = true;
-      if (it.sec) lit.push(...this.drawSections(it, L, P, dir, half, len, lk, haze, stage));
+      if (it.sec) lit.push(...this.drawSections(it, L, face, P, dir, half, len, lk, haze, stage));
       else if (I > 0.01 && cone) lit.push({ it, pool: it.pool, I, col, P, E, half, rad, dir: d, surface: hit.surface, air: hit.surface === 'air', kind, pen: lk.pen, ang: lk.ang, noSpot: !!lk.gobo });
       if (it.ring) {
         const onSurface = hit.surface !== 'air';

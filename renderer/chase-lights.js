@@ -12,6 +12,7 @@
 //   param    the channel's name, for 'channel'
 // Chases without `change` are the older kind that step through looks (see fx.js).
 import { dmxIndex, fixtureChannels } from './engine.js';
+import { geometry, placeOn } from './beam-layout.js';
 import { colourChannels, extraChannels, fromHex, setColour } from './colorwheel.js';
 
 export const CHANGES = {
@@ -26,17 +27,37 @@ export const usesColour = (change) => change === 'both' || change === 'colour';
 
 const DIM = /^(dimmer|intensity|master)$/i;
 const infoCache = new Map(); // channel names -> what they are; the same few sets are asked for on every frame
-function info(fx) {
+// Asking once per light and frame is cheap; pass the answer on instead of asking for every section.
+export function info(fx) {
   const chs = fixtureChannels(fx);
   const key = chs.join('\n');
   let x = infoCache.get(key);
   if (!x) {
     const c = colourChannels(chs);
-    x = { chs, dims: chs.map((n, i) => (DIM.test(n) ? i : -1)).filter((i) => i >= 0), mode: c.mode, sections: c.sections, prim: c.prim, extras: Object.keys(c.extras) };
+    x = { chs, dims: chs.map((n, i) => (DIM.test(n) ? i : -1)).filter((i) => i >= 0), mode: c.mode, sections: c.sections, prim: c.prim, extras: Object.keys(c.extras), c };
     if (infoCache.size > 500) infoCache.clear();
     infoCache.set(key, x);
   }
   return x;
+}
+// Put a colour on one section of a light (or all of it: sec null) in `look`. w: how much of it, 0-1.
+export function paintSection(look, fx, sec, rgb, w = 1, x = info(fx)) {
+  const v = {};
+  setColour(x.chs, v, rgb, { only: sec === null ? null : new Set([sec]), c: x.c, dimmers: x.dims });
+  for (const i of x.dims) delete v[i];
+  for (const i of Object.keys(v)) { const a = dmxIndex(fx, Number(i)); if (a >= 0) look[a] += (v[i] - look[a]) * w; }
+}
+// Dim one section by scaling its own colour; a dimmer the whole light shares is left alone.
+export function scaleSection(look, fx, sec, level, w = 1, x = info(fx)) {
+  const only = new Set([sec]);
+  const put = (i, f) => { const a = dmxIndex(fx, i); if (a >= 0) look[a] += (f(look[a]) - look[a]) * w; };
+  for (const p of x.prim) put(p[sec], x.mode === 'cmy' ? (v) => 255 - (255 - v) * level : (v) => v * level);
+  for (const n of x.extras) for (const i of extraChannels(x.chs, n, only, x.c)) put(i, (v) => v * level);
+}
+// Where one entry of a chase's lights is along a path (see PATHS in beam-layout.js), or null for a whole light.
+function placeOf(byId, l, path) {
+  const fx = byId.get(l.fx), n = fx && l.sec != null ? sectionCount(fx) : 1;
+  return n > 1 && l.sec < n ? placeOn(geometry(fx.layout, n), path, l.sec) : null;
 }
 // How many sections a light has that can be chased one by one (1 = none, it's one light).
 export const sectionCount = (fx) => Math.max(1, info(fx).sections);
@@ -95,56 +116,90 @@ export const PATTERNS = {
   blink: { name: 'All on / off', for: ALL, steps: (n, m) => 2 * m, at: (s) => s % 2 === 0 && s / 2 },
   together: { name: 'All together, colour by colour', for: ['both', 'colour'], steps: (n, m) => m, at: (s) => s },
   move: { name: 'Colours move along the lights', for: ['both', 'colour'], steps: (n, m) => m, at: (s, i, n, m) => (((i - s) % m) + m) % m },
+  // These follow the lights' beam layouts, on every light at once. A light run as a whole is on in the first step.
+  cols: { name: 'Column by column, left to right', path: 'right' },
+  colsback: { name: 'Column by column, right to left', path: 'left' },
+  rows: { name: 'Row by row, top to bottom', path: 'down' },
+  rowsup: { name: 'Row by row, bottom to top', path: 'up' },
+  ringsout: { name: 'Ring by ring, from the middle out', path: 'out' },
+  ringsin: { name: 'Ring by ring, from the outside in', path: 'in' },
+  around: { name: 'Around, clockwise', path: 'clock' },
 };
-export const patternsFor = (change) => Object.entries(PATTERNS).filter(([, p]) => p.for.includes(change));
+// Which step a place is in. The little extra is for places worked out as a fraction of a turn, where 3 can come out as 2.9999999.
+const stepOf = (x) => Math.floor(x.at + 1e-6);
+// Steps with no light in them are left out, so a chase never goes dark part way (seven sections in a grid
+// have no light a third of the way round, say).
+function closeUp(places) {
+  const used = [...new Set(places.map(stepOf))].sort((a, b) => a - b), to = new Map(used.map((s, i) => [s, i]));
+  return places.map((x) => ({ at: to.get(stepOf(x)), count: used.length }));
+}
+for (const p of Object.values(PATTERNS)) {
+  if (p.path) Object.assign(p, { for: [...ALL.slice(0, 2), 'colour'], steps: (n, m, places) => Math.max(1, ...places.map((x) => x.count)), at: (s, i, n, m, places) => stepOf(places[i]) === s && s });
+}
+export const patternsFor = (change, sections = false) => Object.entries(PATTERNS).filter(([, p]) => p.for.includes(change) && (sections || !p.path));
 
-export function patternGrid(key, n, change, colors) {
+// places: for the patterns that follow a layout, where each light is: [{ at, count }]. Without it the lights count as one row.
+export function patternGrid(key, n, change, colors, places = range(n, (at) => ({ at, count: n }))) {
   const p = PATTERNS[key];
   if (!p || !n) return [];
   const cols = usesColour(change) ? (colors && colors.length ? colors : ['#ffffff']) : ['on'];
   const m = cols.length;
-  return range(p.steps(n, m), (s) => range(n, (i) => {
-    const hit = p.at(s, i, n, m);
+  if (p.path) places = closeUp(places);
+  return range(p.steps(n, m, places), (s) => range(n, (i) => {
+    const hit = p.at(s, i, n, m, places);
     if (!usesColour(change)) return hit === false ? 0 : 1;
     return hit === false ? null : cols[hit % m];
   }));
 }
 
-export function newLightChase(id, name, { change = 'both', lights = [], pattern = 'each', colors = ['#ffffff'], ...rest } = {}) {
+export function newLightChase(id, name, { change = 'both', lights = [], pattern = 'each', colors = ['#ffffff'], fixtures, ...rest } = {}) {
   const ch = { id, name, color: '#f39c12', steps: [], bpm: 120, beatsPerStep: 1, fade: 0, mode: 'loop', useTempo: false,
     change, lights, pattern, colors: [...colors], hi: 1, lo: 0, param: '', dimmerUp: change === 'colour', ...rest };
-  return refill(ch);
+  return refill(ch, fixtures);
 }
 
 // ---------------------------------------------------------------- editing (these change the chase)
 
-// Fill the grid from its pattern again (a grid edited by hand is left alone).
-export function refill(ch) {
+// Fill the grid from its pattern again (a grid edited by hand is left alone). fixtures: the show's
+// lights, for patterns that follow their beam layouts; without them those keep the grid they have.
+export function refill(ch, fixtures) {
   if (ch.pattern !== 'custom') {
     if (!PATTERNS[ch.pattern] || !PATTERNS[ch.pattern].for.includes(ch.change)) ch.pattern = ch.change === 'colour' ? 'move' : 'each';
-    ch.grid = patternGrid(ch.pattern, ch.lights.length, ch.change, ch.colors);
+    const { path } = PATTERNS[ch.pattern];
+    if (path && !fixtures && ch.grid && ch.grid.length) return ch;
+    const byId = path && fixtures && new Map(fixtures.map((f) => [f.id, f]));
+    ch.grid = patternGrid(ch.pattern, ch.lights.length, ch.change, ch.colors, byId ? ch.lights.map((l) => placeOf(byId, l, path) || { at: 0, count: 1 }) : undefined);
   }
   return ch;
 }
 
 const keyOf = (l) => `${l.fx}/${l.sec ?? ''}`;
+// A light's beam layout changed: fill the chases that follow it again. Returns the ones whose steps changed.
+export function relayoutChases(chases, id, fixtures) {
+  return (chases || []).filter((ch) => {
+    if (!isLightChase(ch) || !PATTERNS[ch.pattern]?.path || !(ch.lights || []).some((l) => l.fx === id)) return false;
+    const was = JSON.stringify(ch.grid);
+    return JSON.stringify(refill(ch, fixtures).grid) !== was;
+  });
+}
+
 // Use these lights. In a grid edited by hand each light keeps its own steps and new ones start empty.
-export function setLights(ch, lights) {
+export function setLights(ch, lights, fixtures) {
   const was = new Map((ch.lights || []).map((l, i) => [keyOf(l), i]));
   ch.grid = (ch.grid || []).map((row) => lights.map((l) => row[was.get(keyOf(l))] ?? (usesColour(ch.change) ? null : 0)));
   ch.lights = lights;
-  return refill(ch);
+  return refill(ch, fixtures);
 }
 
 // Change what the chase does. Steps set by hand stay on where they were on.
-export function setChange(ch, change) {
+export function setChange(ch, change, fixtures) {
   const from = ch.change;
   ch.change = change;
   if (change === 'looks') return ch;
   Object.assign(ch, { lights: ch.lights || [], grid: ch.grid || [], pattern: ch.pattern || 'each', colors: ch.colors && ch.colors.length ? ch.colors : ['#ffffff'], hi: ch.hi ?? 1, lo: ch.lo ?? 0, param: ch.param || '' });
   if (change === 'colour' && from !== 'colour') ch.dimmerUp = true;
   ch.grid = ch.grid.map((row) => row.map((v) => (usesColour(change) ? (typeof v === 'string' ? v : v ? ch.colors[0] : null) : v ? 1 : 0)));
-  return refill(ch);
+  return refill(ch, fixtures);
 }
 
 // Swap one of the chase's colours for another, everywhere it's used.
@@ -165,13 +220,14 @@ export function applyLightSteps(look, ch, { prev, cur, k }, amount, fixtures) {
   const A = (ch.grid && ch.grid[prev]) || [], B = (ch.grid && ch.grid[cur]) || [];
   const hi = num(ch.hi, 1), lo = num(ch.lo, 0);
   const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const infos = new Map(); // light -> info
   const opened = new Set(); // lights whose shared dimmer has been opened already
   (ch.lights || []).forEach((L, r) => {
     const fx = byId.get(L.fx); if (!fx) return;
-    const x = info(fx);
+    let x = infos.get(fx);
+    if (!x) infos.set(fx, x = info(fx));
     const sec = L.sec != null && x.sections > 1 ? L.sec : null;
     if (sec !== null && sec >= x.sections) return;
-    const only = sec === null ? null : new Set([sec]);
     const p = A[r], q = B[r];
     const put = (i, v, w = 1) => { const a = dmxIndex(fx, i); if (a >= 0) look[a] += (v - look[a]) * amount * w; };
     const openDimmer = (v, w = 1, onlyIfOff = false) => {
@@ -179,7 +235,7 @@ export function applyLightSteps(look, ch, { prev, cur, k }, amount, fixtures) {
       opened.add(fx.id);
       for (const i of x.dims) { const a = dmxIndex(fx, i); if (a >= 0 && (!onlyIfOff || look[a] < 1)) put(i, v, w); }
     };
-    const paint = (rgb, w = 1) => { const v = {}; setColour(x.chs, v, rgb, { only }); for (const i of x.dims) delete v[i]; for (const i of Object.keys(v)) put(Number(i), v[i], w); };
+    const paint = (rgb, w = 1) => paintSection(look, fx, sec, rgb, amount * w, x);
 
     if (ch.change === 'channel') {
       const v = 255 * lerp(lo, hi, lerp(p ? 1 : 0, q ? 1 : 0, k));
@@ -193,7 +249,7 @@ export function applyLightSteps(look, ch, { prev, cur, k }, amount, fixtures) {
       // No dimmer of its own: scale the colour under it. A light with no dimmer at all and no
       // colour set runs in white, so the chase can be seen.
       const prim = sec === null ? x.prim.flat() : x.prim.map((c) => c[sec]);
-      const rest = x.extras.flatMap((n) => extraChannels(x.chs, n, only));
+      const rest = x.extras.flatMap((n) => extraChannels(x.chs, n, sec === null ? null : new Set([sec]), x.c));
       const at = (i) => { const a = dmxIndex(fx, i); return a >= 0 ? look[a] : 0; };
       const flip = x.mode === 'cmy';
       const dark = !x.dims.length && !flip && [...prim, ...rest].every((i) => at(i) < 1);

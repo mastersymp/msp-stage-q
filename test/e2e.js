@@ -719,6 +719,8 @@ app.whenReady().then(async () => {
       // a third mode with sections
       $('#pf-add-mode').click(); $('[data-pfd="3"]').click(); type($('#pf-mode-name'), 'Pixels'); pick($('#pf-sections'), '3');
       out.sections = [$$('#profile-dlg .ce-name').map((x) => x.value).join(), $('#pf-type').value, $('#pf-sections').value];
+      pick($('#pf-layout [data-bl="kind"]'), 'grid'); pick($('#pf-layout [data-bl="cols"]'), '3'); pick($('#pf-layout [data-bl="kind"]'), 'rings'); pick($('#pf-layout [data-bl="rings"]'), '1, 2');
+      out.face = $('#pf-layout .bl-face').querySelectorAll('circle').length; $('[data-pfm="0"]').click(); out.noLayout = !$('#pf-layout [data-bl]'); $('[data-pfm="2"]').click(); out.layoutBack = $('#pf-layout [data-bl="rings"]').value;
       $('[data-pfm="0"]').click(); await wait(200); return out;
     })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/profile.png', img.toPNG()));
@@ -728,7 +730,7 @@ app.whenReady().then(async () => {
       const last = () => S.show.fixtures.at(-1);
       $('#pf-save').click(); await wait(400);
       out.ready = [$('#lib-results optgroup').label, $('#lib-results').selectedOptions[0].textContent, $('#lib-mode').value].join('|');
-      pick($('#lib-mode'), '2'); $('#fx-count').value = 1; $('#fx-add').click(); out.bar = [last().stage.shape, last().channels.length]; await wait(200); pick($('#lib-mode'), '1'); $('#fx-count').value = 1; $('#fx-add').click(); out.shape = last().stage.shape; out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
+      pick($('#lib-mode'), '2'); $('#fx-count').value = 1; $('#fx-add').click(); out.bar = [last().stage.shape, last().channels.length]; out.layout = last().layout; await wait(200); pick($('#lib-mode'), '1'); $('#fx-count').value = 1; $('#fx-add').click(); out.shape = last().stage.shape; out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
       $('#patch-panel').scrollTop = 0; return out;
     })()`));
     pf.file = profs();
@@ -794,6 +796,7 @@ app.whenReady().then(async () => {
     check('value ranges: the next box appears until 255, the rows stay joined up, and a wrong number is caught', pf.rg.join(' ') === '0- 0-7,8- 0-7,8-99,100-255 0-9,10-99,100-255 0-9,10-255 0-7,8-255' && /Channel 4, range from 10: it can't end before 10/.test(pf.rgBad), JSON.stringify(pf));
     check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|0' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
     check('light profiles: sections fill in their channels, and the light gets the beam type', pf.sections.join('|') === 'Dimmer,Red,Green,Blue,Red,Green,Blue,Red,Green,Blue|pixel|3' && pf.bar.join() === 'pixel,10' && pf.shape === 'par', JSON.stringify(pf));
+    check('light profiles: a beam layout is chosen in the window, saved, and on the light that is added', pf.face === 3 && pf.noLayout && pf.layoutBack === '1, 2' && [pf.layout, pf.file[0].modes[2].layout].every((x) => JSON.stringify(x) === '{"kind":"rings","rings":[1,2]}'), JSON.stringify(pf));
     check('light profiles: exported to a file and imported whole, asking before it replaces one', pf.exportName === 'Budget Par -54- light profile.json' && pf.refused && pf.whole, JSON.stringify(pf));
     check('light profiles: changing or removing one leaves patched lights alone', pf.kept === 'Dimmer' && pf.fresh === 'Master' && pf.still === 5 && pf.left === 0, JSON.stringify(pf));
     check('light profiles: a copy needs its own name, and closing asks first', pf.copy === 'Par <54> copy' && /already have/.test(pf.clash) && pf.closed, JSON.stringify(pf));
@@ -2123,6 +2126,35 @@ app.whenReady().then(async () => {
       await sleep(300);
       const swapped = await js(`({ file: window.__msp.S.filePath, gone: !document.querySelector('#copy-looks'), dirty: window.__msp.S.dirty, undo: window.__msp.S.undo.length })`);
       check('copy looks: opening another show closes the window and leaves that show alone', clUp && swapped.file === clOther && swapped.gone && !swapped.dirty && swapped.undo === 0, JSON.stringify(swapped));
+      await js(`window.__msp.S.dirty = false`);
+    }
+    { // Beam layouts: picked on the Stage tab, drawn in 2D and 3D, followed by an effect and a chase.
+      const chs = ['Dimmer', ...Array.from({ length: 6 }, (_, i) => [`Red ${i + 1}`, `Green ${i + 1}`, `Blue ${i + 1}`]).flat()];
+      const pan = (id, address, x) => ({ id, name: id, profile: 'custom', channels: chs, address, universe: 1, stage: { x, y: 0.3, shape: 'pixel' } });
+      const bl = await js(`(async () => {
+        const m = window.__msp, S = m.S, q = (s) => document.querySelector(s), wait = (n) => new Promise((r) => setTimeout(r, n));
+        const set = (sel, v) => { const e = q(sel); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+        await m.loadShowData({ format: 'msp-show', name: 'Layouts', cues: [], scenes: [], fixtures: ${JSON.stringify([pan('A', 1, 0.3), pan('B', 101, 0.7)])}, chases: [], effects: [] }, null);
+        q('#tabs [data-tab="stage"]').click(); await wait(300);
+        const c = q('#stage-canvas'), r = c.getBoundingClientRect(), at = { clientX: r.left + 0.3 * r.width, clientY: r.top + 0.3 * r.height, button: 0, bubbles: true };
+        c.dispatchEvent(new MouseEvent('mousedown', at)); window.dispatchEvent(new MouseEvent('mouseup', at)); await wait(100);
+        set('#stage-props [data-bl="kind"]', 'grid'); set('#stage-props [data-bl="cols"]', '3');
+        const A = () => S.show.fixtures[0].layout, B = () => S.show.fixtures[1].layout, one = [A(), B()];
+        const numbers = q('#stage-props .bl-face').querySelectorAll('text').length;
+        q('#stage-props [data-bl-all]').click(); const both = [A(), B()], gone = !q('#stage-props [data-bl-all]');
+        m.undo(); const undone = B(); m.redo();
+        q('#stage-canvas-wrap [data-m="3d"]').click(); await wait(1200); q('#stage-canvas-wrap [data-m="2d"]').click();
+        q('#tabs [data-tab="scenes"]').click(); q('#looks-mode [data-mode="effects"]').click(); q('#scene-new').click(); await wait(200);
+        set('#ef-path', 'down'); const path = S.show.effects[0]?.path;
+        q('#looks-mode [data-mode="chases"]').click(); q('#scene-new').click(); await wait(200);
+        const ch = S.show.chases[0], first = ch.pattern, cols = ch.grid.length; set('#ch-pattern', 'rows'); const rows = ch.grid.length, row1 = ch.grid[0].map((v) => (v ? 1 : 0)).join('');
+        q('#tabs [data-tab="stage"]').click(); await wait(200); set('#stage-props [data-bl="cols"]', '2'); // the chase over it gets new steps, and says so
+        const told = q('#toast').textContent, now = S.show.chases[0].grid.length; m.undo(); const back = S.show.chases[0].grid.length;
+        return { one, numbers, both, gone, undone, path, first, cols, rows, row1, told, now, back };
+      })()`);
+      check('beam layouts: picked for one light, then for all of its kind, with Undo', JSON.stringify([bl.one, bl.both, bl.undone ?? null]) === JSON.stringify([[{ kind: 'grid', cols: 3 }, null], [{ kind: 'grid', cols: 3 }, { kind: 'grid', cols: 3 }], null]) && bl.numbers === 6 && bl.gone, JSON.stringify(bl));
+      check('beam layouts: an effect and a chase follow the rows and columns', bl.path === 'down' && bl.first === 'cols' && bl.cols === 3 && bl.rows === 2 && bl.row1 === '111000111000', JSON.stringify(bl));
+      check('beam layouts: changing one says a chase got new steps, and Undo puts them back', /^Chase “.+” has new steps to match/.test(bl.told) && bl.now === 3 && bl.back === 2, JSON.stringify(bl));
       await js(`window.__msp.S.dirty = false`);
     }
     check('no renderer errors', logs.length === 0, logs.join(' | '));
