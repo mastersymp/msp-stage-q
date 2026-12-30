@@ -33,7 +33,7 @@ import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { isPlot, applyPlot, overlapMoves, describeLights, describePlot } from './stage-plot.js';
 import { modelsToPick, libraryLight, briefing, contentsOf } from './light-models.js';
 import { tidySet, describeSet, colour } from './stage-set.js';
-import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, alsoReplaced, hasOutput } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
 import { carve, covers, layerParts, liveSections, pickOf, sectionHas, sectionList, takeParts } from './live-parts.js';
@@ -4787,7 +4787,7 @@ async function readLightingFile(intoNewShow = false, plotWanted = false) {
   const name = stripExt(basename(r.path));
   if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow, sent, keep);
   const preview = applyTemplate(newShow(), r.data).counts;
-  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview), '', preview.buttons > 0))) return false;
+  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview), '', alsoReplaced(r.data)))) return false;
   if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
   const { show, counts } = applyTemplate(S.show, r.data);
   let held;

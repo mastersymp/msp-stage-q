@@ -1741,7 +1741,7 @@ app.whenReady().then(async () => {
       // The Live page is replaced only when the template has Live buttons, and the question says so.
       const livePage = () => js(`(() => { const l = window.__msp.S.show.live; return { bpm: l.bpm, buttons: l.buttons.map((b) => b.id) }; })()`);
       const swapped = await livePage();
-      check('the question says the Live page is replaced, and it is', rig.live.buttons.length > 0 && details.some((d) => /Live page \(its Live buttons and Live page settings\) will be replaced/.test(d))
+      check('the question says the Live page is replaced, and it is', rig.live.buttons.length > 0 && details.some((d) => /This show's Live page \(its Live buttons and Live page settings\).* will be replaced too/.test(d))
         && swapped.bpm === rig.live.bpm && JSON.stringify(swapped.buttons) === JSON.stringify(rig.live.buttons.map((b) => b.id)), JSON.stringify({ details, swapped }));
       await js(`window.__msp.undo()`);
       const undone = await js(`window.__msp.S.show.fixtures.map((f) => f.id)`);

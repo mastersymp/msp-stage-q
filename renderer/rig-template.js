@@ -94,6 +94,19 @@ export function applyTemplate(show, tpl) {
   };
 }
 
+// What else of the show applyTemplate replaces with this template's, besides the fixtures and stage:
+// "Live page (…), DMX output and House lights settings", or '' when nothing. Keep in step with applyTemplate.
+export function alsoReplaced(tpl) {
+  const ts = tpl.settings || {};
+  const list = [
+    (tpl.live?.buttons || []).length && 'Live page (its Live buttons and Live page settings)',
+    hasOutput(tpl) && 'DMX output',
+    ts.house && 'House lights settings',
+    ts.defaultFade !== undefined && 'New look fade',
+  ].filter(Boolean);
+  return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] || '';
+}
+
 // "12 fixtures, 8 scenes, 2 chases" for messages.
 export function describeTemplate(c) {
   const n = (k, one) => (c[k] ? `${c[k]} ${one}${c[k] === 1 ? '' : 's'}` : '');

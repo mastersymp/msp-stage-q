@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, TEMPLATE_FORMAT } from '../renderer/rig-template.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, alsoReplaced, TEMPLATE_FORMAT } from '../renderer/rig-template.js';
 
 const rigShow = () => ({
   format: 'msp-show', version: 1,
@@ -81,4 +81,13 @@ test('a template with no DMX output leaves the show\'s own output alone', () => 
   // One that has an output still brings it, and its universes.
   const t2 = { fixtures: [], settings: { output: { type: 'none' }, moreOutputs: [{ type: 'artnet', universe: 1 }] } };
   assert.deepEqual(applyTemplate(show, t2).show.settings.moreOutputs, t2.settings.moreOutputs);
+});
+
+test('the question names only what the template replaces', () => {
+  const live = 'Live page (its Live buttons and Live page settings)';
+  assert.equal(alsoReplaced(makeTemplate(rigShow())), `${live}, DMX output, House lights settings and New look fade`);
+  const bare = { fixtures: [] };
+  assert.equal(alsoReplaced(bare), '');
+  assert.equal(alsoReplaced({ ...bare, live: { bpm: 90, buttons: [] }, settings: { output: { type: 'none' }, defaultFade: 0 } }), 'New look fade');
+  assert.equal(alsoReplaced({ ...bare, settings: { output: { type: 'artnet' }, house: { level: 50 } } }), 'DMX output and House lights settings');
 });
