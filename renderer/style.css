@@ -469,7 +469,24 @@ body.no-stage:not(.insp-side) #right-col, body.performing.no-stage #right-col { 
 .fader.ranged { width: 92px; }
 .fader select.frange { width: 90px; font-size: 10px; margin-top: 3px; }
 .ch-editor { margin-top: 14px; }
-.ch-editor textarea { font-family: 'IBM Plex Mono', monospace; font-size: 11px; }
+.ce-cell { vertical-align: top; min-width: 200px; }
+.ce-cell .ce-name { width: 190px; }
+:is(#patch-panel, #profile-dlg) .ce-other { display: block; width: 190px; margin-top: 4px; }
+.ce-note { max-width: 210px; margin-top: 3px; }
+#profile-dlg { width: min(900px, calc(100vw - 40px)); }
+#profile-dlg .grid label { flex-direction: column; align-items: flex-start; }
+#profile-dlg .model-rows { flex: 1; }
+#profile-dlg input.num { width: 80px; }
+.pf-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-modes button.on { background: var(--acc); color: #fff; border-color: var(--acc); }
+#lib-own { display: flex; gap: 6px; flex-wrap: wrap; }
+.rg-row { display: flex; align-items: center; gap: 6px; margin: 2px 0; flex-wrap: wrap; }
+:is(#patch-panel, #profile-dlg) .rg-row input.num { width: 62px; }
+:is(#patch-panel, #profile-dlg) .rg-row .rg-what { width: 190px; }
+:is(#patch-panel, #profile-dlg) .rg-row .rg-own { width: 170px; }
+.rg-row input.bad { border-color: var(--danger); }
+.rg-row:has(.rg-to:placeholder-shown) .rg-del { visibility: hidden; }
+.rg-says { font-size: 11px; color: var(--muted); }
 
 /* 2D / 3D stage views */
 .stage-wrap { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; }

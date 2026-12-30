@@ -589,7 +589,7 @@ app.whenReady().then(async () => {
     // ---- Fixture library
     await js(`document.querySelector('#tabs button[data-tab="patch"]').click()`);
     await sleep(600);
-    const libAll = await js(`(() => { const s = document.querySelector('#lib-results'), o = s.options;
+    const libAll = await js(`(() => { const s = document.querySelector('#lib-results'), o = [...s.options].filter((x) => !x.disabled);
       s.scrollTop = s.scrollHeight; const last = o[o.length - 1], r = last.getBoundingClientRect(), b = s.getBoundingClientRect();
       return { rows: o.length, count: document.querySelector('#lib-count').textContent, last: last.textContent, seen: r.height > 0 && r.top >= b.top && r.bottom <= b.bottom + 1 }; })()`);
     await sleep(600);
@@ -655,13 +655,152 @@ app.whenReady().then(async () => {
     await sleep(300);
     await js(`document.querySelector('#patch-panel tr[data-fx="fx1"] button[data-act="edit-ch"]').click()`);
     await sleep(200);
-    await js(`(() => { const t = document.querySelector('#ch-editor .ce-ranges[data-ch="3"]'); t.value = '0-10 Off\\n11-255 Strobe slow to fast'; document.querySelector('#ce-save').click(); })()`);
+    await js(`(() => { ((box, list) => { list.forEach(([to, what], i) => { const row = box.querySelectorAll('.rg-row')[i], n = row.querySelector('.rg-to'), w = row.querySelector('.rg-what'); n.focus(); n.value = to; n.dispatchEvent(new Event('input', { bubbles: true })); w.focus(); if ([...w.options].some((o) => o.value === what)) w.value = what; else { w.value = ' other'; } w.dispatchEvent(new Event('change', { bubbles: true })); if (w.value === ' other') { const o = row.querySelector('.rg-own'); o.value = what; o.dispatchEvent(new Event('input', { bubbles: true })); } }); })(document.querySelector('#ch-editor .ce-ranges[data-ch="3"]'), [[10, 'Off'], [255, 'Strobe slow to fast']]); document.querySelector('#ce-save').click(); })()`);
     await sleep(200);
     const rg = await js(`JSON.stringify(window.__msp.S.show.fixtures.find((f) => f.id === 'fx1').ranges)`);
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.scenes.push({ id: 'rtest', name: 'Range test', color: '#888888', values: {} }); }); S.selectedSceneId = 'rtest'; document.querySelector('#tabs button[data-tab="scenes"]').click(); })()`);
     await sleep(300);
     const picked = await js(`(() => { const sel = document.querySelector('#fixture-cards .fx-card[data-fx="fx1"] select.frange[data-ch="3"]'); if (!sel) return 'no menu'; sel.value = '1'; sel.dispatchEvent(new Event('change', { bubbles: true })); return window.__msp.S.show.scenes.find((x) => x.id === 'rtest').values.fx1[3]; })()`);
     check('channel value ranges: typed on Patch, picked from a menu in the look', rg === '{"3":[[0,10,"Off"],[11,255,"Strobe slow to fast"]]}' && picked === 133, `${rg} -> ${picked}`);
+    // Channel names come from a menu on Patch: what was saved stays as it is, and what goes by a name follows it.
+    const cm = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      window.__cmWas = JSON.stringify(S.show);
+      const names = ['Dimer', ' rde', 'Rde 2', 'Ch 4', 'Gobo <1>', 'Zom'];
+      S.show.fixtures.push(...[1, 2].map((i) => ({ id: 'cm' + i, name: 'Menu ' + i, profile: 'custom', address: 440 + i * 10, channels: [...names] })));
+      S.show.cues.push({ id: 'cmcue', type: 'audio', name: 'Menu song', events: [], lightAuto: [{ id: 'l1', target: 'type:Custom', param: 'Zom', points: [{ t: 0, v: 1 }] }, { id: 'l2', target: 'fx:cm1', param: 'Dimer', points: [{ t: 0, v: 1 }] }] });
+      S.show.fixtures = S.show.fixtures.filter((f) => f.profile !== 'custom' || f.id.startsWith('cm'));
+      $('#tabs button[data-tab="patch"]').click(); await wait(200);
+      const open = () => $('#patch-panel tr[data-fx="cm1"] [data-act="edit-ch"]').click(), sel = (i) => $('#ch-editor .ce-name[data-ch="' + i + '"]'), box = (i) => $('#ch-editor .ce-other[data-ch="' + i + '"]');
+      const chs = (i) => S.show.fixtures.find((f) => f.id === 'cm' + i).channels, seen = (el) => el.getClientRects().length > 0;
+      open(); out.boxes = names.map((_, i) => (seen(box(i)) ? box(i).value : sel(i).selectedOptions[0].textContent)); out.warn = /can't turn this one off/.test($('#ce-effects').textContent);
+      $('#ce-save').click(); out.untouched = chs(1).join('|') === names.join('|') && chs(2).join('|') === names.join('|');
+      pick(sel(0), 'Dimmer'); out.warnGone = !/can't turn/.test($('#ce-effects').textContent);
+      pick(sel(1), 'Red'); pick(sel(5), 'Zoom'); pick(sel(3), ' other'); out.focus = document.activeElement === box(3); type(box(3), 'Gren'); out.typed = $('#ch-editor .ce-note:not(.hidden)') && box(3).parentElement.querySelector('.ce-note').textContent;
+      out.follow = $('#ce-effects').textContent;
+      $('#ce-all').click(); out.lost = $('#ce-effects').textContent; $('#ce-all').click();
+      sel(0).scrollIntoView({ block: 'center' }); await wait(200);
+      return out;
+    })()`);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/channel-menu.png', img.toPNG()));
+    Object.assign(cm, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      const at = () => S.show.fixtures.filter((f) => f.id.startsWith('cm')).map((f) => f.channels.join('|')), lines = () => S.show.cues.find((c) => c.id === 'cmcue').lightAuto.map((l) => l.param).join();
+      $('#ce-save').click(); out.saved = at(); out.lines = lines();
+      m.undo(); out.undone = [at()[0], lines()];
+      m.loadShowData(JSON.parse(window.__cmWas), S.filePath); delete window.__cmWas; m.mutate(() => {}); // as it was
+      return out;
+    })()`));
+    check('channel menu: names already in a show stay exactly as they are until changed', cm.untouched && cm.boxes.join('|') === 'Dimer| rde|Rde 2|Not named (Ch 4)|Gobo <1>|Zom', JSON.stringify(cm));
+    check('channel menu: picking names fixes Blackout, and a typed name says what StageQ makes of it', cm.warn && cm.warnGone && cm.focus && /won't treat this as brightness or colour/.test(cm.typed), JSON.stringify(cm));
+    check('channel menu: automation follows the new names, the window says what cannot, and one Undo takes it back', /2 automation lines will follow/.test(cm.follow) && /will stop working.*Zom in "Menu song"/.test(cm.lost)
+      && cm.saved.every((x) => x === 'Dimmer|Red|Rde 2|Gren|Gobo <1>|Zoom') && cm.lines === 'Zoom,Dimmer' && cm.undone.join() === 'Dimer| rde|Rde 2|Ch 4|Gobo <1>|Zom,Zom,Dimer', JSON.stringify(cm));
+    // Light profiles: a light set up once, with its modes, is there to add again. Patched lights are copies.
+    const profFile = path.join(app.getPath('userData'), 'user-profiles.json');
+    const profs = () => (fs.existsSync(profFile) ? JSON.parse(fs.readFileSync(profFile, 'utf8')).lights : []);
+    const pf = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const last = () => S.show.fixtures.at(-1);
+      window.__pfWas = JSON.stringify(S.show);
+      $('#tabs button[data-tab="patch"]').click(); await wait(300);
+      pick($('#fx-profile'), 'custom'); await wait(100); out.opens = !!$('#profile-dlg') && $('#fx-profile').value !== 'custom';
+      type($('#pf-brand'), 'Budget'); out.needs = $('#pf-save').disabled && $('#pf-says').textContent; type($('#pf-model'), 'Par <54>');
+      ['Dimmer', 'Red', 'Green', 'Strobe', 'Blue'].forEach((n, i) => { if (i) $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), n); });
+      const fill = (box, list) => { list.forEach(([to, what], i) => { const row = box.querySelectorAll('.rg-row')[i], n = row.querySelector('.rg-to'), w = row.querySelector('.rg-what'); n.focus(); n.value = to; n.dispatchEvent(new Event('input', { bubbles: true })); w.focus(); if ([...w.options].some((o) => o.value === what)) w.value = what; else { w.value = ' other'; } w.dispatchEvent(new Event('change', { bubbles: true })); if (w.value === ' other') { const o = row.querySelector('.rg-own'); o.value = what; o.dispatchEvent(new Event('input', { bubbles: true })); } }); }, rg = () => $$('#profile-dlg .ce-ranges')[3], shows = () => [...rg().querySelectorAll('.rg-row')].map((x) => x.querySelector('.rg-from').value + '-' + x.querySelector('.rg-to').value).join();
+      out.rg = [shows()]; fill(rg(), [[7, 'No flash']]); out.rg.push(shows()); fill(rg(), [[7, 'No flash'], [99, 'Mine <1>'], [255, 'Strobe']]); out.rg.push(shows());
+      const n0 = rg().querySelector('.rg-to'); n0.focus(); type(n0, '9'); out.rg.push(shows());
+      const n1 = rg().querySelectorAll('.rg-to')[1]; n1.focus(); type(n1, '3'); out.rgBad = $('#pf-save').disabled && $('#pf-says').textContent; type(n1, '99');
+      rg().querySelectorAll('.rg-del')[1].click(); out.rg.push(shows()); n0.focus(); type(n0, '7'); out.rg.push(shows()); $('[data-pfd="4"]').click();
+      $('#pf-add-mode').click(); $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), 'Blue'); 
+      $('[data-pfm="0"]').click(); $('[data-pfm="1"]').click(); out.tabs = $$('#pf-modes [data-pfm]').map((b) => b.textContent + (b.className ? '*' : '')).join();
+      // a third mode with sections
+      $('#pf-add-mode').click(); $('[data-pfd="3"]').click(); type($('#pf-mode-name'), 'Pixels'); pick($('#pf-sections'), '3');
+      out.sections = [$$('#profile-dlg .ce-name').map((x) => x.value).join(), $('#pf-type').value, $('#pf-sections').value];
+      $('[data-pfm="0"]').click(); await wait(200); return out;
+    })()`);
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/profile.png', img.toPNG()));
+    Object.assign(pf, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      const last = () => S.show.fixtures.at(-1);
+      $('#pf-save').click(); await wait(400);
+      out.ready = [$('#lib-results optgroup').label, $('#lib-results').selectedOptions[0].textContent, $('#lib-mode').value].join('|');
+      pick($('#lib-mode'), '2'); $('#fx-count').value = 1; $('#fx-add').click(); out.bar = [last().stage.shape, last().channels.length]; await wait(200); pick($('#lib-mode'), '1'); $('#fx-count').value = 1; $('#fx-add').click(); out.shape = last().stage.shape; out.added = [last().channels.join(), last().model.name, last().model.mode, JSON.stringify(last().ranges)].join('|'); await wait(200);
+      $('#patch-panel').scrollTop = 0; return out;
+    })()`));
+    pf.file = profs();
+    const exported = path.join(tmp, 'exported.json'), saving = new Promise((done) => win.webContents.session.once('will-download', (_e, item) => { item.setSavePath(exported); item.once('done', () => done(item.getFilename())); }));
+    await js(`document.querySelector('[data-act="pf-export"]').click()`);
+    pf.exportName = await Promise.race([saving, sleep(5000)]);
+    // taken in again: asks before replacing, and keeps the one here when told to
+    Object.assign(pf, await js(`(async () => { const m = window.__msp, text = ${JSON.stringify(fs.existsSync(exported) ? fs.readFileSync(exported, 'utf8') : '')}, ask = window.confirm, says = [];
+      window.confirm = (x) => { says.push(x); return false; }; const no = await m.importFixtureText('x.json', text);
+      window.confirm = () => true; await m.importFixtureText('x.json', text); m.renderPatch(); await new Promise((r) => setTimeout(r, 300)); document.querySelector('#patch-panel').scrollTop = 0;
+      const mo = document.querySelector('#lib-mode'); mo.value = '1'; mo.dispatchEvent(new Event('change', { bubbles: true }));
+      window.confirm = ask; return { refused: no === null && /Replace it/.test(says[0]) }; })()`));
+    pf.whole = require('util').isDeepStrictEqual(profs()[0].modes, pf.file[0].modes) && profs().length === pf.file.length;
+    await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/user-profiles.png', img.toPNG()));
+    Object.assign(pf, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q), $$ = (q) => [...document.querySelectorAll(q)], out = {};
+      const pick = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+      const last = () => S.show.fixtures.at(-1), ask = window.confirm; let asked = 0; window.confirm = () => { asked++; return true; };
+      $('[data-act="pf-edit"]').click(); pick($$('#profile-dlg .ce-name')[0], 'Master'); $('#pf-save').click(); await wait(400);
+      out.kept = last().channels[0]; $('#fx-count').value = 1; $('#fx-add').click(); out.fresh = last().channels[0]; await wait(200);
+      $('[data-act="pf-copy"]').click(); out.copy = $('#pf-model').value; type($('#pf-model'), 'Par <54>'); out.clash = $('#pf-save').disabled && $('#pf-says').textContent;
+      $('#profile-dlg').dispatchEvent(new Event('cancel', { cancelable: true })); await wait(50); out.closed = !$('#profile-dlg') && asked === 1;
+      // a light that's already patched, with its value ranges
+      $('#patch-panel tr[data-fx="fx1"] [data-act="edit-ch"]').click(); $('#ce-profile').click(); await wait(100); type($('#pf-model'), 'From the rig'); $('#pf-save').click(); await wait(400); out.open = !!$('#ch-editor');
+      return new Promise((done) => { window.__pfAsk = ask; done(out); });
+    })()`));
+    pf.rig = profs().find((f) => f.n === 'From the rig');
+    // Esc asks every time, not just the first
+    await js(`(() => { window.__pfNo = 0; window.confirm = () => { window.__pfNo++; return false; }; document.querySelector('#lib-new').click(); })()`); await sleep(200);
+    await js(`(() => { const b = document.querySelector('#pf-model'); b.value = 'Half done'; b.dispatchEvent(new Event('input', { bubbles: true })); b.focus(); })()`);
+    for (let i = 0; i < 3; i++) { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await sleep(120); }
+    pf.esc = await js(`(async () => { const r = [window.__pfNo, document.querySelector('#pf-model')?.value]; window.confirm = () => true; document.querySelector('#pf-cancel').click(); await new Promise((x) => setTimeout(x, 100)); return r; })()`);
+    // ranges past 255 (16-bit channels) nobody touched don't stop a save, and the most a file can hold opens quickly
+    pf.wide = await js(`(async () => { const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q), wait = (n) => new Promise((r) => setTimeout(r, n));
+      $('#lib-q').value = 'ARRI L10-C'; $('#lib-q').dispatchEvent(new Event('input', { bubbles: true })); await wait(400);
+      const mo = $('#lib-mode'); mo.value = [...mo.options].find((o) => /P06/.test(o.textContent)).value; mo.dispatchEvent(new Event('change', { bubbles: true })); $('#fx-count').value = 1; $('#fx-add').click(); await wait(300);
+      const id = S.show.fixtures.at(-1).id, fx = () => S.show.fixtures.find((f) => f.id === id), was = JSON.stringify(fx().ranges);
+      $('#patch-panel tr[data-fx="' + id + '"] [data-act="edit-ch"]').click(); const n = $('#ch-editor .ce-name'); n.value = 'Master'; n.dispatchEvent(new Event('change', { bubbles: true })); $('#ce-save').click(); await wait(100);
+      const out = { wide: /[0-9]{5}/.test(was), same: JSON.stringify(fx().ranges) === was, name: fx().channels[0] };
+      $('#ce-profile').click(); await wait(200); out.ready = !$('#pf-save').disabled; $('#pf-cancel').click();
+      window.confirm = () => true; const ranges = Array.from({ length: 250 }, (_, i) => [i, i, 'x' + i]);
+      await m.importFixtureText('big.json', JSON.stringify({ format: 'stageq-light-profile', version: 1, model: 'Big', modes: [{ channels: Array(16).fill({ name: 'Mode', ranges }) }] })); m.renderPatch(); await wait(400);
+      const t = performance.now(); $('[data-act="pf-edit"]').click(); $('#profile-dlg').getBoundingClientRect(); out.rows = document.querySelectorAll('#profile-dlg .rg-row').length; out.ms = Math.round(performance.now() - t); $('#pf-cancel').click(); await wait(200);
+      $('[data-act="pf-remove"]').click(); await wait(300); $('#lib-q').value = ''; $('#lib-q').dispatchEvent(new Event('input', { bubbles: true })); await wait(300); return out; })()`);
+    // a library light with resting values, movement and beam: saved from Patch, a new one sends the same
+    pf.same = await js(`(async () => { const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q), wait = (n) => new Promise((r) => setTimeout(r, n)), last = () => S.show.fixtures.at(-1);
+      const search = async (x) => { $('#lib-q').value = x; $('#lib-q').dispatchEvent(new Event('input', { bubbles: true })); await wait(400); }, add = async () => { $('#fx-count').value = 1; $('#fx-add').click(); await wait(300); return last(); };
+      await search('Spica 250M'); const a = structuredClone(await add());
+      $('#patch-panel tr[data-fx="' + a.id + '"] [data-act="edit-ch"]').click(); $('#ce-profile').click(); await wait(200);
+      const mo = $('#pf-model'); mo.value = 'Spica mine'; mo.dispatchEvent(new Event('input', { bubbles: true })); $('#pf-save').click(); await wait(400);
+      await search('Spica mine'); const b = await add(), pickOf = (f) => JSON.stringify([f.channels, f.defaults, f.pt, f.beamDeg, f.model.cat, f.ranges]);
+      $('[data-act="pf-remove"]').click(); await wait(300); await search(''); return { rest: Object.keys(a.defaults || {}).length, same: pickOf(a) === pickOf(b), key: b.model.key !== a.model.key }; })()`);
+    Object.assign(pf, await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q);
+      for (const n of ['Par <54>', 'From the rig']) { const o = [...document.querySelectorAll('#lib-results option')].find((x) => x.textContent.endsWith(n)), l = $('#lib-results'); l.value = o.value; l.dispatchEvent(new Event('change', { bubbles: true })); $('[data-act="pf-remove"]').click(); await wait(400); }
+      window.confirm = window.__pfAsk; const still = S.show.fixtures.findLast((f) => f.model?.name === 'Par <54>').channels.length;
+      m.loadShowData(JSON.parse(window.__pfWas), S.filePath); delete window.__pfWas; m.mutate(() => {});
+      return { still };
+    })()`));
+    pf.left = profs().filter((f) => f.k.startsWith('mine/')).length;
+    check('light profiles: made in one window, with modes and value ranges, and saved outside the app', pf.opens && /Type the model/.test(pf.needs) && pf.tabs === '4-channel,5-channel*' && pf.file[0].modes.length === 3
+      && pf.file[0].n === 'Par <54>' && JSON.stringify(pf.file[0].modes.slice(0, 2).map((x) => x.c.join())) === '["Dimmer,Red,Green,Strobe","Dimmer,Red,Green,Strobe,Blue"]', JSON.stringify(pf));
+    check('value ranges: the next box appears until 255, the rows stay joined up, and a wrong number is caught', pf.rg.join(' ') === '0- 0-7,8- 0-7,8-99,100-255 0-9,10-99,100-255 0-9,10-255 0-7,8-255' && /Channel 4, range from 10: it can't end before 10/.test(pf.rgBad), JSON.stringify(pf));
+    check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|0' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
+    check('light profiles: sections fill in their channels, and the light gets the beam type', pf.sections.join('|') === 'Dimmer,Red,Green,Blue,Red,Green,Blue,Red,Green,Blue|pixel|3' && pf.bar.join() === 'pixel,10' && pf.shape === 'par', JSON.stringify(pf));
+    check('light profiles: exported to a file and imported whole, asking before it replaces one', pf.exportName === 'Budget Par -54- light profile.json' && pf.refused && pf.whole, JSON.stringify(pf));
+    check('light profiles: changing or removing one leaves patched lights alone', pf.kept === 'Dimmer' && pf.fresh === 'Master' && pf.still === 5 && pf.left === 0, JSON.stringify(pf));
+    check('light profiles: a copy needs its own name, and closing asks first', pf.copy === 'Par <54> copy' && /already have/.test(pf.clash) && pf.closed, JSON.stringify(pf));
+    check('light profiles: Esc asks every time before it closes an unfinished one', pf.esc.join() === '3,Half done', JSON.stringify(pf.esc));
+    check('value ranges: 16-bit ones nobody touched are saved as they are, and a very big profile still opens', pf.wide.wide && pf.wide.same && pf.wide.name === 'Master' && pf.wide.ready && pf.wide.rows >= 4000 && pf.wide.ms < 5000, JSON.stringify(pf.wide));
+    check('light profiles: saved from a library light, it keeps the resting values, movement and beam', pf.same.rest > 0 && pf.same.same && pf.same.key, JSON.stringify(pf.same));
+    check('light profiles: a patched light can be saved as one, with its value ranges', pf.open && pf.rig.modes[0].c.join() === 'Dimmer,Red,Green,Blue' && /Strobe slow to fast/.test(JSON.stringify(pf.rig.rt)), JSON.stringify(pf));
     // Colour wheel: drag it to colour the ticked fixtures; sections of a light bar; folded colour faders.
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => {
       S.show.fixtures.push({ id: 'cwbar', name: 'Light bar', profile: 'custom', address: 200, channels: ['Dimmer', 'Strobe', ...Array(4).fill(['Red', 'Green', 'Blue', 'White']).flat()] });

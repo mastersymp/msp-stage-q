@@ -2,7 +2,7 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout,
+  channelRanges, rangeAt, rangeValue, masterChannels, litInBlackout, outputChannels,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
@@ -26,6 +26,10 @@ import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { bestSource, copyLooks } from './copy-looks.js';
+import { NAME_GROUPS, followNames, isPlainName, menuName, namedAs, nameNote } from './channel-names.js';
+import { HINTS, nextFrom, rangeWords, rangesOf, rowProblem, rowsOf } from './range-words.js';
+import { MAX_FILE, profileFile, profileFileName, readProfileFile } from './profile-file.js';
+import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, findMine, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
 import { makeSortable, moveItem } from './dragsort.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
@@ -3038,9 +3042,8 @@ function renderPatch() {
       <label>Name <input id="fx-name" value="Par" /></label>
       <label>Type <select id="fx-profile">
         <option value="library" ${patchUi.profile === 'library' ? 'selected' : ''}>From the fixture library (real models)…</option>
-        <optgroup label="Generic">${Object.entries(PROFILES).filter(([k, p]) => k !== 'library' && !p.legacy).map(([k, p]) => `<option value="${k}" ${patchUi.profile === k ? 'selected' : ''}>${esc(p.name)}${k !== 'custom' ? ` (${p.channels.length}ch)` : ''}</option>`).join('')}</optgroup>
+        <optgroup label="Generic">${Object.entries(PROFILES).filter(([k, p]) => k !== 'library' && !p.legacy).map(([k, p]) => `<option value="${k}" ${patchUi.profile === k ? 'selected' : ''}>${k === 'custom' ? 'Another light: make a profile…' : `${esc(p.name)} (${p.channels.length}ch)`}</option>`).join('')}</optgroup>
       </select></label>
-      <label id="fx-custom-wrap" style="display:${patchUi.profile === 'custom' ? '' : 'none'}">Channels (comma separated) <input id="fx-custom" placeholder="Dimmer, Red, Green, Blue, Strobe" size="36" /></label>
       <label>How many <input id="fx-count" type="number" min="1" max="64" value="4" class="num" /></label>
       ${many ? `<label>Universe <select id="fx-univ">${uOpts(slot.universe)}</select></label>` : ''}
       <label>Start address <input id="fx-addr" type="number" min="1" max="512" value="${slot.address}" class="num" /></label>
@@ -3051,7 +3054,8 @@ function renderPatch() {
         <label>Search <input id="lib-q" placeholder="e.g. Chauvet SlimPAR, ADJ Mega, Martin MAC" size="34" value="${esc(patchUi.q)}" /></label>
         <label>Kind <select id="lib-cat"><option value="">Any</option>${['Color Changer', 'Moving Head', 'Dimmer', 'Strobe', 'Pixel Bar', 'Blinder', 'Effect', 'Scanner', 'Laser', 'Smoke', 'Hazer'].map((c) => `<option ${patchUi.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <span class="muted small" id="lib-count"></span>
-        <button id="lib-import" title="Open Fixture Library .json or QLC+ .qxf">Import fixture file…</button>
+        <button id="lib-new" title="Set up a light that isn't in the library, from its manual">New light profile…</button>
+        <button id="lib-import" title="A light profile exported from StageQ, an Open Fixture Library .json or a QLC+ .qxf">Import profile or fixture file…</button>
         <input type="file" id="lib-import-file" accept=".json,.qxf,application/json,text/xml" class="hidden" />
       </div>
       <div class="lib-row">
@@ -3080,6 +3084,7 @@ function renderPatch() {
     </table>
     ${renderChannelEditor()}`;
   if (patchUi.profile === 'library') renderLibResults();
+  renderNameEffects();
 }
 
 // Patch → "Copy looks from…": put this light in every look, chase and effect another one is in.
@@ -3139,39 +3144,284 @@ const patchUi = { profile: 'library', q: '', cat: '', key: '', mode: 0, edit: nu
 // Fixtures that are the same type as fx (same model/profile and channel list).
 const sameTypeAs = (fx) => S.show.fixtures.filter((f) => fixtureTypeName(f) === fixtureTypeName(fx) && fixtureChannels(f).join('|') === fixtureChannels(fx).join('|'));
 
-// Channel names and what each value range does, typed in from the fixture's manual.
+// ---- choosing a channel's name from a menu, so StageQ always understands it
+// `was` is the name it has now. A name that isn't in the menu shows under Other, just as it is.
+const NOT_NAMED = ' none', OTHER = ' other'; // no name in the menu starts with a space
+function nameMenu(was, i) {
+  const known = menuName(was), plain = isPlainName(was), other = !known && !plain;
+  return `<select class="ce-name" data-ch="${i}" aria-label="What channel ${i + 1} does">
+      <option value="${NOT_NAMED}" ${plain ? 'selected' : ''}>Not named (${esc(plain && String(was).trim() ? was : `Ch ${i + 1}`)})</option>
+      ${NAME_GROUPS.map(([g, names]) => `<optgroup label="${esc(g)}">${names.map((n) => `<option value="${esc(n)}" ${n === known ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join('')}
+      <option value="${OTHER}" ${other ? 'selected' : ''}>Other…</option>
+    </select><input class="ce-other ${other ? '' : 'hidden'}" data-ch="${i}" value="${esc(other ? was : '')}" placeholder="e.g. Pattern size" size="14" aria-label="Name of channel ${i + 1}" />
+    <div class="ce-note muted small ${other ? '' : 'hidden'}">${other ? esc(nameNote(was)) : ''}</div>`;
+}
+// The names chosen in the menus inside `el`. One nobody touched stays exactly as it was, spelling and all.
+function chosenNames(el, was) {
+  return $$('.ce-name', el).map((sel, i) => {
+    const old = was[i], typed = sel.parentElement.querySelector('.ce-other');
+    if (sel.value === NOT_NAMED) return old !== undefined && isPlainName(old) ? old : `Ch ${i + 1}`;
+    if (sel.value !== OTHER) return sel.value === menuName(old) ? old : sel.value;
+    const flat = (x) => String(x ?? '').replace(/[\r\n]/g, '').trim(); // as a text box shows it
+    if (old !== undefined && flat(typed.value) === flat(old)) return old;
+    return typed.value.trim() || `Ch ${i + 1}`;
+  });
+}
+// A menu or an Other box changed: show or hide the box and what StageQ makes of the name.
+function nameMenuChanged(t) {
+  const cell = t.parentElement, other = $('.ce-name', cell).value === OTHER, box = $('.ce-other', cell), note = $('.ce-note', cell);
+  box.classList.toggle('hidden', !other); note.classList.toggle('hidden', !other);
+  note.textContent = other ? nameNote(box.value) : '';
+  if (other && t !== box) box.focus();
+}
+
+// ---- light profiles: a light the person sets up from its manual, once, in one window
+// Value ranges: a row for each, and the next one appears by itself until the channel reaches 255.
+const OWN_WORDS = ' other';
+const rangeOption = (w, on) => `<option value="${esc(w)}" ${on ? 'selected' : ''}>${esc(HINTS[w] || w)}</option>`;
+const rangeRow = ({ from, to, label }) => `<div class="rg-row" ${to === '' ? '' : `data-was="${esc(JSON.stringify([from, to, label]))}"`}><input type="number" class="rg-from num" min="0" max="255" value="${from}" aria-label="From" /><span>to</span><input type="number" class="rg-to num" min="0" max="255" value="${to}" placeholder="end" aria-label="To" />
+  <select class="rg-what" aria-label="What it does"><option value="">What it does…</option>${label ? rangeOption(label, true) : ''}</select><input class="rg-own hidden" maxlength="120" placeholder="Type what it does" aria-label="What it does" />
+  <button type="button" class="link rg-del" aria-label="Remove this range">✕</button></div>`;
+function rangeBox(ranges, i) {
+  const rows = rowsOf(ranges), next = nextFrom(rows);
+  if (next !== null) rows.push({ from: next, to: '', label: '' });
+  return `<div class="ce-ranges" data-ch="${i}" role="group" aria-label="Value ranges of channel ${i + 1}">${rows.map(rangeRow).join('')}<div class="rg-says" role="status"></div></div>`;
+}
+const readRow = (el) => {
+  const n = (q) => { const b = $(q, el); return b.value.trim() === '' ? (b.validity.badInput ? NaN : '') : Number(b.value); };
+  const what = $('.rg-what', el).value;
+  const row = { from: n('.rg-from'), to: n('.rg-to'), label: what === OWN_WORDS ? $('.rg-own', el).value.trim() : what };
+  const was = el.dataset.was && JSON.parse(el.dataset.was);
+  if (was && was[0] === row.from && was[1] === row.to && String(was[2] ?? '') === row.label) row.kept = was;
+  return row;
+};
+const rowsIn = (box) => $$('.rg-row', box).map(readRow);
+const rangesIn = (el) => {
+  const ranges = {};
+  for (const box of $$('.ce-ranges', el)) { const r = rangesOf(rowsIn(box)); if (r.length) ranges[box.dataset.ch] = r; }
+  return ranges;
+};
+// Why the ranges in `el` can't be saved yet, or ''.
+const rangeProblem = (el) => {
+  for (const box of $$('.ce-ranges', el)) for (const x of rowsIn(box)) { const why = rowProblem(x); if (why) return `Channel ${Number(box.dataset.ch) + 1}, range from ${x.from}: ${why}.`; }
+  return '';
+};
+// All the words go in the menu when it's first used: a big light can have hundreds of ranges.
+function fillRangeMenu(sel) {
+  if (sel.dataset.full) return;
+  sel.dataset.full = '1';
+  const now = sel.value, tr = sel.closest('tr'), name = $('.ce-name', tr), words = rangeWords(name.value === OTHER ? $('.ce-other', tr).value : name.value);
+  const known = words.some(([, list]) => list.includes(now));
+  let picked = false;
+  const opt = (w) => { const on = w === now && !picked; picked ||= on; return rangeOption(w, on); };
+  sel.innerHTML = `<option value="">What it does…</option>${now && !known ? opt(now) : ''}${words.map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(opt).join('')}</optgroup>`).join('')}<option value="${OWN_WORDS}">Other…</option>`;
+}
+// A number or word changed, or a row went (`cut`: the number it started at): keep the rows joined up, one after
+// the other, and ask for the next one until 255.
+function rangesChanged(box, was = [], cut = null) {
+  const rows = $$('.rg-row', box);
+  rows.forEach((el, i) => { // a row that followed on from the one before still does
+    const before = i ? readRow(rows[i - 1]).to : null, had = i ? was[i - 1]?.to : undefined;
+    if (i && Number.isInteger(before) && (had === '' || readRow(el).from === had + 1) && before < 255) $('.rg-from', el).value = before + 1;
+  });
+  if (cut !== null && rows[cut.at]) $('.rg-from', rows[cut.at]).value = cut.from;
+  const blank = (x) => x && x.to === '' && !x.label;
+  let now = rowsIn(box);
+  while (now.length > 1 && blank(now.at(-1)) && nextFrom(now.slice(0, -1)) === null) { $$('.rg-row', box).at(-1).remove(); now = rowsIn(box); }
+  const next = nextFrom(now);
+  if (next !== null) $('.rg-says', box).insertAdjacentHTML('beforebegin', rangeRow({ from: next, to: '', label: '' }));
+  const bad = now.map(rowProblem);
+  $$('.rg-row', box).forEach((el, i) => $('.rg-to', el).classList.toggle('bad', !!bad[i]));
+  const why = now.findIndex((_, i) => bad[i]);
+  $('.rg-says', box).textContent = why >= 0 ? `From ${now[why].from}: ${bad[why]}.` : next ? `Goes up to ${next - 1} so far. Carry on until 255.` : '';
+  box._rows = rowsIn(box);
+}
+function wireRanges(el) {
+  const open = (e) => { if (e.target.classList.contains('rg-what')) fillRangeMenu(e.target); };
+  el.addEventListener('pointerdown', open); el.addEventListener('focusin', open);
+  el.addEventListener('beforeinput', (e) => { const b = e.target.closest('.ce-ranges'); if (b) b._rows = rowsIn(b); });
+  el.addEventListener('focusin', (e) => { const b = e.target.closest('.ce-ranges'); if (b) b._rows = rowsIn(b); });
+  el.addEventListener('input', (e) => { const b = e.target.closest('.ce-ranges'); if (b) rangesChanged(b, b._rows); });
+  el.addEventListener('change', (e) => {
+    const t = e.target, own = t.classList.contains('rg-what') && t.parentElement.querySelector('.rg-own');
+    if (!own) return;
+    own.classList.toggle('hidden', t.value !== OWN_WORDS);
+    if (t.value === OWN_WORDS) own.focus();
+    rangesChanged(t.closest('.ce-ranges'), t.closest('.ce-ranges')._rows);
+  });
+  el.addEventListener('click', (e) => {
+    if (!e.target.classList.contains('rg-del')) return;
+    const row = e.target.parentElement, box = row.parentElement, at = $$('.rg-row', box).indexOf(row), from = $('.rg-from', row).value;
+    row.remove();
+    if (!$('.rg-row', box)) $('.rg-says', box).insertAdjacentHTML('beforebegin', rangeRow({ from: 0, to: '', label: '' }));
+    rangesChanged(box, rowsIn(box), { at, from });
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+const channelRow = (name, i, ranges, dmx = '', end = '') => `<tr>
+        <td>${i + 1}</td>${dmx}
+        <td class="ce-cell">${nameMenu(name, i)}</td>
+        <td>${rangeBox(ranges, i)}</td>${end}
+      </tr>`;
+
+// Make or change a profile. onSaved gets the saved light and the mode that was showing.
+function openProfile(draft, at = 0, onSaved = () => {}) {
+  const dlg = document.createElement('dialog'), start = JSON.stringify(draft);
+  dlg.id = 'profile-dlg';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'pf-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="pf-title">${draft.k ? 'Change light profile' : 'New light profile'}</h3>
+    <div class="grid"><label>Brand <input id="pf-brand" maxlength="60" value="${esc(draft.brand)}" placeholder="Generic" /></label>
+      <label>Model <input id="pf-model" maxlength="60" value="${esc(draft.model)}" placeholder="e.g. LED Par 54x3" /></label></div>
+    <div class="pf-modes" id="pf-modes" role="group" aria-label="Channel modes"></div>
+    <div class="model-rows" id="pf-mode"></div>
+    <div id="pf-warn"></div>
+    <p class="small" id="pf-says" role="status"></p>
+    <div class="row-end"><button type="button" id="pf-cancel">Cancel</button> <button type="button" class="primary" id="pf-save">Save profile</button></div>
+  </form>`;
+  const mode = () => draft.modes[at], el = (q) => $(q, dlg);
+  const take = () => { // what's in the window, into the draft
+    draft.brand = el('#pf-brand').value; draft.model = el('#pf-model').value;
+    const m = mode();
+    m.n = el('#pf-mode-name').value;
+    m.c = chosenNames(el('#pf-mode'), m.c);
+    m.ranges = rangesIn(el('#pf-mode'));
+    if (el('#pf-type').value) m.type = el('#pf-type').value; else delete m.type;
+  };
+  const says = () => {
+    const why = draftProblem(userFixtures(), draft) || rangeProblem(dlg);
+    el('#pf-save').disabled = !!why;
+    el('#pf-says').textContent = why || (draft.k ? "Lights already in a show keep the channels they have. Only lights you add from now on use the changes." : 'Saved on this computer, for any show.');
+    el('#pf-warn').innerHTML = mode().c.every(isPlainName) ? '' : blackoutWarning({ profile: 'custom', channels: mode().c, ranges: mode().ranges, defaults: mode().d });
+    el('#pf-modes').innerHTML = `<span class="small">Channel modes</span>${draft.modes.map((m, i) => `<button type="button" data-pfm="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}">${esc(modeName(m))}</button>`).join('')}<button type="button" class="link" id="pf-add-mode" title="Starts as a copy of the mode you're in">+ Add a mode</button>`;
+    const m = mode(), { sections, size } = sectionBlock(m.c), box = el('#pf-sections'), guess = guessedType(draft, m);
+    el('#pf-type').options[0].textContent = `Automatic (${SHAPES[guess]})`;
+    box.disabled = !size;
+    if (document.activeElement !== box) box.value = Math.max(1, sections);
+    el('#pf-sec-says').textContent = !sections ? 'For a light with sections, choose Red, Green and Blue for the first section, then type how many there are.'
+      : !size ? `${sections} section${sections === 1 ? '' : 's'}, from how often Red, Green and Blue repeat. Their channels aren't in even blocks, so add or remove them below.`
+        : sections > 1 && (m.type || guess) !== 'pixel' ? `The stage view only draws the ${sections} sections with the type ${SHAPES.pixel}.` : '';
+    el('#pf-mode-name').placeholder = `${mode().c.length}-channel`;
+  };
+  const render = () => {
+    const m = mode();
+    el('#pf-mode').innerHTML = `<div class="grid"><label>Name of this mode <input id="pf-mode-name" maxlength="60" value="${esc(m.n)}" /></label>
+        <label title="How it looks in the 2D and 3D stage views">Beam type <select id="pf-type"><option value="">Automatic</option>${Object.entries(SHAPES).map(([k, n]) => `<option value="${k}" ${m.type === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label title="Parts of the light that can each be another colour">Sections <input id="pf-sections" type="number" min="1" max="170" class="num" /></label>
+        ${draft.modes.length > 1 ? '<button type="button" class="link" id="pf-del-mode">Remove this mode</button>' : ''}</div>
+      <p class="muted small" id="pf-sec-says"></p>
+      <p class="muted small">Go down the channel table in the light's manual and choose what each channel does. Where one channel does different things across 0-255, fill in where each one ends and choose what it does. The next one appears until you reach 255. In Scenes &amp; FX it then gets a menu of them.</p>
+      <table class="patch ch-table"><thead><tr><th>Ch</th><th>What it does</th><th>Value ranges (optional)</th><th></th></tr></thead><tbody>
+      ${m.c.map((n, i) => channelRow(n, i, m.ranges[i], '', `<td>${m.c.length > 1 ? `<button type="button" class="link" data-pfd="${i}" aria-label="Remove channel ${i + 1}">Remove</button>` : ''}</td>`)).join('')}</tbody></table>
+      <p><button type="button" class="link" id="pf-add">+ Add a channel</button></p>`;
+    says();
+  };
+  wireRanges(dlg);
+  dlg.addEventListener('input', (e) => { if (e.target.classList.contains('ce-other')) nameMenuChanged(e.target); take(); says(); });
+  dlg.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'pf-sections') {
+      take();
+      const m = mode(), n = Math.max(1, Math.min(170, Math.round(Number(t.value)) || 1));
+      if (!setSections(m, n)) toast("That's more channels than a universe has", 'error');
+      else if (n > 1 && !m.type && guessedType(draft, m) !== 'pixel') m.type = 'pixel'; // the type that shows them
+      render(); el('#pf-sections').focus();
+    } else if (t.matches('.ce-name, .rg-what, #pf-type')) { if (t.classList.contains('ce-name')) nameMenuChanged(t); take(); says(); }
+  });
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); }); // Enter in a box doesn't save half a light
+  const close = () => { take(); if (JSON.stringify(draft) === start || confirm('Close without saving this light profile?')) dlg.close(); };
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  // The browser lets a page hold off Esc only once, and then closes the window by itself. So Esc is handled here every time.
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) close(); } });
+  dlg.addEventListener('click', async (e) => {
+    const t = e.target;
+    if (t.id === 'pf-cancel') close();
+    else if (t.dataset.pfm) { take(); at = Number(t.dataset.pfm); render(); el(`[data-pfm="${at}"]`).focus(); }
+    else if (t.id === 'pf-add-mode') { take(); draft.modes.push({ ...structuredClone(mode()), n: '' }); at = draft.modes.length - 1; render(); el('#pf-mode-name').focus(); }
+    else if (t.id === 'pf-del-mode') { draft.modes.splice(at, 1); at = Math.max(0, at - 1); render(); }
+    else if (t.id === 'pf-add') { take(); if (mode().c.length < 512) mode().c.push(`Ch ${mode().c.length + 1}`); render(); const last = $$('.ce-name', dlg).at(-1); last.focus(); last.scrollIntoView({ block: 'nearest' }); }
+    else if (t.dataset.pfd) { take(); dropChannel(mode(), Number(t.dataset.pfd)); render(); }
+    else if (t.id === 'pf-save') {
+      take();
+      if (draftProblem(userFixtures(), draft) || rangeProblem(dlg)) { says(); return; }
+      const r = saveDraft(userFixtures(), draft, `mine/${uid('light')}`);
+      t.disabled = true;
+      if (!(await storeUserFixtures(r.list))) { t.disabled = false; return; }
+      dlg.close();
+      onSaved(r.light, at);
+      toast(`Saved ${r.light.m} ${r.light.n} to your user profiles`);
+    }
+  });
+  dlg.addEventListener('close', () => dlg.remove(), { once: true });
+  document.body.append(dlg);
+  render();
+  dlg.showModal();
+  el(draft.model ? '#pf-mode .ce-name' : '#pf-brand').focus();
+}
+const newProfile = () => loadFixtureLib().then(() => openProfile(newDraft(), 0, pickProfile));
+function saveFile(name, text) { // asks where to put it
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Show a profile in the library list, ready to add.
+function pickProfile(light, mode = 0) {
+  Object.assign(patchUi, { profile: 'library', q: '', cat: '', key: light.k, mode });
+  renderPatch();
+}
+
+const blackoutWarning = (fx) => (outputChannels(fx).off.length ? '' : `<p class="small"><b>Blackout and Panic can't turn this one off</b>, because no channel is named as brightness or colour. If it's a light, choose <b>Dimmer</b> for its brightness channel, or <b>Red</b>, <b>Green</b> and <b>Blue</b> if it has none.</p>`);
+
+const editorTargets = (fx) => ($('#ce-all') && $('#ce-all').checked ? sameTypeAs(fx) : [fx]);
+// Under the channel editor: whether Blackout can turn the light off with these names, and what happens to
+// automation and chases that go by the old ones.
+function renderNameEffects() {
+  const fx = S.show.fixtures.find((f) => f.id === patchUi.edit), el = $('#ce-effects');
+  if (!fx || !el) return;
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), { follow, lost, gained } = followNames(S.show, editorTargets(fx).map((f) => f.id), names);
+  const n = (list, kind) => list.filter((x) => x.kind === kind).length;
+  const both = [n(follow, 'line') && plural(n(follow, 'line'), 'automation line'), n(follow, 'chase') && plural(n(follow, 'chase'), 'chase')].filter(Boolean).join(' and ');
+  el.innerHTML = [
+    blackoutWarning({ ...fx, ...namedAs(fx, names) }),
+    both ? `<p class="muted small">${both} will follow the new names.</p>` : '',
+    lost.length ? `<p class="small"><b>These go by the old names and will stop working on the channels you rename:</b> ${esc(listed(lost.map((x) => x.name)))}. Set them up again after you save.</p>` : '',
+    gained.length ? `<p class="small"><b>Because of the new names, these will also move channels they leave alone now:</b> ${esc(listed(gained.map((x) => x.name)))}.</p>` : '',
+  ].join('');
+}
+
+// Channel names, and what each value range does, typed in from the fixture's manual.
 function renderChannelEditor() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
   if (!fx) return '';
   const same = sameTypeAs(fx);
   return `<div class="panel ch-editor" id="ch-editor">
     <h3>Channels: ${esc(fx.name)} <span class="muted small">${esc(fixtureTypeName(fx))}</span></h3>
-    <p class="muted small">Name each channel. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), type the ranges from the manual, one per line: <code>0-10 Off</code>, <code>11-255 Strobe slow to fast</code>. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
+    <p class="muted small">Choose what each channel does. StageQ uses the names under Brightness and Colour for the colour wheel, effects, Blackout and the GM. For anything that isn't in the menu, such as a laser pattern, choose <b>Other…</b> and type a name. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), fill in where each range in the manual ends and choose what it does. The next one appears until you reach 255. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
     <table class="patch ch-table"><thead><tr><th>Ch</th><th>DMX</th><th>Name</th><th>Value ranges (optional)</th></tr></thead><tbody>
-      ${fixtureChannels(fx).map((n, i) => `<tr>
-        <td>${i + 1}</td><td class="muted">${fx.address + i}</td>
-        <td><input class="ce-name" data-ch="${i}" value="${esc(n)}" size="14" /></td>
-        <td><textarea class="ce-ranges" data-ch="${i}" rows="${Math.min(8, Math.max(2, (channelRanges(fx, i) || []).length + 1))}" cols="44" placeholder="e.g. 0-10 Off&#10;11-255 Strobe slow to fast">${esc(formatRanges(channelRanges(fx, i)))}</textarea></td>
-      </tr>`).join('')}
+      ${fixtureChannels(fx).map((n, i) => channelRow(n, i, channelRanges(fx, i), `<td class="muted">${fx.address + i}</td>`)).join('')}
     </tbody></table>
     <p><button class="link" id="ce-addch">+ Add a channel</button></p>
+    <div id="ce-effects" role="status"></div>
     <p>${same.length > 1 ? `<label><input type="checkbox" id="ce-all" checked /> Apply to all ${same.length} fixtures of this type</label> ` : ''}
-      <button id="ce-save" class="primary">Save channels</button> <button id="ce-cancel">Close</button></p>
+      <button id="ce-save" class="primary">Save channels</button> <button id="ce-profile" title="Keep this light on this computer, to add it again in any show">Save as a user profile…</button> <button id="ce-cancel">Close</button></p>
   </div>`;
 }
 
 function saveChannelEditor() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
   if (!fx) return;
-  const names = $$('#ch-editor .ce-name').map((i) => i.value.trim() || `Ch ${Number(i.dataset.ch) + 1}`);
-  const ranges = {};
-  $$('#ch-editor .ce-ranges').forEach((t) => { const r = parseRanges(t.value); if (r.length) ranges[t.dataset.ch] = r; });
-  const targets = $('#ce-all') && $('#ce-all').checked ? sameTypeAs(fx) : [fx];
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx));
+  const wrong = rangeProblem($('#ch-editor'));
+  if (wrong) { toast(wrong, 'error'); return; }
+  const ranges = rangesIn($('#ch-editor'));
+  const targets = editorTargets(fx);
   mutate(() => {
+    for (const x of followNames(S.show, targets.map((f) => f.id), names).follow) Object.assign(x.on, x.set);
     for (const f of targets) {
-      const renamed = names.join('|') !== fixtureChannels(f).join('|');
-      if (renamed && f.profile !== 'library') f.profile = 'custom';
-      if (renamed || f.profile === 'custom' || f.profile === 'library') f.channels = [...names];
+      Object.assign(f, namedAs(f, names));
       f.ranges = JSON.parse(JSON.stringify(ranges));
       if (!Object.keys(f.ranges).length) delete f.ranges;
     }
@@ -3180,15 +3430,18 @@ function saveChannelEditor() {
   S.sceneCache.clear();
   renderPatch();
 }
-let fixtureLib = null;
+let fixtureLib = null; // the person's own profiles, then the built-in ones
+let userLights = [], damagedLights = [];
 async function loadFixtureLib() {
   if (fixtureLib) return fixtureLib;
-  const mod = await import('./fixtures/library.json', { with: { type: 'json' } });
-  fixtureLib = [...userFixtures(), ...mod.default.fixtures];
+  const [mod] = await Promise.all([import('./fixtures/library.json', { with: { type: 'json' } }), loadUserFixtures()]);
+  if (fixtureLib) return fixtureLib; // asked for twice at once
+  fixtureLib = [...userLights, ...mod.default.fixtures];
   // Fixtures patched before the library had value ranges: fill them in.
   for (const fx of S.show.fixtures) {
     if (fx.profile !== 'library' || !fx.model) continue;
     const f = fixtureLib.find((x) => x.k === fx.model.key);
+    if (userLights.includes(f)) continue; // it got all its profile had when it was added, and the profile may have changed since
     if (f && f.pt && !fx.pt) fx.pt = [...f.pt];
     if (f && f.ba && !fx.beamDeg) fx.beamDeg = f.ba;
     if (fx.ranges) continue;
@@ -3197,18 +3450,47 @@ async function loadFixtureLib() {
   }
   return fixtureLib;
 }
-// Fixture files the person imported (OFL .json / QLC+ .qxf), kept on this computer.
-function userFixtures() {
-  try { const a = JSON.parse(localStorage.getItem('msp-user-fixtures') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+// User profiles: lights the person made or imported, kept on this computer apart from the app, so updates
+// leave them alone (src/user-profiles.js; the tablet app keeps them in the browser's storage). Up to 1.15.0
+// they were in the browser's storage everywhere: those are copied over the first time.
+const userFixtures = () => userLights;
+const isUserLight = (f) => userLights.includes(f);
+let userLoading = null;
+function loadUserFixtures() {
+  return (userLoading ||= (async () => {
+    const before = () => { try { const a = JSON.parse(localStorage.getItem('msp-user-fixtures') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+    let all = null;
+    if (window.msp.loadProfiles) {
+      const r = await window.msp.loadProfiles().catch(() => ({ lights: [], unreadable: true }));
+      all = r.lights;
+      if (r.damaged) toast(`Your user profiles file is damaged. StageQ kept a copy (${r.damaged}) and started a new one.`, 'error');
+      else if (r.unreadable) toast("Your user profiles can't be read right now. They aren't lost: close StageQ and open it again.", 'error');
+    }
+    const move = !all && window.msp.loadProfiles;
+    all = all || before();
+    userLights = all.filter(isLight); damagedLights = all.filter((f) => !isLight(f));
+    if (move && all.length) await window.msp.saveProfiles(all).catch(() => {}); // the old copy stays where it was
+  })());
 }
+async function storeUserFixtures(list) {
+  try {
+    if (window.msp.saveProfiles) await window.msp.saveProfiles([...list, ...damagedLights]);
+    else localStorage.setItem('msp-user-fixtures', JSON.stringify([...list, ...damagedLights]));
+  } catch (e) { toast(`Couldn't save your user profiles: ${String(e.message || e).replace(/^Error invoking.*?Error: /, '')}`, 'error'); return false; }
+  if (fixtureLib) fixtureLib = [...list, ...fixtureLib.filter((f) => !isUserLight(f))];
+  userLights = list;
+  return true;
+}
+// Read a light profile or another program's fixture file. Null when the person keeps the one they have.
 async function importFixtureText(name, text) {
-  const f = importFixtureFile(name, text);
+  const f = readProfileFile(text, `mine/${uid('light')}`) || importFixtureFile(name, text);
+  if (!isLight(f) || f.modes.some((m) => m.c.length > 512)) throw new Error("StageQ can't use the light in it");
   for (const m of f.modes) if (m.d) m.d = Object.fromEntries(Object.entries(m.d).map(([i, v]) => [i, Number(v) || 0]));
-  const mine = userFixtures().filter((x) => x.k !== f.k);
-  mine.unshift(f);
-  localStorage.setItem('msp-user-fixtures', JSON.stringify(mine));
   await loadFixtureLib();
-  fixtureLib = [f, ...fixtureLib.filter((x) => x.k !== f.k)];
+  const had = userFixtures().find((x) => x.k === f.k) || findMine(userFixtures(), { brand: f.m, model: f.n });
+  if (had && !confirm(`You already have ${had.m} ${had.n} in your user profiles. Replace it with the one in this file? Lights already in a show stay as they are.`)) return null;
+  if (had) f.k = had.k;
+  if (!(await storeUserFixtures([f, ...userFixtures().filter((x) => x.k !== f.k)]))) throw new Error("it couldn't be saved");
   patchUi.profile = 'library'; patchUi.q = ''; patchUi.cat = ''; patchUi.key = f.k; patchUi.mode = 0;
   return f;
 }
@@ -3218,11 +3500,13 @@ async function renderLibResults() {
   const sel = $('#lib-results'); if (!sel) return;
   const lib = await loadFixtureLib();
   const words = patchUi.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = lib.filter((f) => (!patchUi.cat || f.cat.includes(patchUi.cat))
+  const hits = lib.filter((f) => (!patchUi.cat || f.cat.includes(patchUi.cat) || (isUserLight(f) && !f.cat.length))
     && words.every((w) => `${f.m} ${f.n}`.toLowerCase().includes(w)));
   $('#lib-count').textContent = `${hits.length} of ${lib.length} fixtures`;
-  sel.innerHTML = hits.map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
-  if (!hits.some((f) => f.k === patchUi.key)) { patchUi.key = hits[0] ? hits[0].k : ''; patchUi.mode = 0; if (sel.options[0]) sel.options[0].selected = true; }
+  if (!hits.some((f) => f.k === patchUi.key)) { patchUi.key = hits[0] ? hits[0].k : ''; patchUi.mode = 0; }
+  const own = hits.filter(isUserLight), opts = (list) => list.map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
+  sel.innerHTML = `${own.length || !words.length ? `<optgroup label="User profiles">${opts(own) || '<option disabled>None yet. New light profile… makes one.</option>'}</optgroup>` : ''}
+    ${hits.length > own.length ? `<optgroup label="Built-in library">${opts(hits.slice(own.length))}</optgroup>` : ''}`;
   renderLibDetail();
 }
 
@@ -3234,7 +3518,8 @@ function renderLibDetail() {
   el.innerHTML = `<b class="lib-name">${esc(f.m)} ${esc(f.n)}</b>
     <label>Mode <select id="lib-mode">${f.modes.map((x, i) => `<option value="${i}" ${i === patchUi.mode ? 'selected' : ''}>${esc(x.n || x.s)} (${x.c.length}ch)</option>`).join('')}</select></label>
     <ol class="lib-chs">${m.c.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>
-    <span>Check the mode matches the one set on the fixture itself.</span>`;
+    <span>Check the mode matches the one set on the fixture itself.</span>
+    ${isUserLight(f) ? '<p id="lib-own"><button data-act="pf-edit">Change…</button> <button data-act="pf-copy" title="Make another profile that starts as this one">Copy…</button> <button data-act="pf-export" title="A file to import on another computer">Export…</button> <button data-act="pf-remove" class="link">Remove</button></p>' : ''}`;
   if ($('#fx-name') && !$('#fx-name').dataset.touched) $('#fx-name').value = f.n.replace(/\s*\(.*\)$/, '');
   if ($('#fx-addr') && !$('#fx-addr').dataset.touched) suggestSlot(m.c.length);
 }
@@ -3243,7 +3528,7 @@ function renderLibDetail() {
 function newFootprint() {
   const k = $('#fx-profile').value;
   if (k === 'library') return selectedLibMode()?.m.c.length || 4;
-  return k === 'custom' ? $('#fx-custom').value.split(',').filter((x) => x.trim()).length || 1 : PROFILES[k].channels.length;
+  return PROFILES[k].channels.length || 1;
 }
 // Fill in the first free address for a new fixture: in universe `u` if given, else wherever there's room.
 function suggestSlot(footprint, u) {
@@ -4817,7 +5102,7 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
-  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#copy-looks') ? 'Finish copying looks first.' : 'Finish opening the plot first.'); return; }
+  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#copy-looks') ? 'Finish copying looks first.' : $('#profile-dlg') ? 'Finish the light profile first.' : 'Finish opening the plot first.'); return; }
   if (cmd === 'new') startNewShow();
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
@@ -5626,16 +5911,22 @@ function wireEvents() {
 
   // patch
   const pp = $('#patch-panel');
+  wireRanges(pp);
   pp.addEventListener('input', (e) => {
+    if (e.target.classList.contains('ce-other')) { nameMenuChanged(e.target); renderNameEffects(); return; }
     if (e.target.id === 'lib-q') { patchUi.q = e.target.value; clearTimeout(pp._qt); pp._qt = setTimeout(renderLibResults, 120); }
   });
   pp.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.classList.contains('ce-name')) { nameMenuChanged(t); renderNameEffects(); return; }
+    if (t.id === 'ce-all') { renderNameEffects(); return; }
     if (t.id === 'lib-cat') { patchUi.cat = t.value; renderLibResults(); return; }
     if (t.id === 'lib-import-file') {
       const file = t.files && t.files[0]; t.value = '';
       if (!file) return;
+      if (file.size > MAX_FILE) { toast(`Couldn't import ${file.name}: it's too big to be a fixture file`, 'error'); return; }
       file.text().then((text) => importFixtureText(file.name, text)).then((f) => {
+        if (!f) return;
         renderPatch();
         toast(`Imported ${f.m} ${f.n} (${f.modes.length} mode${f.modes.length === 1 ? '' : 's'}). It's selected below; pick the mode and click Add.`);
       }).catch((err) => toast(`Couldn't import ${file.name}: ${err.message}`, 'error'));
@@ -5646,12 +5937,12 @@ function wireEvents() {
     if (t.id === 'fx-name' || t.id === 'fx-addr') { t.dataset.touched = '1'; return; }
     if (t.id === 'fx-univ') { suggestSlot(newFootprint(), Number(t.value)); return; }
     if (t.id === 'fx-profile') {
+      if (t.value === 'custom') { t.value = patchUi.profile; newProfile(); return; }
       patchUi.profile = t.value;
       $('#lib-picker').classList.toggle('hidden', t.value !== 'library');
-      $('#fx-custom-wrap').style.display = t.value === 'custom' ? '' : 'none';
       if (t.value === 'library') { renderLibResults(); return; }
       suggestSlot(newFootprint());
-      $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover', custom: 'Fixture' }[t.value] || 'Par';
+      $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover' }[t.value] || 'Par';
       return;
     }
     const tr = t.closest('tr[data-fx]'); if (!tr) return;
@@ -5695,13 +5986,12 @@ function wireEvents() {
             S.show.fixtures.push(fx);
           }
           defaultPlacementAppend();
+          for (const fx of S.show.fixtures.slice(-slots.length)) useModeType(fx, pick.m);
         }, { render: false });
         renderPatch();
         if (slots.length === count) toast(addedText(slots, `${count} × ${pick.f.m} ${pick.f.n}`));
         return;
       }
-      const custom = $('#fx-custom').value.split(',').map((s) => s.trim()).filter(Boolean);
-      if (profile === 'custom' && !custom.length) { toast('List the channels, e.g. Dimmer, Red, Green, Blue', 'error'); return; }
       const count = Math.max(1, Math.min(64, Number($('#fx-count').value) || 1));
       const slots = slotsForNew(newFootprint(), count);
       if (!slots.length) return;
@@ -5710,7 +6000,6 @@ function wireEvents() {
         const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
         for (const [i, at] of slots.entries()) {
           const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile, ...at };
-          if (profile === 'custom') fx.channels = custom;
           S.show.fixtures.push(fx);
         }
         defaultPlacementAppend();
@@ -5726,7 +6015,21 @@ function wireEvents() {
     } else if (t.id === 'ce-cancel') { patchUi.edit = null; renderPatch();
     } else if (t.id === 'ce-addch') {
       const tb = $('#ch-editor tbody'); const i = tb.children.length; const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
-      tb.insertAdjacentHTML('beforeend', `<tr><td>${i + 1}</td><td class="muted">${fx.address + i}</td><td><input class="ce-name" data-ch="${i}" value="Ch ${i + 1}" size="14" /></td><td><textarea class="ce-ranges" data-ch="${i}" rows="2" cols="44"></textarea></td></tr>`);
+      tb.insertAdjacentHTML('beforeend', channelRow(`Ch ${i + 1}`, i, null, `<td class="muted">${fx.address + i}</td>`));
+      renderNameEffects();
+    } else if (t.id === 'lib-new') { newProfile();
+    } else if (t.id === 'ce-profile') {
+      const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
+      if (!fx) return;
+      if (rangeProblem($('#ch-editor'))) { toast(rangeProblem($('#ch-editor')), 'error'); return; }
+      const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), ranges = rangesIn($('#ch-editor'));
+      loadFixtureLib().then(() => { const { draft, at } = draftFrom(userFixtures(), fx, names, ranges, fx.stage?.shape ? { type: fx.stage.shape } : {}); openProfile(draft, at, () => { if (patchUi.profile === 'library') renderLibResults(); }); });
+    } else if (['pf-edit', 'pf-copy', 'pf-export', 'pf-remove'].includes(t.dataset.act)) {
+      const { f } = selectedLibMode() || {}, mode = Math.min(patchUi.mode, (f?.modes.length || 1) - 1);
+      if (!f) return;
+      if (t.dataset.act === 'pf-export') { saveFile(profileFileName(f), JSON.stringify(profileFile(f), null, 1)); return; }
+      if (t.dataset.act !== 'pf-remove') { openProfile(t.dataset.act === 'pf-copy' ? copyDraft(f) : draftOf(f), mode, pickProfile); return; }
+      if (confirm(`Remove ${f.m} ${f.n} from your user profiles? Lights already in a show stay as they are.`)) storeUserFixtures(removeMine(userFixtures(), f.k)).then(renderLibResults);
     } else if (t.dataset.act === 'del-fx') {
       const id = t.closest('tr').dataset.fx;
       mutate(() => {

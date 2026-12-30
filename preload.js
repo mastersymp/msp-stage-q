@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('msp', {
   onRecentChanged: (fn) => ipcRenderer.on('recent:changed', () => fn()),
   saveShow: (filePath, data, saveAs) => ipcRenderer.invoke('show:save', { filePath, data, saveAs }),
   onCopyProgress: (fn) => ipcRenderer.on('show:copy-progress', (_e, p) => fn(p)),
+  loadProfiles: () => ipcRenderer.invoke('profiles:load'),
+  saveProfiles: (lights) => ipcRenderer.invoke('profiles:save', lights),
   saveRig: (data, name) => ipcRenderer.invoke('rig:save', { data, name }),
   openRig: (plot) => ipcRenderer.invoke('rig:open', !!plot),
   confirmRigReplace: (name, what, plotDetail) => ipcRenderer.invoke('rig:confirm-replace', { name, what, plotDetail }),
