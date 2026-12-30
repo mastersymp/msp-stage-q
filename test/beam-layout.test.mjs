@@ -133,6 +133,42 @@ test('a chase follows the layout, and follows it again when the layout changes',
   assert.deepEqual(ch.grid.map((r) => r.map((v) => (v ? 1 : 0)).join('')), ['11', '00', '00'].slice(0, ch.grid.length));
 });
 
+test('no layout or pattern leaves a step dark, and around takes a ring one section at a time', () => {
+  const grid = (n, layout, pattern) => { const fx = panel(n, layout); return newLightChase('c', 'C', { pattern, lights: wholeOrSections(fx, true), fixtures: [fx] }).grid.map((r) => r.map((v) => (v ? 1 : 0))); };
+  for (let n = 2; n <= 61; n++) {
+    assert.deepEqual(grid(n, { kind: 'ring' }, 'around').map((r) => r.join('')), Array.from({ length: n }, (_, s) => Array.from({ length: n }, (_, i) => +(i === s)).join('')), `ring of ${n}`);
+    for (const kind of Object.keys(KINDS)) for (const turn of [0, 90]) for (const flip of [false, true]) for (const pattern of ['cols', 'rows', 'ringsout', 'around']) {
+      const g = grid(n, { kind, turn, flip }, pattern);
+      assert.ok(g.every((r) => r.includes(1)), `${kind} ${n} ${pattern} ${turn} ${flip}`);
+      assert.ok(g[0].every((_, i) => g.filter((r) => r[i]).length === 1), `${kind} ${n} ${pattern}: each section once`);
+    }
+  }
+});
+
+test('changing a layout says which chases got new steps', () => {
+  const fx = panel(6, { kind: 'grid', cols: 3 }), make = (pattern) => newLightChase(pattern, pattern, { pattern, lights: wholeOrSections(fx, true), fixtures: [fx] });
+  const list = [make('rows'), make('each'), { ...make('cols'), pattern: 'custom' }];
+  assert.deepEqual(relayoutChases(list, 'p', [fx]), []);
+  fx.layout = { kind: 'grid', cols: 2 };
+  assert.deepEqual(relayoutChases(list, 'other', [fx]), []);
+  assert.deepEqual(relayoutChases(list, 'p', [fx]).map((c) => c.id), ['rows']);
+});
+
+test('a colour effect along a path turns off a white the sections share, as it does light by light', () => {
+  const rgb = ['Red', 'Green', 'Blue'], own = { ...panel(2), channels: [...rgb, 'White', ...rgb, 'White'] };
+  const fx = { ...panel(2), channels: ['Dimmer', ...rgb, 'White', 'Amber', ...rgb] };
+  for (const type of ['rainbow', 'colorfade']) for (const path of ['', 'right', 'across']) {
+    const look = new Float32Array(512).fill(200); applyEffect(look, { ...newEffect('e', 'E', type), path }, 0, 1, [fx]);
+    assert.deepEqual([look[0], look[4], look[5]], [200, 0, 0], `${type} ${path}`);
+    const half = new Float32Array(512).fill(200); applyEffect(half, { ...newEffect('e', 'E', type), path }, 0, 0.5, [fx]);
+    assert.equal(half[4], 100);
+  }
+  const look = new Float32Array(512).fill(200); applyEffect(look, { ...newEffect('e', 'E', 'pulse'), path: 'right' }, 0, 1, [fx]);
+  assert.equal(look[4], 200, 'a brightness effect leaves it');
+  const w = new Float32Array(512); applyEffect(w, { ...newEffect('e', 'E', 'colorfade'), colors: ['#ffffff'], path: 'right' }, 0, 1, [own]);
+  assert.ok(w[3] > 0 && w[7] > 0, 'a white of its own is part of the colour');
+});
+
 test('a show file and a lighting template keep the layout', () => {
   const fx = panel(19, { kind: 'rings', rings: [1, 6, 12], outside: true });
   assert.deepEqual(tidyShow({ fixtures: [fx] }).fixtures[0].layout, fx.layout);

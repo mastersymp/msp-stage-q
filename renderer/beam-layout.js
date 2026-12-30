@@ -153,7 +153,7 @@ function build(L, n) {
     kind: L.kind, round, size, w: w / size, h: h / size, dot: 1 / size,
     dots: dots.map((p) => ({ x: p.x / size, y: p.y / size, sec: p.sec })),
     cols: ranks(mid.map((m) => m.x)), rows: ranks(mid.map((m) => m.y)), rings: ranks(mid.map(far)),
-    around: mid.map((m) => (Math.hypot(m.x, m.y) < 0.01 ? 0 : (((Math.atan2(m.x, -m.y) / TAU) % 1) + 1 - 1e-9) % 1)).map((v) => (v > 1 - 1e-6 ? 0 : v)),
+    around: mid.map((m) => (Math.hypot(m.x, m.y) < 0.01 ? 0 : (Math.atan2(m.x, -m.y) / TAU + 1) % 1)).map((v) => (v > 1 - 1e-6 ? 0 : v)),
     patches: new Map(),
   };
 }

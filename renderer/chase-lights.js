@@ -125,8 +125,16 @@ export const PATTERNS = {
   ringsin: { name: 'Ring by ring, from the outside in', path: 'in' },
   around: { name: 'Around, clockwise', path: 'clock' },
 };
+// Which step a place is in. The little extra is for places worked out as a fraction of a turn, where 3 can come out as 2.9999999.
+const stepOf = (x) => Math.floor(x.at + 1e-6);
+// Steps with no light in them are left out, so a chase never goes dark part way (seven sections in a grid
+// have no light a third of the way round, say).
+function closeUp(places) {
+  const used = [...new Set(places.map(stepOf))].sort((a, b) => a - b), to = new Map(used.map((s, i) => [s, i]));
+  return places.map((x) => ({ at: to.get(stepOf(x)), count: used.length }));
+}
 for (const p of Object.values(PATTERNS)) {
-  if (p.path) Object.assign(p, { for: [...ALL.slice(0, 2), 'colour'], steps: (n, m, places) => Math.max(1, ...places.map((x) => x.count)), at: (s, i, n, m, places) => Math.floor(places[i].at) === s && s });
+  if (p.path) Object.assign(p, { for: [...ALL.slice(0, 2), 'colour'], steps: (n, m, places) => Math.max(1, ...places.map((x) => x.count)), at: (s, i, n, m, places) => stepOf(places[i]) === s && s });
 }
 export const patternsFor = (change, sections = false) => Object.entries(PATTERNS).filter(([, p]) => p.for.includes(change) && (sections || !p.path));
 
@@ -136,6 +144,7 @@ export function patternGrid(key, n, change, colors, places = range(n, (at) => ({
   if (!p || !n) return [];
   const cols = usesColour(change) ? (colors && colors.length ? colors : ['#ffffff']) : ['on'];
   const m = cols.length;
+  if (p.path) places = closeUp(places);
   return range(p.steps(n, m, places), (s) => range(n, (i) => {
     const hit = p.at(s, i, n, m, places);
     if (!usesColour(change)) return hit === false ? 0 : 1;
@@ -165,9 +174,13 @@ export function refill(ch, fixtures) {
 }
 
 const keyOf = (l) => `${l.fx}/${l.sec ?? ''}`;
-// A light's beam layout changed: fill the chases that follow it again.
+// A light's beam layout changed: fill the chases that follow it again. Returns the ones whose steps changed.
 export function relayoutChases(chases, id, fixtures) {
-  for (const ch of chases || []) if (isLightChase(ch) && PATTERNS[ch.pattern]?.path && (ch.lights || []).some((l) => l.fx === id)) refill(ch, fixtures);
+  return (chases || []).filter((ch) => {
+    if (!isLightChase(ch) || !PATTERNS[ch.pattern]?.path || !(ch.lights || []).some((l) => l.fx === id)) return false;
+    const was = JSON.stringify(ch.grid);
+    return JSON.stringify(refill(ch, fixtures).grid) !== was;
+  });
 }
 
 // Use these lights. In a grid edited by hand each light keeps its own steps and new ones start empty.

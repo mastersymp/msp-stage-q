@@ -2120,10 +2120,13 @@ app.whenReady().then(async () => {
         set('#ef-path', 'down'); const path = S.show.effects[0]?.path;
         q('#looks-mode [data-mode="chases"]').click(); q('#scene-new').click(); await wait(200);
         const ch = S.show.chases[0], first = ch.pattern, cols = ch.grid.length; set('#ch-pattern', 'rows'); const rows = ch.grid.length, row1 = ch.grid[0].map((v) => (v ? 1 : 0)).join('');
-        return { one, numbers, both, gone, undone, path, first, cols, rows, row1 };
+        q('#tabs [data-tab="stage"]').click(); await wait(200); set('#stage-props [data-bl="cols"]', '2'); // the chase over it gets new steps, and says so
+        const told = q('#toast').textContent, now = S.show.chases[0].grid.length; m.undo(); const back = S.show.chases[0].grid.length;
+        return { one, numbers, both, gone, undone, path, first, cols, rows, row1, told, now, back };
       })()`);
       check('beam layouts: picked for one light, then for all of its kind, with Undo', JSON.stringify([bl.one, bl.both, bl.undone ?? null]) === JSON.stringify([[{ kind: 'grid', cols: 3 }, null], [{ kind: 'grid', cols: 3 }, { kind: 'grid', cols: 3 }], null]) && bl.numbers === 6 && bl.gone, JSON.stringify(bl));
       check('beam layouts: an effect and a chase follow the rows and columns', bl.path === 'down' && bl.first === 'cols' && bl.cols === 3 && bl.rows === 2 && bl.row1 === '111000111000', JSON.stringify(bl));
+      check('beam layouts: changing one says a chase got new steps, and Undo puts them back', /^Chase “.+” has new steps to match/.test(bl.told) && bl.now === 3 && bl.back === 2, JSON.stringify(bl));
       await js(`window.__msp.S.dirty = false`);
     }
     check('no renderer errors', logs.length === 0, logs.join(' | '));

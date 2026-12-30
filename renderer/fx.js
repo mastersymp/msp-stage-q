@@ -207,7 +207,10 @@ export function applyEffect(look, effect, t, amount, fixtures, bpm, force) {
   const total = parts.reduce((t, p) => t + cols(p), 0);
   let base = 0, i = 0;
   for (const p of path === 'back' ? [...parts].reverse() : parts) {
-    if (p.g && effect.dimmerFull !== false && (effect.type === 'rainbow' || effect.type === 'colorfade')) {
+    const colours = effect.type === 'rainbow' || effect.type === 'colorfade';
+    // White, amber and so on that all the sections share go off, as they do light by light: they'd wash the colours out.
+    if (p.g && colours) for (const idx of Object.values(p.x.c.extras)) if (idx.length !== p.s) for (const ci of idx) set1(p.fx, ci, 0);
+    if (p.g && colours && effect.dimmerFull !== false) {
       for (const ci of p.x.dims) { const addr = dmxIndex(p.fx, ci); if (addr >= 0 && look[addr] < 1) set1(p.fx, ci, 255); }
     }
     for (let sec = 0; sec < p.s; sec++, i++) {

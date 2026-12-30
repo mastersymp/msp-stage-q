@@ -6251,12 +6251,14 @@ function renderTrussProps(el, t) {
 }
 
 function setBeamLayout(list, layout) {
+  const moved = new Set();
   mutate(() => {
     for (const f of list) {
       if (layout) f.layout = { ...layout }; else delete f.layout;
-      relayoutChases(S.show.chases, f.id, S.show.fixtures);
+      for (const ch of relayoutChases(S.show.chases, f.id, S.show.fixtures)) moved.add(ch.name);
     }
   }, { render: false });
+  if (moved.size) toast(`${moved.size === 1 ? `Chase “${[...moved][0]}” has` : `${moved.size} chases have`} new steps to match. Undo puts them back.`);
   renderStageProps();
 }
 
