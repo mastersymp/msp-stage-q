@@ -2174,9 +2174,9 @@ app.whenReady().then(async () => {
         m.undo(); const undone = B(); m.redo();
         q('#stage-canvas-wrap [data-m="3d"]').click(); await wait(1200); q('#stage-canvas-wrap [data-m="2d"]').click();
         q('#tabs [data-tab="scenes"]').click(); q('#looks-mode [data-mode="effects"]').click(); q('#scene-new').click(); await wait(200);
-        set('#ef-path', 'down'); const path = S.show.effects[0]?.path;
+        set('#ef-path', 'down'); m.saveLook(); const path = S.show.effects[0]?.path;
         q('#looks-mode [data-mode="chases"]').click(); q('#scene-new').click(); await wait(200);
-        const ch = S.show.chases[0], first = ch.pattern, cols = ch.grid.length; set('#ch-pattern', 'rows'); const rows = ch.grid.length, row1 = ch.grid[0].map((v) => (v ? 1 : 0)).join('');
+        const ch = S.show.chases[0], first = ch.pattern, cols = ch.grid.length; set('#ch-pattern', 'rows'); m.saveLook(); const rows = ch.grid.length, row1 = ch.grid[0].map((v) => (v ? 1 : 0)).join('');
         q('#tabs [data-tab="stage"]').click(); await wait(200); set('#stage-props [data-bl="cols"]', '2'); // the chase over it gets new steps, and says so
         const told = q('#toast').textContent, now = S.show.chases[0].grid.length; m.undo(); const back = S.show.chases[0].grid.length;
         return { one, numbers, both, gone, undone, path, first, cols, rows, row1, told, now, back };
