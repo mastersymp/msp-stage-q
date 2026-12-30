@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('msp', {
   saveProfiles: (lights) => ipcRenderer.invoke('profiles:save', lights),
   saveRig: (data, name) => ipcRenderer.invoke('rig:save', { data, name }),
   openRig: (plot) => ipcRenderer.invoke('rig:open', !!plot),
-  confirmRigReplace: (name, what, plotDetail) => ipcRenderer.invoke('rig:confirm-replace', { name, what, plotDetail }),
+  confirmRigReplace: (name, plotDetail) => ipcRenderer.invoke('rig:confirm-replace', { name, plotDetail }),
   confirmDiscard: () => ipcRenderer.invoke('show:confirm-discard'),
   confirmRealLights: (what) => ipcRenderer.invoke('show:confirm-real-lights', what),
   confirmStop: () => ipcRenderer.invoke('show:confirm-stop'),

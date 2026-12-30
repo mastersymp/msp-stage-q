@@ -31,7 +31,12 @@ app.whenReady().then(async () => {
   const asked = []; let answer = 'Cancel';
   dialog.showMessageBox = async (_w, o) => { asked.push(o); return { response: Math.max(0, o.buttons.indexOf(/real lights/.test(o.message) ? answer : "Don't Save")) }; };
   const warnings = () => asked.filter((o) => /real lights/.test(o.message));
-  const menu = async (cmd, carryOn) => { answer = carryOn || 'Cancel'; asked.length = 0; wc.send('menu', cmd); await sleep(1500); return warnings(); };
+  // The window that asks which parts of a template to load: as it opens, or only the parts named.
+  const pick = async (parts) => {
+    for (let i = 0; i < 40 && !(await js(`!!document.querySelector('#tpl-parts')`)); i++) await sleep(100);
+    await js(`(() => { const want = ${JSON.stringify(parts || null)}; if (want) for (const x of document.querySelectorAll('#tpl-parts [data-part]')) if (x.checked !== want.includes(x.dataset.part)) x.click(); document.querySelector('#tpl-go').click(); })()`);
+  };
+  const menu = async (cmd, carryOn, parts) => { answer = carryOn || 'Cancel'; asked.length = 0; wc.send('menu', cmd); if (cmd === 'load-rig') await pick(parts); await sleep(1500); return warnings(); };
   const state = () => js(`(() => { const S = window.__msp.S; return { title: document.querySelector('#showname').textContent, cues: S.show.cues.length, dirty: S.dirty, status: document.querySelector('#outstatus-text').textContent, green: document.querySelector('#outstatus .dot').classList.contains('ok'), outs: [S.show.settings.output, ...(S.show.settings.moreOutputs || [])].map((o) => o.type + ':' + o.universe) }; })()`);
   const mine = (type) => js(`(async () => { const m = window.__msp;
     m.mutate(() => { m.S.show.cues = []; m.S.show.fixtures = [{ id: 'par', name: 'Par', profile: 'rgb', universe: 1, address: 1, stage: { x: 0.5, y: 0.15, shape: 'par', angle: 0, beam: 1 } }];
@@ -138,8 +143,17 @@ app.whenReady().then(async () => {
     check('Undo brings the look, mover aim and Live button back, Redo clears them, Undo again brings them back', was !== '' && loaded === '' && back === was && live === '1,1' && again === '' && lit().dmx === was && !(await js(`'rigSwap' in window.__msp.S.show`)), { was, loaded, back, live, again, now: lit().dmx });
     const other = path.join(tmp, 'Other.stageqlx'), d5 = JSON.parse(fs.readFileSync(same, 'utf8'));
     d5.settings = { output: { type: 'artnet', host: HOST, universe: 5 } }; fs.writeFileSync(other, JSON.stringify(d5));
-    open(other); await menu('load-rig'); const u5 = !!last[5]; await undo('undo'); await sleep(500); last[0] = null; await sleep(300);
+    open(other); await menu('load-rig', null, ['lights', 'scenes', 'output']); const u5 = !!last[5]; await undo('undo'); await sleep(500); last[0] = null; await sleep(300);
     check('Undo of a template with another DMX output sends the lights to the old output again', u5 && !!last[0] && lit().dmx === was, { u5, back: !!last[0] });
+    // Parts that aren't the lights: what's on stays on. Live buttons that go take their light with them, and Undo brings it back.
+    const some = path.join(tmp, 'Some.stageqlx');
+    fs.writeFileSync(some, JSON.stringify({ ...d5, live: { buttons: [{ id: 'other', ref: 's', label: 'y', mode: 'toggle' }] }, settings: { ...d5.settings, defaultFade: 4 } }));
+    delete last[5]; open(some); await menu('load-rig', null, ['fade']); const faded = [lit().dmx, await js(`window.__msp.S.show.settings.defaultFade`), !!last[5]];
+    await undo('undo'); const unfaded = [lit().dmx, await js(`window.__msp.S.show.settings.defaultFade`)];
+    check('loading only the New look fade leaves every light and the DMX output alone, and so does Undo', JSON.stringify([faded, unfaded]) === JSON.stringify([[was, 4, false], [was, 1]]), { was, faded, unfaded });
+    const layers = () => js(`window.__msp.S.layers.size`);
+    await menu('load-rig', null, ['live']); const noBtn = await layers(); await undo('undo'); const btn = await layers(); await undo('redo'); const noBtn2 = await layers(); await undo('undo');
+    check('loading only the Live page: its old buttons let go, and Undo brings back the one that was on', [noBtn, btn, noBtn2, await layers()].join() === '0,1,0,1' && lit().dmx === was, { noBtn, btn, noBtn2, now: lit().dmx, was });
     open(same);
     await menu('load-rig'); await go(); await sleep(300); const fired = lit().dmx; await undo('undo');
     check('Undo leaves the lights to a cue fired since', fired === '5:255' && lit().dmx !== was, { fired, now: lit().dmx });

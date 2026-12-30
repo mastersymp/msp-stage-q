@@ -1857,8 +1857,7 @@ app.whenReady().then(async () => {
       check('Save Lighting Template writes the rig and looks, no audio', rig.format === 'stageq-lighting' && rig.fixtures.length === before.fx && rig.scenes.length === before.scenes.length && !rig.cues && before.fx > 0,
         JSON.stringify({ before, fx: rig.fixtures.length, scenes: rig.scenes.length }));
       check('lighting templates are saved as .stageqlx', /\.stageqlx$/.test(saveOpts.defaultPath) && saveOpts.filters[0].extensions.join() === 'stageqlx', JSON.stringify(saveOpts.filters));
-      let boxes = [];
-      dialog.showMessageBox = async (_w, o) => { boxes.push(o.message); return { response: o.buttons[0] === 'Save' ? 1 : 0 }; }; // Don't Save / Load Template
+      dialog.showMessageBox = async (_w, o) => ({ response: o.buttons[0] === 'Save' ? 1 : 0 }); // Don't Save
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [rigFile] });
       await js(`window.__msp.onMenu('new-from-rig')`);
       await sleep(600);
@@ -1869,22 +1868,50 @@ app.whenReady().then(async () => {
       await sleep(300);
       check('Patch has Save as template / Load template buttons', await js(`!!document.querySelector('#rig-save') && !!document.querySelector('#rig-load')`));
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/rig-patch.png', img.toPNG()));
-      // Into a show that already has lighting: asks first, replaces the patch, keeps its own extra scene, and can be undone.
-      boxes = [];
-      await js(`window.__msp.mutate(() => { const s = window.__msp.S.show; s.fixtures = [{ id: 'fx_other', name: 'Other', profile: 'dimmer', universe: 1, address: 100, channels: ['Dimmer'] }]; s.scenes.push({ id: 'sc_mine', name: 'Mine', values: {} }); })`);
-      // This one is loaded from a file with the older, longer extension.
+      // Into the open show: a window asks which parts to load. The rest stays, and one Undo brings everything back.
+      await js(`window.__msp.mutate(() => { const s = window.__msp.S.show; s.live.buttons = [{ id: 'lb_mine', ref: 'sc_mine', label: 'Mine', mode: 'toggle' }]; s.live.bpm = 97; s.settings.defaultFade = 7; s.settings.output = { ...s.settings.output, type: 'artnet', host: '127.0.0.1' }; s.fixtures = [{ id: 'fx_other', name: 'Other', profile: 'dimmer', universe: 1, address: 100, channels: ['Dimmer'] }]; s.scenes = [{ id: 'sc_mine', name: 'Mine', values: {} }]; })`);
+      // This one is loaded from a file with the older, longer extension, and has a DMX output of its own.
       const oldRig = path.join(tmp, 'My rig.stageqlights');
-      fs.copyFileSync(rigFile, oldRig);
+      fs.writeFileSync(oldRig, JSON.stringify({ ...rig, settings: { ...rig.settings, output: { type: 'artnet', host: '127.0.0.9', universe: 4 }, defaultFade: 2 } }));
       dialog.showOpenDialog = async (_w, o) => { openOpts = o; return { canceled: false, filePaths: [oldRig] }; };
-      await js(`window.__msp.onMenu('load-rig')`);
-      await sleep(600);
+      const askParts = async () => { await js(`window.__msp.onMenu('load-rig').then(() => 0) && 0`); for (let i = 0; i < 50 && !(await js(`!!document.querySelector('#tpl-parts')`)); i++) await sleep(100); };
+      const ticks = () => js(`[...document.querySelectorAll('#tpl-parts [data-part]')].map((x) => x.dataset.part + (x.checked ? '+' : '-')).join(' ')`);
+      const nowShow = () => js(`(() => { const s = window.__msp.S.show; return { fx: s.fixtures.map((f) => f.id), scenes: s.scenes.map((x) => x.id), buttons: s.live.buttons.map((b) => b.id), bpm: s.live.bpm, fade: s.settings.defaultFade, host: s.settings.output.host }; })()`);
+      const showWas = await nowShow(), press = async (key) => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: key }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: key }); await sleep(400); };
+      const saidNo = async () => !(await js(`!!document.querySelector('#tpl-parts')`)) && JSON.stringify(await nowShow()) === JSON.stringify(showWas);
+      await askParts();
       check('the template picker offers both .stageqlx and the older .stageqlights', ['stageqlx', 'stageqlights'].every((x) => openOpts.filters[0].extensions.includes(x)), JSON.stringify(openOpts.filters));
-      const merged = await js(`(() => { const s = window.__msp.S.show; return { fx: s.fixtures.map((f) => f.id), scenes: s.scenes.map((x) => x.id) }; })()`);
-      check('Load Lighting Template asks, replaces the patch and keeps the show\'s own looks', boxes.some((m) => /Load "My rig"/.test(m)) && merged.fx.length === before.fx && !merged.fx.includes('fx_other')
-        && merged.scenes.includes('sc_mine') && before.scenes.every((id) => merged.scenes.includes(id)), JSON.stringify({ merged, boxes }));
-      await js(`window.__msp.undo()`);
-      const undone = await js(`window.__msp.S.show.fixtures.map((f) => f.id)`);
-      check('Undo takes a loaded lighting template back out', undone.length === 1 && undone[0] === 'fx_other', JSON.stringify(undone));
+      const t0 = await ticks();
+      check('Load Lighting Template lists its parts, all ticked but the DMX output the show already has', t0 === 'lights+ scenes+ chases+ effects+ live+ house+ fade+ output-', t0);
+      await win.webContents.capturePage(); await sleep(200);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/tpl-parts.png', img.toPNG()));
+      await press('Escape');
+      check('Esc closes the window and loads nothing', await saidNo());
+      await askParts();
+      const tick = (...ids) => js(`for (const id of ${JSON.stringify(ids)}) document.querySelector('#tpl-parts [data-part="' + id + '"]').click()`);
+      await tick('lights', 'scenes');
+      const warned = await js(`document.querySelector('#tpl-notes').innerText`);
+      await win.webContents.capturePage(); await sleep(200);
+      await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/tpl-parts-notes.png', img.toPNG()));
+      await tick('chases', 'effects', 'house', 'fade');
+      await js(`document.querySelector('#tpl-go').click()`); await sleep(500);
+      const liveOnly = await nowShow();
+      check('leaving out what the Live buttons play is pointed out', /Live buttons from the template will do nothing/.test(warned) && /Tick Scenes/.test(warned) && /lights this show doesn't have/.test(warned), warned);
+      check('loading only the Live page changes nothing else', JSON.stringify(liveOnly) === JSON.stringify({ ...showWas, buttons: rig.live.buttons.map((b) => b.id), bpm: rig.live.bpm }), JSON.stringify({ liveOnly, showWas }));
+      await js(`window.__msp.undo()`); await sleep(200);
+      check('Undo takes that back out', await saidNo());
+      await askParts(); await tick('lights', 'scenes', 'chases', 'effects', 'live', 'house', 'fade');
+      check('with nothing ticked, Load is off', await js(`document.querySelector('#tpl-go').disabled`));
+      await tick('lights', 'scenes', 'chases', 'effects', 'live', 'house', 'fade', 'output');
+      await js(`document.querySelector('#tpl-go').click()`); await sleep(600);
+      const merged = await nowShow();
+      check('loading every part replaces the rig, the Live page and the settings, and keeps the show\'s own looks', merged.fx.length === before.fx && !merged.fx.includes('fx_other') && merged.scenes.includes('sc_mine') && before.scenes.every((id) => merged.scenes.includes(id))
+        && !merged.buttons.includes('lb_mine') && merged.bpm === rig.live.bpm && merged.fade === 2 && merged.host === '127.0.0.9', JSON.stringify(merged));
+      await js(`window.__msp.undo()`); await sleep(200);
+      check('one Undo takes the whole template back out', await saidNo(), JSON.stringify(await nowShow()));
+      await askParts(); await js(`(() => { const m = window.__msp; m.undo(); m.redo(); document.querySelector('#tpl-go').click(); })()`); await sleep(400);
+      check('if the show changed behind the window, nothing is loaded', await saidNo() && /nothing was loaded/.test(await js(`document.querySelector('#toast').textContent`)));
+      await js(`window.__msp.mutate(() => { window.__msp.S.show.settings.output = { ...window.__msp.S.show.settings.output, type: 'none' }; })`);
       await js(`window.__msp.S.show.cues = []; window.__msp.S.show.stage.trusses = []; window.__msp.S.show.fixtures = []`);
       fs.writeFileSync(path.join(tmp, 'not-a-rig.stageqlx'), JSON.stringify({ format: 'msp-show', cues: [] }));
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(tmp, 'not-a-rig.stageqlx')] });

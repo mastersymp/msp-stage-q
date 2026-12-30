@@ -40,7 +40,7 @@ import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { isPlot, applyPlot, overlapMoves, describeLights, describePlot } from './stage-plot.js';
 import { modelsToPick, libraryLight, briefing, contentsOf } from './light-models.js';
 import { tidySet, describeSet, colour } from './stage-set.js';
-import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, describeLoaded, hasOutput, templateNotes, templateParts } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
 import { carve, covers, layerParts, liveSections, pickOf, sectionHas, sectionList, takeParts } from './live-parts.js';
@@ -4720,6 +4720,12 @@ function stepRig(show, other, back) {
   markSwap(other, n);
   const outs = (s) => JSON.stringify([s.settings.output, s.settings.moreOutputs || []]);
   const moved = outs(show) !== outs(S.show);
+  if (held?.stay) { // the lights weren't replaced, so what's on stays on; Live buttons that had gone come back
+    if (!back) rigSwaps.set(n, { layers: new Map(S.layers), stay: true });
+    else if (!S.layers.size && held.layers.size) { S.layers = new Map(held.layers); markLiveDirty(); }
+    if (moved && prefs.autoConnect) setTimeout(() => connectOutput());
+    return show;
+  }
   // The lights still come from `src`: it's running, or it's over and its last look holds.
   const from = (src) => !!src && (S.lightSource === src || S.lightSource.was === src);
   if (!back) { if (!held || !from(held.left)) rigSwaps.set(n, clearOldLights({ playing: true })); } // Undo left them to a cue: so does Redo
@@ -4738,7 +4744,7 @@ function stepRig(show, other, back) {
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
   data = tidyShow(data);
-  $('#copy-looks')?.close(''); // it's about the show that was open
+  for (const d of $$('#copy-looks, #tpl-parts')) d.close(''); // about the show that was open
   stopAll(0);
   const base = newShow();
   S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: cleanStage(data.stage), settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
@@ -5043,7 +5049,7 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
       const spread = plan.counts.added ? S.show.effects.filter((e) => !(e.fixtures || []).length).length : 0; // effects with no lights picked run on all of them
       const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.",
         ...(spread ? [`${spread} effect${spread === 1 ? ' runs' : 's run'} on all lights, so ${spread === 1 ? 'it' : 'they'} will spread over the new ones too and look different. To prevent that, choose the lights for ${spread === 1 ? 'it' : 'them'} on the Scenes & FX page first.`] : []), '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
-      if (!(await window.msp.confirmRigReplace(title, '', detail))) return false;
+      if (!(await window.msp.confirmRigReplace(title, detail))) return false;
     }
     await bar.step("Looking up the lights' models");
     const lib = await loadFixtureLib();
@@ -5204,6 +5210,40 @@ function showBriefing(title, counts, b) {
 // The only mode with this many channels, or none.
 const suggestMode = (f, n) => { const fits = (f?.modes || []).map((m, i) => (m.c.length === n ? i : -1)).filter((i) => i >= 0); return fits.length === 1 ? fits[0] : -1; };
 
+// Loading a template into the open show: choose which of its parts to bring in. Returns { lights: true, ... }, or null to stop.
+async function pickTemplateParts(name, tpl) {
+  const show = S.show, list = templateParts(show, tpl), dlg = document.createElement('dialog');
+  if (!list.length) { toast('This lighting template is empty.', 'error'); return null; }
+  dlg.id = 'tpl-parts';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'tpl-parts-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="tpl-parts-title">Load ${esc(name)} into this show</h3>
+    <p class="muted small">Tick what to bring in. Anything you leave out stays as it is. Cues, songs and MIDI pads never change.</p>
+    <div class="model-rows">${list.map((p) => `<label class="tpl-part"><input type="checkbox" data-part="${p.id}" ${p.on ? 'checked' : ''} aria-describedby="tpl-${p.id}" /> <span><b>${esc(p.title)}</b><span class="muted small" id="tpl-${p.id}">${esc(p.text)}</span></span></label>`).join('')}
+      <div id="tpl-notes" role="status"></div></div>
+    <p class="muted small">One Undo takes it all back.</p>
+    <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="load" class="primary" id="tpl-go">Load</button></div>
+  </form>`;
+  const picked = () => Object.fromEntries($$('[data-part]', dlg).filter((x) => x.checked).map((x) => [x.dataset.part, true]));
+  const says = () => {
+    const parts = picked(), notes = templateNotes(show, tpl, parts);
+    $('#tpl-notes', dlg).innerHTML = notes.length ? `<b>Check these</b><ul>${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+    $('#tpl-go', dlg).disabled = !Object.keys(parts).length;
+  };
+  dlg.addEventListener('change', says);
+  says();
+  document.body.append(dlg);
+  dlg.showModal();
+  await new Promise((done) => dlg.addEventListener('close', done, { once: true }));
+  const parts = picked();
+  dlg.remove();
+  if (dlg.returnValue !== 'load') return null;
+  if (S.performing) { lockedToast(); return null; }
+  if (S.show !== show) { toast('The show changed, so nothing was loaded. Load the template again.', 'error'); return null; } // Undo, or another show
+  return parts;
+}
+
 async function loadLightingTemplate(...how) {
   const was = S.show;
   try { return await readLightingFile(...how); } catch (e) { // a damaged file nothing above it noticed
@@ -5226,25 +5266,25 @@ async function readLightingFile(intoNewShow = false, plotWanted = false) {
   r.data = tidyShow(r.data);
   const name = stripExt(basename(r.path));
   if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow, sent, keep);
-  const preview = applyTemplate(newShow(), r.data).counts;
-  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
+  const parts = intoNewShow ? null : await pickTemplateParts(name, r.data), all = !parts;
+  if (!intoNewShow && !parts) return false;
   if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
-  const { show, counts } = applyTemplate(S.show, r.data);
+  const { show, counts } = applyTemplate(S.show, r.data, parts);
   let held;
   mutate(() => {
     const base = newShow();
-    S.show = { ...show, live: { ...base.live, ...show.live }, stage: cleanStage(show.stage) };
+    S.show = { ...show, live: { ...base.live, ...show.live }, stage: cleanStage(show.stage), settings: { ...show.settings, moreOutputs: moreOutputsFrom(show.settings) } };
     layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
-    S.selectedFixtures.clear();
+    if (all || parts.lights) S.selectedFixtures.clear();
     if (!S.show.scenes.some((x) => x.id === S.selectedSceneId)) S.selectedSceneId = S.show.scenes[0]?.id || null;
     if (!S.show.chases.some((x) => x.id === S.selectedChaseId)) S.selectedChaseId = S.show.chases[0]?.id || null;
     if (!S.show.effects.some((x) => x.id === S.selectedEffectId)) S.selectedEffectId = S.show.effects[0]?.id || null;
-    S.selectedButtonId = null;
-    held = clearOldLights({ playing: true });
+    if (all || parts.live) S.selectedButtonId = null;
+    held = all || parts.lights ? clearOldLights({ playing: true }) : { layers: new Map(S.layers), stay: true }; // other lights: the look that is on isn't theirs
   }, { noUndo: intoNewShow });
   if (intoNewShow) { S.undo = []; S.redo = []; } else { rigSwaps.set(++rigSwapSeq, held); markSwap(S.undo, rigSwapSeq); }
-  if (hasOutput(r.data) && prefs.autoConnect) connectOutput();
-  toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
+  if (hasOutput(r.data) && (all || parts.output) && prefs.autoConnect) connectOutput();
+  toast(`Loaded ${all ? `lighting template ${name}: ${describeTemplate(counts)}` : `from lighting template ${name}: ${describeLoaded(counts, parts)}`}`);
   return true;
 }
 
@@ -5259,7 +5299,7 @@ async function confirmDiscard() {
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
   if ($('#look-ask') && ['save', 'save-as', 'save-rig', 'request-close', 'settings', 'shortcuts'].includes(cmd)) { toast('Choose what to do with your unsaved changes first.'); return; }
-  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#look-ask') ? 'Choose what to do with your unsaved changes first.' : $('#copy-looks') ? 'Finish copying looks first.' : $('#profile-dlg') ? 'Finish the light profile first.' : 'Finish opening the plot first.'); return; }
+  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#look-ask') ? 'Choose what to do with your unsaved changes first.' : $('#tpl-parts') ? 'Finish loading the lighting template first.' : $('#copy-looks') ? 'Finish copying looks first.' : $('#profile-dlg') ? 'Finish the light profile first.' : 'Finish opening the plot first.'); return; }
   if (cmd === 'new') startNewShow();
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
