@@ -2,7 +2,7 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout,
+  channelRanges, rangeAt, rangeValue, masterChannels, litInBlackout, outputChannels,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
@@ -11,7 +11,9 @@ import { Timeline, hexA, textOn, isLayer } from './timeline.js';
 import { SILENT, addPoint, addDip, applyLightAuto, autoParams, autoTargets, hasLightAuto, laneFixtures, laneName, valueAt, volAutoGain } from './automation.js';
 import { EFFECT_TYPES, chaseAt, newEffect, applyChase, applyEffect, applyTimelineLayers, blockFades, tapTempo, beatSeconds, speedOf, SPEED_MIN, SPEED_MAX } from './fx.js';
 import { CHASE_PRESETS, EFFECT_PRESETS, SCENE_PRESETS, buildChasePreset, buildEffectPreset, buildScenePreset } from './presets.js';
-import { CHANGES, canChase, chaseParams, isLightChase, lightsFor, newLightChase, patternsFor, refill, sectionCount, setChange, setLights, splitByDefault, swapColour, usesColour, wholeOrSections } from './chase-lights.js';
+import { CHANGES, canChase, chaseParams, isLightChase, lightsFor, newLightChase, patternsFor, refill, relayoutChases, sectionCount, setChange, setLights, splitByDefault, swapColour, usesColour, wholeOrSections } from './chase-lights.js';
+import { PATHS } from './beam-layout.js';
+import { layoutControls, readLayout } from './layout-picker.js';
 import { layoutButtons, firstFree, fits, clusterOf, rowsUsed, touchGroupOf, assignTouchGroups } from './livegrid.js';
 import { LTC_RATES, parseTimecode, tcAtPosition, formatTc, LtcReader, tcToSeconds, rateInfo, renderLtc } from './ltc.js';
 import { parseMidi, midiKey, describeMidiKey, mscForUs } from './midi.js';
@@ -26,14 +28,19 @@ import { HELP_SECTIONS } from './help.js';
 import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { bestSource, copyLooks } from './copy-looks.js';
+import { NAME_GROUPS, followNames, isPlainName, menuName, namedAs, nameNote } from './channel-names.js';
+import { HINTS, nextFrom, rangeWords, rangesOf, rowProblem, rowsOf } from './range-words.js';
+import { MAX_FILE, profileFile, profileFileName, readProfileFile } from './profile-file.js';
+import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, findMine, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
 import { makeSortable, moveItem } from './dragsort.js';
+import { sameItem, newLookName, withDraft } from './look-draft.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
 import { isPlot, applyPlot, overlapMoves, describeLights, describePlot } from './stage-plot.js';
 import { modelsToPick, libraryLight, briefing, contentsOf } from './light-models.js';
 import { tidySet, describeSet, colour } from './stage-set.js';
-import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, hasOutput } from './rig-template.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, describeLoaded, hasOutput, templateNotes, templateParts } from './rig-template.js';
 import { StartScreen } from './start.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from './colorwheel.js';
 import { carve, covers, layerParts, liveSections, pickOf, sectionHas, sectionList, takeParts } from './live-parts.js';
@@ -107,6 +114,7 @@ const S = {
   selectedEventId: null,
   selectedSceneId: null,
   sceneLive: false,
+  draft: null, // { kind, item }: the selected look, chase or effect with changes that aren't saved into it yet (look-draft.js)
   selectedFixtures: new Set(),
   fxFocus: false, // Scenes shows only the ticked lights' cards (after clicking one on the preview)
   runs: new Map(), // cueId -> run
@@ -305,25 +313,35 @@ function toast(msg, kind = 'info') {
   toast._t = setTimeout(() => { t.className = ''; }, kind === 'error' ? 5000 : 2500);
 }
 
-function snapshot() { return JSON.stringify(S.show); }
+// Undo steps hold the show, and with it the unsaved changes to a look, chase or effect.
+function snapshot() { return JSON.stringify(lookPending() ? { ...S.show, draft: S.draft } : S.show); }
+function fromSnapshot(json) {
+  const { draft, ...show } = JSON.parse(json);
+  S.draft = draft || null;
+  return show;
+}
 
 // opts.perform: something you ride during a show (tempo, speed knobs), so it works in Perform too.
+// opts.look: a change to the look, chase or effect being edited, which stays out of the show until it's saved.
 function mutate(fn, opts = {}) {
   if (S.performing && !opts.perform) { lockedToast(); return; }
+  if (!opts.look && !lookPending()) S.draft = null; // an untouched copy, which this may make out of date
   if (!opts.noUndo) {
     S.undo.push(snapshot());
     if (S.undo.length > 100) S.undo.shift();
     S.redo = [];
   }
   fn();
-  S.sceneCache.clear();
-  markDirty();
+  if (opts.look) markLookEdit();
+  else { S.sceneCache.clear(); markDirty(); }
   if (opts.render !== false) renderAll();
 }
 
 // Autosave: a crash-recovery copy in local storage, written a moment after every change.
+let autosavedLook = false; // the copy holds a look's, chase's or effect's unsaved changes
 function writeAutosave() {
-  try { localStorage.setItem('msp-autosave', JSON.stringify({ show: S.show, filePath: S.filePath, dirty: S.dirty, time: Date.now() })); } catch { /* */ }
+  autosavedLook = lookPending();
+  try { localStorage.setItem('msp-autosave', JSON.stringify({ show: S.show, ...(autosavedLook ? { draft: S.draft } : {}), filePath: S.filePath, dirty: S.dirty, time: Date.now() })); } catch { /* */ }
 }
 
 // Rolling backups to disk (Settings → Autosave & backups).
@@ -333,10 +351,11 @@ async function backupNow(reason) {
   if (S.sandbox) return;
   if (reason === 'timer' && Date.now() - lastBackupAt < (Number(prefs.backupMinutes) || 3) * 60000) return;
   lastBackupAt = Date.now();
-  const json = JSON.stringify(S.show);
+  const show = lookPending() ? withDraft(S.show, S.draft) : S.show;
+  const json = JSON.stringify(show);
   if (json === lastBackupJson) return;
   try {
-    await window.msp.writeBackup(S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show', S.show);
+    await window.msp.writeBackup(S.filePath ? stripExt(basename(S.filePath)) : 'Untitled show', show);
     lastBackupJson = json;
   } catch (e) { console.warn('backup failed', reason, e); }
 }
@@ -344,8 +363,11 @@ async function backupNow(reason) {
 function markDirty() {
   S.dirty = true;
   updateTitle();
-  clearTimeout(markDirty._t);
-  markDirty._t = setTimeout(() => {
+  autosaveSoon();
+}
+function autosaveSoon() {
+  clearTimeout(autosaveSoon._t);
+  autosaveSoon._t = setTimeout(() => {
     if (S.sandbox) return; // trial changes aren't autosaved
     writeAutosave();
   }, 500);
@@ -354,7 +376,7 @@ function markDirty() {
 function undo() {
   if (!S.undo.length) return;
   S.redo.push(snapshot());
-  S.show = stepRig(JSON.parse(S.undo.pop()), S.redo, true);
+  S.show = stepRig(fromSnapshot(S.undo.pop()), S.redo, true);
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
@@ -363,14 +385,14 @@ function undo() {
 function redo() {
   if (!S.redo.length) return;
   S.undo.push(snapshot());
-  S.show = stepRig(JSON.parse(S.redo.pop()), S.undo, false);
+  S.show = stepRig(fromSnapshot(S.redo.pop()), S.undo, false);
   S.sceneCache.clear();
   for (const id of S.runs.keys()) syncRunVolume(cueById(id));
   for (const id of [...S.runs.keys()]) syncRunLength(cueById(id));
   afterHistory('Redo');
 }
 function afterHistory(what) {
-  markDirty(); renderAll();
+  markDirty(); showDraft(); renderAll();
   if ($('#tab-stage').classList.contains('active')) renderStage(); // its controls and panel show the stage that came back
   toast(what);
 }
@@ -378,8 +400,9 @@ function afterHistory(what) {
 function updateTitle() {
   const name = S.filePath ? stripExt(basename(S.filePath)) : (S.show.name || 'Untitled show');
   // e.g. "test (edited) — MSP StageQ 0.13.1"
-  document.title = `${name}${S.dirty ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : window.msp.test ? 'MSP StageQ Test' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
-  $('#showname').textContent = `${name}${S.dirty ? ' (edited)' : ''}`;
+  const edited = S.dirty || lookPending();
+  document.title = `${name}${edited ? ' (edited)' : ''} — ${IS_WEB ? 'StageQ GO' : window.msp.test ? 'MSP StageQ Test' : 'MSP StageQ'}${window.msp.version ? ` ${window.msp.version}` : ''}`;
+  $('#showname').textContent = `${name}${edited ? ' (edited)' : ''}`;
 }
 
 function nextCueNumber() {
@@ -948,9 +971,9 @@ function computeShowLook() {
   if ($('#tab-scenes').classList.contains('active')) {
     const pv = Float32Array.from(out);
     const now = performance.now() / 1000;
-    if (S.looksMode === 'scenes' && S.selectedSceneId) applyTarget(pv, targetFor(S.selectedSceneId, ctx.scenesById, S.show.fixtures), 1);
-    else if (S.looksMode === 'chases' && S.selectedChaseId) { const ch = ctx.chasesById.get(S.selectedChaseId); if (ch && (ch.change === 'brightness' || ch.change === 'channel')) previewInWhite(pv); if (ch) applyChase(pv, ch, now - S.editorStart, 1, ctx.scenesById, S.show.fixtures, ctx.bpm, ctx.followAll); }
-    else if (S.looksMode === 'effects' && S.selectedEffectId) { const ef = ctx.effectsById.get(S.selectedEffectId); if (ef && ef.type !== 'rainbow' && ef.type !== 'colorfade') previewInWhite(pv); if (ef) applyEffect(pv, ef, now - S.editorStart, 1, S.show.fixtures, ctx.bpm, ctx.followAll); }
+    if (S.looksMode === 'scenes' && S.selectedSceneId) { const sc = shownLook(); if (sc) applyTarget(pv, targetFor(sc.id, new Map([[sc.id, sc]]), S.show.fixtures), 1); }
+    else if (S.looksMode === 'chases' && S.selectedChaseId) { const ch = shown('chases'); if (ch && (ch.change === 'brightness' || ch.change === 'channel')) previewInWhite(pv); if (ch) applyChase(pv, ch, now - S.editorStart, 1, ctx.scenesById, S.show.fixtures, ctx.bpm, ctx.followAll); }
+    else if (S.looksMode === 'effects' && S.selectedEffectId) { const ef = shown('effects'); if (ef && ef.type !== 'rainbow' && ef.type !== 'colorfade') previewInWhite(pv); if (ef) applyEffect(pv, ef, now - S.editorStart, 1, S.show.fixtures, ctx.bpm, ctx.followAll); }
     S.previewFrame = finalizeFrame(pv, S.show.fixtures, S.master, S.blackout);
     if (S.sceneLive) return S.previewFrame;
   }
@@ -1182,7 +1205,7 @@ function pickSceneLight(fx, add) {
 
 let aimUndoPushed = false;
 function aimScene(fx, target, phase) {
-  const sc = S.looksMode === 'scenes' && S.show.scenes.find((x) => x.id === S.selectedSceneId);
+  const sc = S.looksMode === 'scenes' && workLook();
   if (!sc) { if (phase === 'start') toast('Select a scene to aim movers in it'); return; }
   if (phase === 'end') { aimUndoPushed = false; renderSceneEditor(); return; }
   if (!target) return;
@@ -1194,7 +1217,7 @@ function aimScene(fx, target, phase) {
     const pt = aimAt(t, target, S.show.stage, { pan: cur.pan ?? live.pan ?? 0.5, tilt: cur.tilt ?? live.tilt ?? 0.5 });
     setScenePanTilt(sc, t, pt.pan, pt.tilt);
   }
-  S.sceneCache.clear(); markDirty();
+  markLookEdit();
   refreshFaderLabels(sc);
 }
 
@@ -1308,13 +1331,14 @@ function leaveSandbox(keep) {
   if (!keep) {
     releaseAllLive();
     S.layers.clear();
-    S.show = JSON.parse(sb.snapshot);
+    S.show = fromSnapshot(sb.snapshot);
     S.undo.length = Math.min(S.undo.length, sb.undoLen);
     S.redo = [];
     S.sceneCache.clear();
     S.sceneLive = false;
     S.dirty = sb.dirty; updateTitle();
     writeAutosave();
+    showDraft();
     renderAll();
     if ($('#tab-scenes').classList.contains('active')) renderScenes();
     if ($('#tab-stage').classList.contains('active')) renderStage();
@@ -1937,9 +1961,124 @@ function renderScenes() {
   const list = $('#scene-list');
   list.innerHTML = S.show.scenes.map((s, i) => `<li data-id="${s.id}" class="${s.id === S.selectedSceneId ? 'sel' : ''}">
       <span class="swatch" style="background:${s.color}"></span>
-      <span class="key">${i < 9 ? i + 1 : ''}</span>${esc(s.name)}
+      <span class="key">${i < 9 ? i + 1 : ''}</span>${esc(s.name)} <span class="li-edited">edited</span>
     </li>`).join('') || '<li class="muted">No looks yet</li>';
   renderSceneEditor();
+  refreshLookBar();
+}
+
+// ---------------------------------------------------------------- unsaved changes to a look, chase or effect (look-draft.js)
+
+// kind is the Scenes & FX mode, which is also the name of its list in the show.
+const KINDS = {
+  scenes: { one: 'look', selected: 'selectedSceneId', prefix: 'sc', where: 'cues, songs, chases and Live' },
+  chases: { one: 'chase', selected: 'selectedChaseId', prefix: 'ch', where: 'songs, cues and Live' },
+  effects: { one: 'effect', selected: 'selectedEffectId', prefix: 'ef', where: 'songs, cues and Live' },
+};
+const savedItem = (kind) => (S.show[kind] || []).find((x) => x.id === S[KINDS[kind].selected]);
+// The selected look, chase or effect as the editor and its preview show it: with its unsaved changes.
+const shown = (kind) => { const it = savedItem(kind); return it && S.draft?.kind === kind && S.draft.item.id === it.id ? S.draft.item : it; };
+// The same, to change: the item itself is only written by Save changes.
+function work(kind) {
+  const it = savedItem(kind);
+  if (it && (S.draft?.kind !== kind || S.draft.item.id !== it.id)) S.draft = { kind, item: structuredClone(it) };
+  return it && S.draft.item;
+}
+const shownLook = () => shown('scenes'), workLook = () => work('scenes');
+// The look, chase or effect that has unsaved changes, if there is one.
+function pendingLook() {
+  const d = S.draft, it = d && (S.show[d.kind] || []).find((x) => x.id === d.item.id);
+  return it && !sameItem(d.kind, it, d.item) ? it : null;
+}
+const lookPending = () => !!pendingLook();
+
+function markLookEdit() { updateTitle(); refreshLookBar(); autosaveSoon(); }
+function refreshLookBar() {
+  const it = S.draft?.kind === S.looksMode ? pendingLook() : null, bar = $('#look-bar');
+  for (const li of $$('#scene-list li[data-id]')) li.classList.toggle('edited', !!it && li.dataset.id === it.id);
+  if (!bar) return;
+  bar.classList.toggle('hidden', !it);
+  if (it) { setText($('b', bar), it.name); setText($('#look-new', bar), `Save as new ${KINDS[S.draft.kind].one}`); }
+}
+// The editor's part above the bar. The bar stays the same element while that part is drawn again: finishing
+// a typed value by clicking Save changes redraws it halfway through the click.
+function editorBody() {
+  if (!$('#look-bar')) {
+    $('#scene-editor').innerHTML = `<div id="look-body"></div><div id="look-bar" class="hidden">
+      <span role="status"><b></b> has changes you haven't saved. Cues and Live still use it as it was.</span>
+      <button id="look-discard">Discard</button><button id="look-new"></button><button id="look-save" class="primary">Save changes</button></div>`;
+  }
+  return $('#look-body');
+}
+// Undo, Redo and recovery can bring unsaved changes back: go to them, so they're never out of sight.
+function showDraft() {
+  if (!lookPending()) return;
+  S.looksMode = S.draft.kind; S[KINDS[S.draft.kind].selected] = S.draft.item.id;
+  if (!$('#tab-scenes').classList.contains('active')) showTab('scenes');
+}
+
+function saveLook() {
+  const it = pendingLook(); if (!it) return;
+  const { item } = S.draft;
+  mutate(() => {
+    for (const k of Object.keys(it)) if (!Object.hasOwn(item, k)) delete it[k];
+    Object.assign(it, item); S.draft = null;
+  });
+  toast(`Saved the changes to "${it.name}"`);
+}
+function saveLookAsNew() {
+  const it = pendingLook(); if (!it) return;
+  const { kind, item } = S.draft, { one, selected, prefix } = KINDS[kind], list = S.show[kind];
+  const made = { ...item, id: uid(prefix), name: newLookName(item, it, list) };
+  mutate(() => { list.splice(list.indexOf(it) + 1, 0, made); S[selected] = made.id; S.draft = null; });
+  $('#scene-list li.sel')?.scrollIntoView({ block: 'nearest' });
+  toast(`Saved as a new ${one}, "${made.name}". "${it.name}" is as it was.`);
+}
+function discardLook() {
+  const it = pendingLook(); if (!it) return;
+  mutate(() => { S.draft = null; }, { look: true });
+  if (!S.sandbox) writeAutosave(); // now: StageQ may be about to close, and mustn't offer them back
+  toast(`"${it.name}" is back as it was. Undo brings your changes back.`);
+}
+
+// Ask what to do with the unsaved changes before going on to something else. Returns 'save', 'new' or
+// 'discard' once that's done, true if there was nothing to ask, or false to stay.
+async function settleLook() {
+  if (!lookPending()) { S.draft = null; return true; }
+  if ($('#look-ask')) return false;
+  document.activeElement?.blur?.(); // a value still being typed is one of the changes
+  const it = pendingLook(); if (!it) { S.draft = null; return true; }
+  const { one, where } = KINDS[S.draft.kind];
+  const dlg = document.createElement('dialog');
+  dlg.id = 'look-ask';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'look-ask-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="look-ask-title">Save your changes to "${esc(it.name)}"?</h3>
+    <p class="muted small"><b>Save changes</b> updates this ${one} everywhere it's used: ${where}. <b>Save as new ${one}</b> leaves "${esc(it.name)}" as it was.</p>
+    <div class="row-end"><button type="submit" value="" autofocus>Keep editing</button> <button type="submit" value="discard">Discard</button> <button type="submit" value="new">Save as new ${one}</button> <button type="submit" value="save" class="primary">Save changes</button></div>
+  </form>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const pick = await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue), { once: true }));
+  dlg.remove();
+  if (!pick) return false;
+  ({ save: saveLook, new: saveLookAsNew, discard: discardLook })[pick]();
+  return pick;
+}
+// For a click that leaves what's being edited: true if it has to wait for that question. `then` runs once it's answered.
+function asksFirst(then) {
+  if (!lookPending()) { S.draft = null; return false; }
+  settleLook().then((done) => { if (done) then(done); });
+  return true;
+}
+
+// One undo step for a whole drag of a slider or colour, taken before its first change.
+let faderUndoPushed = false;
+function dragStep() {
+  if (faderUndoPushed) return;
+  S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true;
+  if (S.undo.length > 100) S.undo.shift();
 }
 
 // ---------------------------------------------------------------- UI: chases & effects
@@ -1947,22 +2086,21 @@ function renderScenes() {
 const liveToggle = () => `<label class="live ${S.sceneLive ? 'on' : ''}" title="Also send this to the real lights (the stage view on the right always shows it)"><input type="checkbox" id="scene-live" ${S.sceneLive ? 'checked' : ''}/> Send to rig</label>`;
 
 const stepCount = (ch) => (isLightChase(ch) ? (ch.grid || []).length : ch.steps.filter((id) => S.show.scenes.some((s) => s.id === id)).length);
-const selectedChase = () => (S.show.chases || []).find((c) => c.id === S.selectedChaseId);
 
 function renderChaseList() {
   $('#scene-list').innerHTML = (S.show.chases || []).map((c) => `<li data-id="${c.id}" class="${c.id === S.selectedChaseId ? 'sel' : ''}">
-      <span class="swatch" style="background:${c.color}"></span>↻ ${esc(c.name)} <span class="muted small">${stepCount(c)} step${stepCount(c) === 1 ? '' : 's'}</span></li>`).join('')
+      <span class="swatch" style="background:${c.color}"></span>↻ ${esc(c.name)} <span class="muted small">${stepCount(c)} step${stepCount(c) === 1 ? '' : 's'}</span> <span class="li-edited">edited</span></li>`).join('')
     || '<li class="muted">No chases yet. Click + New, or pick a preset.</li>';
 }
 
 function renderChaseEditor() {
   const el = $('#scene-editor');
-  const ch = (S.show.chases || []).find((c) => c.id === S.selectedChaseId);
+  const ch = shown('chases');
   if (!ch) { el.innerHTML = '<div class="empty">Click <b>+ New</b> to make a chase: pick the lights, what changes on them, and a pattern. Or start from <b>+ Preset…</b></div>'; return; }
   const lights = isLightChase(ch);
   const scroll = [el.scrollTop, $('.chg', el)?.scrollLeft || 0, $('.chg', el)?.scrollTop || 0];
   const scenes = scenesById();
-  el.innerHTML = `
+  editorBody().innerHTML = `
     <div class="scene-head">
       <input id="ch-name" value="${esc(ch.name)}" class="cname" />
       <input id="ch-color" type="color" value="${ch.color}" title="Colour on the timeline and Live page" />
@@ -1996,6 +2134,7 @@ function renderChaseEditor() {
     <p class="muted small">Each step lasts ${ch.beatsPerStep} beat${Number(ch.beatsPerStep) === 1 ? '' : 's'} at ${ch.useTempo ? liveBpm() : ch.bpm} BPM${speedOf(ch) !== 1 ? `, ${fmtSpeed(speedOf(ch))}` : ''} (${(beatSeconds(ch.useTempo ? liveBpm() : ch.bpm) * ch.beatsPerStep / speedOf(ch)).toFixed(2)} s). ${lights ? 'Everything the chase doesn\'t change is left to whatever is under it.' : 'Channels used by any step belong to the chase while it runs; channels no step uses (say the dimmer, in a colour chase) are left to whatever is under it.'}</p>`;
   el.scrollTop = scroll[0];
   const grid = $('.chg', el); if (grid) { grid.scrollLeft = scroll[1]; grid.scrollTop = scroll[2]; }
+  refreshLookBar();
 }
 
 // ---- a chase made from lights: which lights, the pattern, and the grid of steps (chase-lights.js)
@@ -2026,7 +2165,7 @@ function lightChaseEditor(ch) {
     ${skipped && able.length ? `<p class="muted small">${skipped} light${skipped === 1 ? " isn't" : "s aren't"} listed because ${skipped === 1 ? "it doesn't" : "they don't"} have ${ch.change === 'channel' ? 'that channel' : ch.change === 'colour' ? 'colours to mix' : 'a dimmer or colours'}.</p>` : ''}
     <h3>Steps</h3>
     <div class="grid">
-      <label>Pattern <select id="ch-pattern">${ch.pattern === 'custom' ? '<option value="custom" selected>Your own</option>' : ''}${patternsFor(ch.change).map(([k, p]) => `<option value="${k}" ${ch.pattern === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      <label>Pattern <select id="ch-pattern">${ch.pattern === 'custom' ? '<option value="custom" selected>Your own</option>' : ''}${patternsFor(ch.change, ch.lights.some((l) => l.sec != null)).map(([k, p]) => `<option value="${k}" ${ch.pattern === k ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
       ${colours ? `<span class="ch-colours" title="The chase's colours. Click one, then click steps in the grid to paint them with it">Colours
         ${ch.colors.map((c, i) => `<button class="ch-brush ${i === brush ? 'on' : ''}" data-brush="${i}" style="background:${esc(c)}" aria-label="Colour ${i + 1}"></button>`).join('')}
         <button data-act="colour-add" title="Add a colour">+</button></span>
@@ -2051,12 +2190,12 @@ function setChaseLights(ch, uses) {
   const mine = [...new Set(ch.lights.map((l) => l.fx))].filter((id) => byStage.includes(id));
   const sorted = mine.every((id, i) => !i || byStage.indexOf(mine[i - 1]) < byStage.indexOf(id));
   const order = (sorted ? byStage : [...mine, ...byStage.filter((id) => !mine.includes(id))]).map((id) => S.show.fixtures.find((f) => f.id === id));
-  setLights(ch, order.filter((f) => uses.get(f.id)).flatMap((f) => wholeOrSections(f, uses.get(f.id) === 'sections' && ch.change !== 'channel')));
+  setLights(ch, order.filter((f) => uses.get(f.id)).flatMap((f) => wholeOrSections(f, uses.get(f.id) === 'sections' && ch.change !== 'channel')), S.show.fixtures);
 }
 const chaseUses = (ch) => new Map(ch.lights.map((l) => [l.fx, l.sec == null ? 'whole' : 'sections']));
 function changeChase(ch, change) {
   const before = chaseUses(ch.lights ? ch : { lights: [] });
-  setChange(ch, change);
+  setChange(ch, change, S.show.fixtures);
   if (change === 'looks') return;
   if (change === 'channel' && !ch.param) ch.param = chaseParams(S.show.fixtures)[0] || '';
   // keep the lights that can do it; with none left, take every light that can
@@ -2064,18 +2203,18 @@ function changeChase(ch, change) {
   if (can.some((f) => before.has(f.id))) {
     const lost = [...before.keys()].some((id) => !can.some((f) => f.id === id)) || (change === 'channel' && ch.lights.some((l) => l.sec != null));
     if (lost) setChaseLights(ch, before);
-  } else setLights(ch, lightsFor(S.show.fixtures, change, { split: splitByDefault(S.show.fixtures, change), param: ch.param }));
+  } else setLights(ch, lightsFor(S.show.fixtures, change, { split: splitByDefault(S.show.fixtures, change), param: ch.param }), S.show.fixtures);
 }
 
 // Painting the grid: press on a cell to turn it on or off, drag to do the same to more cells.
 let chPaint = null;
 function chasePaintStart(e) {
   const cell = S.looksMode === 'chases' && e.button === 0 && e.target.closest('.chg-c'); if (!cell) return;
-  const ch = selectedChase(); if (!isLightChase(ch)) return;
+  const ch = work('chases'); if (!isLightChase(ch)) return;
   const on = usesColour(ch.change) ? ch.colors[chBrush(ch)] : 1;
   const value = ch.grid[Number(cell.dataset.s)][Number(cell.dataset.r)] === on ? (usesColour(ch.change) ? null : 0) : on;
   e.preventDefault();
-  mutate(() => { ch.pattern = 'custom'; }, { render: false });
+  mutate(() => { ch.pattern = 'custom'; }, { render: false, look: true });
   if (ch.pattern !== 'custom') return; // locked (Perform mode)
   chPaint = { ch, value };
   chasePaintCell(cell);
@@ -2092,12 +2231,12 @@ window.addEventListener('pointermove', (e) => {
   const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('.chg-c');
   if (cell) chasePaintCell(cell);
 });
-for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (!chPaint) return; chPaint = null; markDirty(); renderChaseEditor(); });
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (!chPaint) return; chPaint = null; markLookEdit(); renderChaseEditor(); });
 
 // The step that's playing in the preview, marked above the grid.
 function markChaseStep() {
   const el = $('.chg-head'); if (!el || S.looksMode !== 'chases') return;
-  const ch = selectedChase(); if (!isLightChase(ch) || !ch.grid.length) return;
+  const ch = shown('chases'); if (!isLightChase(ch) || !ch.grid.length) return;
   const { cur } = chaseAt(ch, ch.grid.length, performance.now() / 1000 - S.editorStart, liveBpm(), followAll());
   const was = $('.chg-n.cur', el), now = el.children[cur + 1];
   if (was === now) return;
@@ -2107,16 +2246,16 @@ function markChaseStep() {
 
 function renderEffectList() {
   $('#scene-list').innerHTML = (S.show.effects || []).map((c) => `<li data-id="${c.id}" class="${c.id === S.selectedEffectId ? 'sel' : ''}">
-      <span class="swatch" style="background:${c.color}"></span>✦ ${esc(c.name)} <span class="muted small">${EFFECT_TYPES[c.type]?.name || c.type}</span></li>`).join('')
+      <span class="swatch" style="background:${c.color}"></span>✦ ${esc(c.name)} <span class="muted small">${EFFECT_TYPES[c.type]?.name || c.type}</span> <span class="li-edited">edited</span></li>`).join('')
     || '<li class="muted">No effects yet. Effects are strobes, pulses, colour fades, rainbows and sweeps.</li>';
 }
 
 function renderEffectEditor() {
   const el = $('#scene-editor');
-  const ef = (S.show.effects || []).find((c) => c.id === S.selectedEffectId);
+  const ef = shown('effects');
   if (!ef) { el.innerHTML = '<div class="empty">Click <b>+ New</b> to make an effect: strobe, pulse, colour fade, rainbow or sweep.</div>'; return; }
   const colourType = ef.type === 'rainbow' || ef.type === 'colorfade';
-  el.innerHTML = `
+  editorBody().innerHTML = `
     <div class="scene-head">
       <input id="ef-name" value="${esc(ef.name)}" class="cname" />
       <input id="ef-color" type="color" value="${ef.color}" title="Colour on the timeline and Live page" />
@@ -2137,6 +2276,7 @@ function renderEffectEditor() {
       ${colourType ? '' : `<label>Depth <input id="ef-depth" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.depth ?? 1) * 100)}" /> <span>${Math.round((ef.depth ?? 1) * 100)}%</span></label>`}
       ${ef.type === 'strobe' || ef.type === 'twinkle' ? `<label>${ef.type === 'twinkle' ? 'How many' : 'On time'} <input id="ef-duty" type="range" min="5" max="95" data-default="50" value="${Math.round((ef.duty ?? 0.5) * 100)}" /> <span>${Math.round((ef.duty ?? 0.5) * 100)}%</span></label>` : ''}
       ${ef.type !== 'strobe' && ef.type !== 'sweep' ? `<label title="0% = all fixtures together, 100% = spread evenly across fixtures">Spread <input id="ef-spread" type="range" min="0" max="100" data-default="100" value="${Math.round((ef.spread ?? 1) * 100)}" /> <span>${Math.round((ef.spread ?? 1) * 100)}%</span></label>` : ''}
+      ${ef.type !== 'strobe' && (ef.path || S.show.fixtures.some((f) => sectionCount(f) > 1)) ? `<label title="Light by light: each light is one colour or brightness. The others run over the sections of lights that have them, where their beam layout puts them (Stage tab)">Moves <select id="ef-path"><option value="">Light by light</option>${Object.entries(PATHS).map(([k, name]) => `<option value="${k}" ${ef.path === k ? 'selected' : ''}>${name}</option>`).join('')}</select></label>` : ''}
       ${colourType ? `<label><input id="ef-dimfull" type="checkbox" ${ef.dimmerFull !== false ? 'checked' : ''}/> Bring dimmers up if they're off</label> <span class="muted small">Colour only: a dimmer that's already set keeps its level</span>` : ''}
     </div>
     ${ef.type === 'colorfade' ? `<h3>Colours</h3><div class="colors-row">
@@ -2147,27 +2287,28 @@ function renderEffectEditor() {
     <div class="fx-fixtures">
       ${S.show.fixtures.map((f) => `<label><input type="checkbox" data-efx="${f.id}" ${ef.fixtures.includes(f.id) ? 'checked' : ''}/> ${esc(f.name)}</label>`).join('') || '<span class="muted">Patch fixtures first.</span>'}
     </div>`;
+  refreshLookBar();
 }
 
 function onChaseEffectInput(e) {
   const t = e.target;
   if (S.looksMode === 'chases') {
-    const ch = (S.show.chases || []).find((c) => c.id === S.selectedChaseId); if (!ch) return;
-    if (t.id === 'ch-fade') { ch.fade = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markDirty(); }
-    if (t.id === 'ch-color') { ch.color = t.value; markDirty(); }
-    if (t.id === 'ch-hi' || t.id === 'ch-lo') { ch[t.id.slice(3)] = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markDirty(); }
+    const ch = work('chases'); if (!ch) return;
+    if (t.id === 'ch-fade') { dragStep(); ch.fade = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markLookEdit(); }
+    if (t.id === 'ch-color') { dragStep(); ch.color = t.value; markLookEdit(); }
+    if (t.id === 'ch-hi' || t.id === 'ch-lo') { dragStep(); ch[t.id.slice(3)] = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markLookEdit(); }
     if (t.id === 'ch-brush-colour') {
       const from = ch.colors[chBrush(ch)];
-      swapColour(ch, chBrush(ch), t.value); markDirty();
+      dragStep(); swapColour(ch, chBrush(ch), t.value); markLookEdit();
       $('.ch-brush.on').style.background = t.value;
       if (from !== t.value) for (const c of $$('.chg-c.on')) c.style.cssText = chCellStyle(ch.grid[Number(c.dataset.s)][Number(c.dataset.r)]);
     }
   } else if (S.looksMode === 'effects') {
-    const ef = (S.show.effects || []).find((c) => c.id === S.selectedEffectId); if (!ef) return;
+    const ef = work('effects'); if (!ef) return;
     const pct = { 'ef-depth': 'depth', 'ef-duty': 'duty', 'ef-spread': 'spread' }[t.id];
-    if (pct) { ef[pct] = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markDirty(); }
-    if (t.id === 'ef-color') { ef.color = t.value; markDirty(); }
-    if (t.dataset.ci !== undefined && t.type === 'color') { ef.colors[Number(t.dataset.ci)] = t.value; markDirty(); }
+    if (pct) { dragStep(); ef[pct] = Number(t.value) / 100; t.nextElementSibling.textContent = `${t.value}%`; markLookEdit(); }
+    if (t.id === 'ef-color') { dragStep(); ef.color = t.value; markLookEdit(); }
+    if (t.dataset.ci !== undefined && t.type === 'color') { dragStep(); ef.colors[Number(t.dataset.ci)] = t.value; markLookEdit(); }
   }
 }
 
@@ -2175,39 +2316,40 @@ function onChaseEffectChange(e) {
   const t = e.target;
   if (t.id === 'scene-live') { S.sceneLive = t.checked; S.editorStart = performance.now() / 1000; t.closest('label').classList.toggle('on', t.checked); return; }
   if (S.looksMode === 'chases') {
-    const ch = (S.show.chases || []).find((c) => c.id === S.selectedChaseId); if (!ch) return;
-    const set = (fn) => { mutate(fn, { render: false }); renderChaseList(); renderChaseEditor(); };
+    const ch = work('chases'); if (!ch) return;
+    const set = (fn) => { mutate(fn, { render: false, look: true }); renderChaseList(); renderChaseEditor(); };
     if (t.id === 'ch-name') set(() => { ch.name = t.value || 'Chase'; });
     else if (t.id === 'ch-bpm') set(() => { ch.bpm = Math.max(20, Math.min(300, Number(t.value) || 120)); });
     else if (t.id === 'ch-tempo') set(() => { ch.useTempo = t.checked; });
     else if (t.id === 'ch-beats') set(() => { ch.beatsPerStep = Number(t.value); });
     else if (t.id === 'ch-mode') set(() => { ch.mode = t.value; });
     else if (t.id === 'ch-dimup') set(() => { ch.dimmerUp = t.checked; });
-    else if (['ch-fade', 'ch-color', 'ch-hi', 'ch-lo', 'ch-brush-colour'].includes(t.id)) set(() => {});
-    else if (t.id === 'ch-pattern') set(() => { ch.pattern = t.value; refill(ch); });
-    else if (t.id === 'ch-param') set(() => { ch.param = t.value; setLights(ch, lightsFor(S.show.fixtures, 'channel', { param: ch.param })); });
+    else if (['ch-fade', 'ch-color', 'ch-hi', 'ch-lo', 'ch-brush-colour'].includes(t.id)) renderChaseEditor(); // changed, and its undo step taken, while it was dragged
+    else if (t.id === 'ch-pattern') set(() => { ch.pattern = t.value; refill(ch, S.show.fixtures); });
+    else if (t.id === 'ch-param') set(() => { ch.param = t.value; setLights(ch, lightsFor(S.show.fixtures, 'channel', { param: ch.param }), S.show.fixtures); });
     else if (t.dataset.chfx) set(() => { const u = chaseUses(ch); if (t.checked) u.set(t.dataset.chfx, 'whole'); else u.delete(t.dataset.chfx); setChaseLights(ch, u); });
     else if (t.dataset.chsplit) set(() => setChaseLights(ch, chaseUses(ch).set(t.dataset.chsplit, t.value)));
     else if (t.dataset.step !== undefined) set(() => { ch.steps[Number(t.dataset.step)] = t.value; });
   } else if (S.looksMode === 'effects') {
-    const ef = (S.show.effects || []).find((c) => c.id === S.selectedEffectId); if (!ef) return;
-    const set = (fn) => { mutate(fn, { render: false }); renderEffectList(); renderEffectEditor(); };
+    const ef = work('effects'); if (!ef) return;
+    const set = (fn) => { mutate(fn, { render: false, look: true }); renderEffectList(); renderEffectEditor(); };
     if (t.id === 'ef-name') set(() => { ef.name = t.value || 'Effect'; });
     else if (t.id === 'ef-type') set(() => { ef.type = t.value; });
     else if (t.id === 'ef-bpm') set(() => { ef.bpm = Math.max(20, Math.min(300, Number(t.value) || 120)); });
     else if (t.id === 'ef-tempo') set(() => { ef.useTempo = t.checked; });
+    else if (t.id === 'ef-path') set(() => { if (t.value) ef.path = t.value; else delete ef.path; });
     else if (t.id === 'ef-beats') set(() => { ef.beats = Number(t.value); });
     else if (t.id === 'ef-dimfull') set(() => { ef.dimmerFull = t.checked; });
     else if (t.dataset.efx) set(() => { ef.fixtures = t.checked ? [...new Set([...ef.fixtures, t.dataset.efx])] : ef.fixtures.filter((x) => x !== t.dataset.efx); });
-    else if (t.type === 'range' || t.type === 'color') set(() => {});
+    else if (t.type === 'range' || t.type === 'color') renderEffectEditor();
   }
 }
 
 function onChaseEffectClick(e) {
   const t = e.target;
   if (S.looksMode === 'chases') {
-    const ch = (S.show.chases || []).find((c) => c.id === S.selectedChaseId); if (!ch) return;
-    const set = (fn) => { mutate(fn, { render: false }); renderChaseList(); renderChaseEditor(); };
+    const ch = work('chases'); if (!ch) return;
+    const set = (fn) => { mutate(fn, { render: false, look: true }); renderChaseList(); renderChaseEditor(); };
     const li = t.closest('.chase-step');
     if (li && t.dataset.act) {
       const i = Number(li.dataset.i);
@@ -2220,8 +2362,8 @@ function onChaseEffectClick(e) {
     else if (t.id === 'ch-add') set(() => ch.steps.push($('#ch-add-scene').value));
     else if (t.id === 'ch-add-all') set(() => { ch.steps.push(...S.show.scenes.map((s) => s.id)); });
   } else if (S.looksMode === 'effects') {
-    const ef = (S.show.effects || []).find((c) => c.id === S.selectedEffectId); if (!ef) return;
-    const set = (fn) => { mutate(fn, { render: false }); renderEffectEditor(); };
+    const ef = work('effects'); if (!ef) return;
+    const set = (fn) => { mutate(fn, { render: false, look: true }); renderEffectEditor(); };
     if (t.id === 'ef-add-color') set(() => { ef.colors = [...(ef.colors || []), SCENE_COLORS[(ef.colors || []).length % SCENE_COLORS.length]]; });
     if (t.dataset.act === 'rm-color') set(() => ef.colors.splice(Number(t.dataset.ci), 1));
   }
@@ -2240,11 +2382,11 @@ function onLightChaseClick(e, ch, set) {
     }
   } else if (t.dataset.brush) { S.chBrush = Number(t.dataset.brush); renderChaseEditor(); }
   else if (t.dataset.chstep) { S.chStep = Number(t.dataset.chstep); renderChaseEditor(); }
-  else if (t.dataset.chrm) set(() => setLights(ch, ch.lights.filter((_, i) => i !== Number(t.dataset.chrm))));
+  else if (t.dataset.chrm) set(() => setLights(ch, ch.lights.filter((_, i) => i !== Number(t.dataset.chrm)), S.show.fixtures));
   else if (act === 'lights-all') set(() => { const u = chaseUses(ch); for (const f of S.show.fixtures) if (!u.has(f.id)) u.set(f.id, 'whole'); setChaseLights(ch, u); });
   else if (act === 'lights-none') set(() => setLights(ch, []));
-  else if (act === 'colour-add') set(() => { ch.colors.push(SCENE_COLORS.find((c) => !ch.colors.includes(c)) || '#ffffff'); S.chBrush = ch.colors.length - 1; refill(ch); });
-  else if (act === 'colour-rm') set(() => { const i = chBrush(ch); swapColour(ch, i, ch.colors[i ? 0 : 1]); ch.colors.splice(i, 1); S.chBrush = 0; refill(ch); });
+  else if (act === 'colour-add') set(() => { ch.colors.push(SCENE_COLORS.find((c) => !ch.colors.includes(c)) || '#ffffff'); S.chBrush = ch.colors.length - 1; refill(ch, S.show.fixtures); });
+  else if (act === 'colour-rm') set(() => { const i = chBrush(ch); swapColour(ch, i, ch.colors[i ? 0 : 1]); ch.colors.splice(i, 1); S.chBrush = 0; refill(ch, S.show.fixtures); });
   else if (act === 'step-add') steps(() => { ch.grid.push(blank()); S.chStep = ch.grid.length - 1; });
   else if (act === 'step-copy') steps((i) => { ch.grid.splice(i + 1, 0, [...ch.grid[i]]); S.chStep = i + 1; });
   else if (act === 'step-rm') steps((i) => ch.grid.splice(i, 1));
@@ -2256,7 +2398,7 @@ function looksNew() {
   if (S.looksMode === 'chases') {
     mutate(() => {
       const lights = lightsFor(S.show.fixtures, 'both', { split: splitByDefault(S.show.fixtures, 'both') });
-      const ch = newLightChase(uid('ch'), `Chase ${(S.show.chases || []).length + 1}`, { lights, bpm: liveBpm() });
+      const ch = newLightChase(uid('ch'), `Chase ${(S.show.chases || []).length + 1}`, { lights, bpm: liveBpm(), fixtures: S.show.fixtures, pattern: lights.some((l) => l.sec != null && S.show.fixtures.find((f) => f.id === l.fx)?.layout) ? 'cols' : 'each' });
       S.show.chases.push(ch); S.selectedChaseId = ch.id;
     }, { render: false });
   } else if (S.looksMode === 'effects') {
@@ -2283,20 +2425,20 @@ function looksDel() {
   const ref = `${chase ? 'chase' : 'fx'}:${it.id}`;
   const uses = cues().reduce((n, c) => n + (c.events || []).filter((e) => refOfEvent(e) === ref).length, 0) + liveButtons().filter((b) => b.ref === ref).length;
   if (uses && !confirm(`"${it.name}" is used ${uses} time(s) on timelines or Live buttons. Delete anyway?`)) return;
-  mutate(() => { const i = arr.indexOf(it); arr.splice(i, 1); S[key] = (arr[i] || arr[i - 1] || {}).id || null; }, { render: false });
+  mutate(() => { const i = arr.indexOf(it); arr.splice(i, 1); S.draft = null; S[key] = (arr[i] || arr[i - 1] || {}).id || null; }, { render: false }); // Undo brings the unsaved changes back too
   renderScenes();
 }
 
 function renderSceneEditor() {
   if (!tickedFixtures().length) S.fxFocus = false;
   const el = $('#scene-editor');
-  const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId);
+  const sc = shownLook();
   if (!sc) { el.innerHTML = '<div class="empty">Create or select a look on the left.</div>'; return; }
   if (!S.show.fixtures.length) {
     el.innerHTML = `<div class="empty">Patch some fixtures first (Patch tab), then build looks here.</div>`;
     return;
   }
-  el.innerHTML = `
+  editorBody().innerHTML = `
     <div class="scene-head">
       <input id="scene-name" value="${esc(sc.name)}" class="cname" />
       <input id="scene-color" type="color" value="${sc.color}" title="Look colour on the timeline" />
@@ -2311,6 +2453,7 @@ function renderSceneEditor() {
       ${(S.fxFocus ? tickedFixtures() : S.show.fixtures).map((fx) => fixtureCard(fx, sc)).join('')}
     </div>`;
   refreshFaderLabels(sc);
+  refreshLookBar();
 }
 
 // ---- colour picker: colour and dimmer for the ticked fixtures and light bar sections. It stays at
@@ -2668,10 +2811,12 @@ const fmtSpeed = (v) => `${v >= 1 ? v.toFixed(v >= 2 ? 1 : 2) : v.toFixed(2)}×`
 function knobTarget(el) {
   const id = el.dataset.id;
   if (el.dataset.knob === 'lb') return buttonById(id);
-  if (el.dataset.knob === 'ch') return (S.show.chases || []).find((c) => c.id === id);
-  if (el.dataset.knob === 'ef') return (S.show.effects || []).find((c) => c.id === id);
+  if (el.dataset.knob === 'ch') return work('chases');
+  if (el.dataset.knob === 'ef') return work('effects');
   return null;
 }
+// A chase's or effect's own knob is one of its unsaved changes; a Live button's works in Perform too.
+const knobOpts = (el) => ({ render: false, ...(el.dataset.knob === 'lb' ? { perform: true } : { look: true }) });
 let knobMovedAt = 0;
 function setKnob(el, v) {
   const tmp = document.createElement('span');
@@ -2694,6 +2839,7 @@ function wireKnobs() {
     let v = drag.v0 * 2 ** ((drag.y - e.clientY) / (e.shiftKey ? 240 : 60));
     v = Math.max(SPEED_MIN, Math.min(SPEED_MAX, v));
     if (Math.abs(v - 1) < 0.04) v = 1; // a soft detent at 1x
+    drag.t = knobTarget(drag.el) || drag.t;
     drag.t.speed = Math.round(v * 100) / 100; drag.moved = true;
     setKnob(drag.el, drag.t.speed);
   });
@@ -2703,7 +2849,7 @@ function wireKnobs() {
     if (!d.moved) return;
     knobMovedAt = Date.now();
     const v = d.t.speed; d.t.speed = d.v0;
-    mutate(() => { d.t.speed = v; }, { render: false, perform: true });
+    mutate(() => { d.t.speed = v; }, knobOpts(d.el));
   });
   // click the knob's number to type a speed
   document.addEventListener('click', (e) => {
@@ -2711,14 +2857,14 @@ function wireKnobs() {
     const el = b.closest('.knob'); const t = knobTarget(el); if (!t) return;
     e.stopPropagation(); e.preventDefault();
     editNumber(b, { value: speedOf(t), min: SPEED_MIN, max: SPEED_MAX, step: 0.01, width: 58,
-      onSet: (v) => { mutate(() => { t.speed = Math.round(v * 100) / 100; }, { render: false, perform: true }); setKnob(el, t.speed); } });
+      onSet: (v) => { const to = knobTarget(el); if (!to) return; mutate(() => { to.speed = Math.round(v * 100) / 100; }, knobOpts(el)); setKnob(el, to.speed); } });
   }, true);
   document.addEventListener('dblclick', (e) => {
     if (e.target.closest('input.rv-edit')) return;
     const el = e.target.closest('.knob[data-knob]'); if (!el) return;
     const t = knobTarget(el); if (!t) return;
     e.stopPropagation();
-    mutate(() => { t.speed = 1; }, { render: false, perform: true });
+    mutate(() => { t.speed = 1; }, knobOpts(el));
     setKnob(el, 1);
   }, true);
 }
@@ -3038,9 +3184,8 @@ function renderPatch() {
       <label>Name <input id="fx-name" value="Par" /></label>
       <label>Type <select id="fx-profile">
         <option value="library" ${patchUi.profile === 'library' ? 'selected' : ''}>From the fixture library (real models)…</option>
-        <optgroup label="Generic">${Object.entries(PROFILES).filter(([k, p]) => k !== 'library' && !p.legacy).map(([k, p]) => `<option value="${k}" ${patchUi.profile === k ? 'selected' : ''}>${esc(p.name)}${k !== 'custom' ? ` (${p.channels.length}ch)` : ''}</option>`).join('')}</optgroup>
+        <optgroup label="Generic">${Object.entries(PROFILES).filter(([k, p]) => k !== 'library' && !p.legacy).map(([k, p]) => `<option value="${k}" ${patchUi.profile === k ? 'selected' : ''}>${k === 'custom' ? 'Another light: make a profile…' : `${esc(p.name)} (${p.channels.length}ch)`}</option>`).join('')}</optgroup>
       </select></label>
-      <label id="fx-custom-wrap" style="display:${patchUi.profile === 'custom' ? '' : 'none'}">Channels (comma separated) <input id="fx-custom" placeholder="Dimmer, Red, Green, Blue, Strobe" size="36" /></label>
       <label>How many <input id="fx-count" type="number" min="1" max="64" value="4" class="num" /></label>
       ${many ? `<label>Universe <select id="fx-univ">${uOpts(slot.universe)}</select></label>` : ''}
       <label>Start address <input id="fx-addr" type="number" min="1" max="512" value="${slot.address}" class="num" /></label>
@@ -3051,7 +3196,8 @@ function renderPatch() {
         <label>Search <input id="lib-q" placeholder="e.g. Chauvet SlimPAR, ADJ Mega, Martin MAC" size="34" value="${esc(patchUi.q)}" /></label>
         <label>Kind <select id="lib-cat"><option value="">Any</option>${['Color Changer', 'Moving Head', 'Dimmer', 'Strobe', 'Pixel Bar', 'Blinder', 'Effect', 'Scanner', 'Laser', 'Smoke', 'Hazer'].map((c) => `<option ${patchUi.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
         <span class="muted small" id="lib-count"></span>
-        <button id="lib-import" title="Open Fixture Library .json or QLC+ .qxf">Import fixture file…</button>
+        <button id="lib-new" title="Set up a light that isn't in the library, from its manual">New light profile…</button>
+        <button id="lib-import" title="A light profile exported from StageQ, an Open Fixture Library .json or a QLC+ .qxf">Import profile or fixture file…</button>
         <input type="file" id="lib-import-file" accept=".json,.qxf,application/json,text/xml" class="hidden" />
       </div>
       <div class="lib-row">
@@ -3080,6 +3226,7 @@ function renderPatch() {
     </table>
     ${renderChannelEditor()}`;
   if (patchUi.profile === 'library') renderLibResults();
+  renderNameEffects();
 }
 
 // Patch → "Copy looks from…": put this light in every look, chase and effect another one is in.
@@ -3139,39 +3286,293 @@ const patchUi = { profile: 'library', q: '', cat: '', key: '', mode: 0, edit: nu
 // Fixtures that are the same type as fx (same model/profile and channel list).
 const sameTypeAs = (fx) => S.show.fixtures.filter((f) => fixtureTypeName(f) === fixtureTypeName(fx) && fixtureChannels(f).join('|') === fixtureChannels(fx).join('|'));
 
-// Channel names and what each value range does, typed in from the fixture's manual.
+// ---- choosing a channel's name from a menu, so StageQ always understands it
+// `was` is the name it has now. A name that isn't in the menu shows under Other, just as it is.
+const NOT_NAMED = ' none', OTHER = ' other'; // no name in the menu starts with a space
+function nameMenu(was, i) {
+  const known = menuName(was), plain = isPlainName(was), other = !known && !plain;
+  return `<select class="ce-name" data-ch="${i}" aria-label="What channel ${i + 1} does">
+      <option value="${NOT_NAMED}" ${plain ? 'selected' : ''}>Not named (${esc(plain && String(was).trim() ? was : `Ch ${i + 1}`)})</option>
+      ${NAME_GROUPS.map(([g, names]) => `<optgroup label="${esc(g)}">${names.map((n) => `<option value="${esc(n)}" ${n === known ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join('')}
+      <option value="${OTHER}" ${other ? 'selected' : ''}>Other…</option>
+    </select><input class="ce-other ${other ? '' : 'hidden'}" data-ch="${i}" value="${esc(other ? was : '')}" placeholder="e.g. Pattern size" size="14" aria-label="Name of channel ${i + 1}" />
+    <div class="ce-note muted small ${other ? '' : 'hidden'}">${other ? esc(nameNote(was)) : ''}</div>`;
+}
+// The names chosen in the menus inside `el`. One nobody touched stays exactly as it was, spelling and all.
+function chosenNames(el, was) {
+  return $$('.ce-name', el).map((sel, i) => {
+    const old = was[i], typed = sel.parentElement.querySelector('.ce-other');
+    if (sel.value === NOT_NAMED) return old !== undefined && isPlainName(old) ? old : `Ch ${i + 1}`;
+    if (sel.value !== OTHER) return sel.value === menuName(old) ? old : sel.value;
+    const flat = (x) => String(x ?? '').replace(/[\r\n]/g, '').trim(); // as a text box shows it
+    if (old !== undefined && flat(typed.value) === flat(old)) return old;
+    return typed.value.trim() || `Ch ${i + 1}`;
+  });
+}
+// A menu or an Other box changed: show or hide the box and what StageQ makes of the name.
+function nameMenuChanged(t) {
+  const cell = t.parentElement, other = $('.ce-name', cell).value === OTHER, box = $('.ce-other', cell), note = $('.ce-note', cell);
+  box.classList.toggle('hidden', !other); note.classList.toggle('hidden', !other);
+  note.textContent = other ? nameNote(box.value) : '';
+  if (other && t !== box) box.focus();
+}
+
+// ---- light profiles: a light the person sets up from its manual, once, in one window
+// Value ranges: a row for each, and the next one appears by itself until the channel reaches 255.
+const OWN_WORDS = ' other';
+const rangeOption = (w, on) => `<option value="${esc(w)}" ${on ? 'selected' : ''}>${esc(HINTS[w] || w)}</option>`;
+const rangeRow = ({ from, to, label }) => `<div class="rg-row" ${to === '' ? '' : `data-was="${esc(JSON.stringify([from, to, label]))}"`}><input type="number" class="rg-from num" min="0" max="255" value="${from}" aria-label="From" /><span>to</span><input type="number" class="rg-to num" min="0" max="255" value="${to}" placeholder="end" aria-label="To" />
+  <select class="rg-what" aria-label="What it does"><option value="">What it does…</option>${label ? rangeOption(label, true) : ''}</select><input class="rg-own hidden" maxlength="120" placeholder="Type what it does" aria-label="What it does" />
+  <button type="button" class="link rg-del" aria-label="Remove this range">✕</button></div>`;
+function rangeBox(ranges, i) {
+  const rows = rowsOf(ranges), next = nextFrom(rows);
+  if (next !== null) rows.push({ from: next, to: '', label: '' });
+  return `<div class="ce-ranges" data-ch="${i}" role="group" aria-label="Value ranges of channel ${i + 1}">${rows.map(rangeRow).join('')}<div class="rg-says" role="status"></div></div>`;
+}
+const readRow = (el) => {
+  const n = (q) => { const b = $(q, el); return b.value.trim() === '' ? (b.validity.badInput ? NaN : '') : Number(b.value); };
+  const what = $('.rg-what', el).value;
+  const row = { from: n('.rg-from'), to: n('.rg-to'), label: what === OWN_WORDS ? $('.rg-own', el).value.trim() : what };
+  const was = el.dataset.was && JSON.parse(el.dataset.was);
+  if (was && was[0] === row.from && was[1] === row.to && String(was[2] ?? '') === row.label) row.kept = was;
+  return row;
+};
+const rowsIn = (box) => $$('.rg-row', box).map(readRow);
+const rangesIn = (el) => {
+  const ranges = {};
+  for (const box of $$('.ce-ranges', el)) { const r = rangesOf(rowsIn(box)); if (r.length) ranges[box.dataset.ch] = r; }
+  return ranges;
+};
+// Why the ranges in `el` can't be saved yet, or ''.
+const rangeProblem = (el) => {
+  for (const box of $$('.ce-ranges', el)) for (const x of rowsIn(box)) { const why = rowProblem(x); if (why) return `Channel ${Number(box.dataset.ch) + 1}, range from ${x.from}: ${why}.`; }
+  return '';
+};
+// All the words go in the menu when it's first used: a big light can have hundreds of ranges.
+function fillRangeMenu(sel) {
+  if (sel.dataset.full) return;
+  sel.dataset.full = '1';
+  const now = sel.value, tr = sel.closest('tr'), name = $('.ce-name', tr), words = rangeWords(name.value === OTHER ? $('.ce-other', tr).value : name.value);
+  const known = words.some(([, list]) => list.includes(now));
+  let picked = false;
+  const opt = (w) => { const on = w === now && !picked; picked ||= on; return rangeOption(w, on); };
+  sel.innerHTML = `<option value="">What it does…</option>${now && !known ? opt(now) : ''}${words.map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(opt).join('')}</optgroup>`).join('')}<option value="${OWN_WORDS}">Other…</option>`;
+}
+// A number or word changed, or a row went (`cut`: the number it started at): keep the rows joined up, one after
+// the other, and ask for the next one until 255.
+function rangesChanged(box, was = [], cut = null) {
+  const rows = $$('.rg-row', box);
+  rows.forEach((el, i) => { // a row that followed on from the one before still does
+    const before = i ? readRow(rows[i - 1]).to : null, had = i ? was[i - 1]?.to : undefined;
+    if (i && Number.isInteger(before) && (had === '' || readRow(el).from === had + 1) && before < 255) $('.rg-from', el).value = before + 1;
+  });
+  if (cut !== null && rows[cut.at]) $('.rg-from', rows[cut.at]).value = cut.from;
+  const blank = (x) => x && x.to === '' && !x.label;
+  let now = rowsIn(box);
+  while (now.length > 1 && blank(now.at(-1)) && nextFrom(now.slice(0, -1)) === null) { $$('.rg-row', box).at(-1).remove(); now = rowsIn(box); }
+  const next = nextFrom(now);
+  if (next !== null) $('.rg-says', box).insertAdjacentHTML('beforebegin', rangeRow({ from: next, to: '', label: '' }));
+  const bad = now.map(rowProblem);
+  $$('.rg-row', box).forEach((el, i) => $('.rg-to', el).classList.toggle('bad', !!bad[i]));
+  const why = now.findIndex((_, i) => bad[i]);
+  $('.rg-says', box).textContent = why >= 0 ? `From ${now[why].from}: ${bad[why]}.` : next ? `Goes up to ${next - 1} so far. Carry on until 255.` : '';
+  box._rows = rowsIn(box);
+}
+function wireRanges(el) {
+  const open = (e) => { if (e.target.classList.contains('rg-what')) fillRangeMenu(e.target); };
+  el.addEventListener('pointerdown', open); el.addEventListener('focusin', open);
+  el.addEventListener('beforeinput', (e) => { const b = e.target.closest('.ce-ranges'); if (b) b._rows = rowsIn(b); });
+  el.addEventListener('focusin', (e) => { const b = e.target.closest('.ce-ranges'); if (b) b._rows = rowsIn(b); });
+  el.addEventListener('input', (e) => { const b = e.target.closest('.ce-ranges'); if (b) rangesChanged(b, b._rows); });
+  el.addEventListener('change', (e) => {
+    const t = e.target, own = t.classList.contains('rg-what') && t.parentElement.querySelector('.rg-own');
+    if (!own) return;
+    own.classList.toggle('hidden', t.value !== OWN_WORDS);
+    if (t.value === OWN_WORDS) own.focus();
+    rangesChanged(t.closest('.ce-ranges'), t.closest('.ce-ranges')._rows);
+  });
+  el.addEventListener('click', (e) => {
+    if (!e.target.classList.contains('rg-del')) return;
+    const row = e.target.parentElement, box = row.parentElement, at = $$('.rg-row', box).indexOf(row), from = $('.rg-from', row).value;
+    row.remove();
+    if (!$('.rg-row', box)) $('.rg-says', box).insertAdjacentHTML('beforebegin', rangeRow({ from: 0, to: '', label: '' }));
+    rangesChanged(box, rowsIn(box), { at, from });
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+const channelRow = (name, i, ranges, dmx = '', end = '') => `<tr>
+        <td>${i + 1}</td>${dmx}
+        <td class="ce-cell">${nameMenu(name, i)}</td>
+        <td>${rangeBox(ranges, i)}</td>${end}
+      </tr>`;
+
+// Make or change a profile. onSaved gets the saved light and the mode that was showing.
+function openProfile(draft, at = 0, onSaved = () => {}) {
+  const dlg = document.createElement('dialog'), start = JSON.stringify(draft);
+  dlg.id = 'profile-dlg';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'pf-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="pf-title">${draft.k ? 'Change light profile' : 'New light profile'}</h3>
+    <div class="grid"><label>Brand <input id="pf-brand" maxlength="60" value="${esc(draft.brand)}" placeholder="Generic" /></label>
+      <label>Model <input id="pf-model" maxlength="60" value="${esc(draft.model)}" placeholder="e.g. LED Par 54x3" /></label></div>
+    <div class="pf-modes" id="pf-modes" role="group" aria-label="Channel modes"></div>
+    <div class="model-rows" id="pf-mode"></div>
+    <div id="pf-warn"></div>
+    <p class="small" id="pf-says" role="status"></p>
+    <div class="row-end"><button type="button" id="pf-cancel">Cancel</button> <button type="button" class="primary" id="pf-save">Save profile</button></div>
+  </form>`;
+  const mode = () => draft.modes[at], el = (q) => $(q, dlg);
+  const take = () => { // what's in the window, into the draft
+    draft.brand = el('#pf-brand').value; draft.model = el('#pf-model').value;
+    const m = mode();
+    m.n = el('#pf-mode-name').value;
+    m.c = chosenNames(el('#pf-mode'), m.c);
+    m.ranges = rangesIn(el('#pf-mode'));
+    if (el('#pf-type').value) m.type = el('#pf-type').value; else delete m.type;
+  };
+  const says = () => {
+    const why = draftProblem(userFixtures(), draft) || rangeProblem(dlg);
+    el('#pf-save').disabled = !!why;
+    el('#pf-says').textContent = why || (draft.k ? "Lights already in a show keep the channels they have. Only lights you add from now on use the changes." : 'Saved on this computer, for any show.');
+    el('#pf-warn').innerHTML = mode().c.every(isPlainName) ? '' : blackoutWarning({ profile: 'custom', channels: mode().c, ranges: mode().ranges, defaults: mode().d });
+    el('#pf-modes').innerHTML = `<span class="small">Channel modes</span>${draft.modes.map((m, i) => `<button type="button" data-pfm="${i}" class="${i === at ? 'on' : ''}" aria-pressed="${i === at}">${esc(modeName(m))}</button>`).join('')}<button type="button" class="link" id="pf-add-mode" title="Starts as a copy of the mode you're in">+ Add a mode</button>`;
+    const m = mode(), { sections, size } = sectionBlock(m.c), box = el('#pf-sections'), guess = guessedType(draft, m);
+    el('#pf-type').options[0].textContent = `Automatic (${SHAPES[guess]})`;
+    box.disabled = !size;
+    if (document.activeElement !== box) box.value = Math.max(1, sections);
+    el('#pf-sec-says').textContent = !sections ? 'For a light with sections, choose Red, Green and Blue for the first section, then type how many there are.'
+      : !size ? `${sections} section${sections === 1 ? '' : 's'}, from how often Red, Green and Blue repeat. Their channels aren't in even blocks, so add or remove them below.`
+        : sections > 1 && !m.layout && (m.type || guess) !== 'pixel' ? `The stage view only draws the ${sections} sections with the type ${SHAPES.pixel} or a beam layout.` : '';
+    const lay = el('#pf-layout');
+    if (lay.dataset.n !== String(sections)) { lay.dataset.n = sections; lay.innerHTML = sections > 1 ? layoutControls(m.layout, sections) : ''; }
+    el('#pf-mode-name').placeholder = `${mode().c.length}-channel`;
+  };
+  const render = () => {
+    const m = mode();
+    el('#pf-mode').innerHTML = `<div class="grid"><label>Name of this mode <input id="pf-mode-name" maxlength="60" value="${esc(m.n)}" /></label>
+        <label title="How it looks in the 2D and 3D stage views">Beam type <select id="pf-type"><option value="">Automatic</option>${Object.entries(SHAPES).map(([k, n]) => `<option value="${k}" ${m.type === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label title="Parts of the light that can each be another colour">Sections <input id="pf-sections" type="number" min="1" max="170" class="num" /></label>
+        ${draft.modes.length > 1 ? '<button type="button" class="link" id="pf-del-mode">Remove this mode</button>' : ''}</div>
+      <p class="muted small" id="pf-sec-says"></p>
+      <div id="pf-layout"></div>
+      <p class="muted small">Go down the channel table in the light's manual and choose what each channel does. Where one channel does different things across 0-255, fill in where each one ends and choose what it does. The next one appears until you reach 255. In Scenes &amp; FX it then gets a menu of them.</p>
+      <table class="patch ch-table"><thead><tr><th>Ch</th><th>What it does</th><th>Value ranges (optional)</th><th></th></tr></thead><tbody>
+      ${m.c.map((n, i) => channelRow(n, i, m.ranges[i], '', `<td>${m.c.length > 1 ? `<button type="button" class="link" data-pfd="${i}" aria-label="Remove channel ${i + 1}">Remove</button>` : ''}</td>`)).join('')}</tbody></table>
+      <p><button type="button" class="link" id="pf-add">+ Add a channel</button></p>`;
+    says();
+  };
+  wireRanges(dlg);
+  dlg.addEventListener('input', (e) => { if (e.target.classList.contains('ce-other')) nameMenuChanged(e.target); take(); says(); });
+  dlg.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.bl) {
+      take();
+      const m = mode(), layout = readLayout(m.layout, sectionBlock(m.c).sections, t);
+      if (layout) m.layout = layout; else delete m.layout;
+      delete el('#pf-layout').dataset.n; // draw it again
+      says(); el(`[data-bl="${t.dataset.bl}"]`)?.focus();
+    } else if (t.id === 'pf-sections') {
+      take();
+      const m = mode(), n = Math.max(1, Math.min(170, Math.round(Number(t.value)) || 1));
+      if (!setSections(m, n)) toast("That's more channels than a universe has", 'error');
+      else if (n > 1 && !m.type && guessedType(draft, m) !== 'pixel') m.type = 'pixel'; // the type that shows them
+      render(); el('#pf-sections').focus();
+    } else if (t.matches('.ce-name, .rg-what, #pf-type')) { if (t.classList.contains('ce-name')) nameMenuChanged(t); take(); says(); }
+  });
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); }); // Enter in a box doesn't save half a light
+  const close = () => { take(); if (JSON.stringify(draft) === start || confirm('Close without saving this light profile?')) dlg.close(); };
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  // The browser lets a page hold off Esc only once, and then closes the window by itself. So Esc is handled here every time.
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) close(); } });
+  dlg.addEventListener('click', async (e) => {
+    const t = e.target;
+    if (t.id === 'pf-cancel') close();
+    else if (t.dataset.pfm) { take(); at = Number(t.dataset.pfm); render(); el(`[data-pfm="${at}"]`).focus(); }
+    else if (t.id === 'pf-add-mode') { take(); draft.modes.push({ ...structuredClone(mode()), n: '' }); at = draft.modes.length - 1; render(); el('#pf-mode-name').focus(); }
+    else if (t.id === 'pf-del-mode') { draft.modes.splice(at, 1); at = Math.max(0, at - 1); render(); }
+    else if (t.id === 'pf-add') { take(); if (mode().c.length < 512) mode().c.push(`Ch ${mode().c.length + 1}`); render(); const last = $$('.ce-name', dlg).at(-1); last.focus(); last.scrollIntoView({ block: 'nearest' }); }
+    else if (t.dataset.pfd) { take(); dropChannel(mode(), Number(t.dataset.pfd)); render(); }
+    else if (t.id === 'pf-save') {
+      take();
+      if (draftProblem(userFixtures(), draft) || rangeProblem(dlg)) { says(); return; }
+      const r = saveDraft(userFixtures(), draft, `mine/${uid('light')}`);
+      t.disabled = true;
+      if (!(await storeUserFixtures(r.list))) { t.disabled = false; return; }
+      dlg.close();
+      onSaved(r.light, at);
+      toast(`Saved ${r.light.m} ${r.light.n} to your user profiles`);
+    }
+  });
+  dlg.addEventListener('close', () => dlg.remove(), { once: true });
+  document.body.append(dlg);
+  render();
+  dlg.showModal();
+  el(draft.model ? '#pf-mode .ce-name' : '#pf-brand').focus();
+}
+const newProfile = () => loadFixtureLib().then(() => openProfile(newDraft(), 0, pickProfile));
+function saveFile(name, text) { // asks where to put it
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Show a profile in the library list, ready to add.
+function pickProfile(light, mode = 0) {
+  Object.assign(patchUi, { profile: 'library', q: '', cat: '', key: light.k, mode });
+  renderPatch();
+}
+
+const blackoutWarning = (fx) => (outputChannels(fx).off.length ? '' : `<p class="small"><b>Blackout and Panic can't turn this one off</b>, because no channel is named as brightness or colour. If it's a light, choose <b>Dimmer</b> for its brightness channel, or <b>Red</b>, <b>Green</b> and <b>Blue</b> if it has none.</p>`);
+
+const editorTargets = (fx) => ($('#ce-all') && $('#ce-all').checked ? sameTypeAs(fx) : [fx]);
+// Under the channel editor: whether Blackout can turn the light off with these names, and what happens to
+// automation and chases that go by the old ones.
+function renderNameEffects() {
+  const fx = S.show.fixtures.find((f) => f.id === patchUi.edit), el = $('#ce-effects');
+  if (!fx || !el) return;
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), { follow, lost, gained } = followNames(S.show, editorTargets(fx).map((f) => f.id), names);
+  const n = (list, kind) => list.filter((x) => x.kind === kind).length;
+  const both = [n(follow, 'line') && plural(n(follow, 'line'), 'automation line'), n(follow, 'chase') && plural(n(follow, 'chase'), 'chase')].filter(Boolean).join(' and ');
+  el.innerHTML = [
+    blackoutWarning({ ...fx, ...namedAs(fx, names) }),
+    both ? `<p class="muted small">${both} will follow the new names.</p>` : '',
+    lost.length ? `<p class="small"><b>These go by the old names and will stop working on the channels you rename:</b> ${esc(listed(lost.map((x) => x.name)))}. Set them up again after you save.</p>` : '',
+    gained.length ? `<p class="small"><b>Because of the new names, these will also move channels they leave alone now:</b> ${esc(listed(gained.map((x) => x.name)))}.</p>` : '',
+  ].join('');
+}
+
+// Channel names, and what each value range does, typed in from the fixture's manual.
 function renderChannelEditor() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
   if (!fx) return '';
   const same = sameTypeAs(fx);
   return `<div class="panel ch-editor" id="ch-editor">
     <h3>Channels: ${esc(fx.name)} <span class="muted small">${esc(fixtureTypeName(fx))}</span></h3>
-    <p class="muted small">Name each channel. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), type the ranges from the manual, one per line: <code>0-10 Off</code>, <code>11-255 Strobe slow to fast</code>. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
+    <p class="muted small">Choose what each channel does. StageQ uses the names under Brightness and Colour for the colour wheel, effects, Blackout and the GM. For anything that isn't in the menu, such as a laser pattern, choose <b>Other…</b> and type a name. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), fill in where each range in the manual ends and choose what it does. The next one appears until you reach 255. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
     <table class="patch ch-table"><thead><tr><th>Ch</th><th>DMX</th><th>Name</th><th>Value ranges (optional)</th></tr></thead><tbody>
-      ${fixtureChannels(fx).map((n, i) => `<tr>
-        <td>${i + 1}</td><td class="muted">${fx.address + i}</td>
-        <td><input class="ce-name" data-ch="${i}" value="${esc(n)}" size="14" /></td>
-        <td><textarea class="ce-ranges" data-ch="${i}" rows="${Math.min(8, Math.max(2, (channelRanges(fx, i) || []).length + 1))}" cols="44" placeholder="e.g. 0-10 Off&#10;11-255 Strobe slow to fast">${esc(formatRanges(channelRanges(fx, i)))}</textarea></td>
-      </tr>`).join('')}
+      ${fixtureChannels(fx).map((n, i) => channelRow(n, i, channelRanges(fx, i), `<td class="muted">${fx.address + i}</td>`)).join('')}
     </tbody></table>
     <p><button class="link" id="ce-addch">+ Add a channel</button></p>
+    <div id="ce-effects" role="status"></div>
     <p>${same.length > 1 ? `<label><input type="checkbox" id="ce-all" checked /> Apply to all ${same.length} fixtures of this type</label> ` : ''}
-      <button id="ce-save" class="primary">Save channels</button> <button id="ce-cancel">Close</button></p>
+      <button id="ce-save" class="primary">Save channels</button> <button id="ce-profile" title="Keep this light on this computer, to add it again in any show">Save as a user profile…</button> <button id="ce-cancel">Close</button></p>
   </div>`;
 }
 
 function saveChannelEditor() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
   if (!fx) return;
-  const names = $$('#ch-editor .ce-name').map((i) => i.value.trim() || `Ch ${Number(i.dataset.ch) + 1}`);
-  const ranges = {};
-  $$('#ch-editor .ce-ranges').forEach((t) => { const r = parseRanges(t.value); if (r.length) ranges[t.dataset.ch] = r; });
-  const targets = $('#ce-all') && $('#ce-all').checked ? sameTypeAs(fx) : [fx];
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx));
+  const wrong = rangeProblem($('#ch-editor'));
+  if (wrong) { toast(wrong, 'error'); return; }
+  const ranges = rangesIn($('#ch-editor'));
+  const targets = editorTargets(fx);
   mutate(() => {
+    for (const x of followNames(S.show, targets.map((f) => f.id), names).follow) Object.assign(x.on, x.set);
     for (const f of targets) {
-      const renamed = names.join('|') !== fixtureChannels(f).join('|');
-      if (renamed && f.profile !== 'library') f.profile = 'custom';
-      if (renamed || f.profile === 'custom' || f.profile === 'library') f.channels = [...names];
+      Object.assign(f, namedAs(f, names));
       f.ranges = JSON.parse(JSON.stringify(ranges));
       if (!Object.keys(f.ranges).length) delete f.ranges;
     }
@@ -3180,15 +3581,18 @@ function saveChannelEditor() {
   S.sceneCache.clear();
   renderPatch();
 }
-let fixtureLib = null;
+let fixtureLib = null; // the person's own profiles, then the built-in ones
+let userLights = [], damagedLights = [];
 async function loadFixtureLib() {
   if (fixtureLib) return fixtureLib;
-  const mod = await import('./fixtures/library.json', { with: { type: 'json' } });
-  fixtureLib = [...userFixtures(), ...mod.default.fixtures];
+  const [mod] = await Promise.all([import('./fixtures/library.json', { with: { type: 'json' } }), loadUserFixtures()]);
+  if (fixtureLib) return fixtureLib; // asked for twice at once
+  fixtureLib = [...userLights, ...mod.default.fixtures];
   // Fixtures patched before the library had value ranges: fill them in.
   for (const fx of S.show.fixtures) {
     if (fx.profile !== 'library' || !fx.model) continue;
     const f = fixtureLib.find((x) => x.k === fx.model.key);
+    if (userLights.includes(f)) continue; // it got all its profile had when it was added, and the profile may have changed since
     if (f && f.pt && !fx.pt) fx.pt = [...f.pt];
     if (f && f.ba && !fx.beamDeg) fx.beamDeg = f.ba;
     if (fx.ranges) continue;
@@ -3197,18 +3601,47 @@ async function loadFixtureLib() {
   }
   return fixtureLib;
 }
-// Fixture files the person imported (OFL .json / QLC+ .qxf), kept on this computer.
-function userFixtures() {
-  try { const a = JSON.parse(localStorage.getItem('msp-user-fixtures') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+// User profiles: lights the person made or imported, kept on this computer apart from the app, so updates
+// leave them alone (src/user-profiles.js; the tablet app keeps them in the browser's storage). Up to 1.15.0
+// they were in the browser's storage everywhere: those are copied over the first time.
+const userFixtures = () => userLights;
+const isUserLight = (f) => userLights.includes(f);
+let userLoading = null;
+function loadUserFixtures() {
+  return (userLoading ||= (async () => {
+    const before = () => { try { const a = JSON.parse(localStorage.getItem('msp-user-fixtures') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+    let all = null;
+    if (window.msp.loadProfiles) {
+      const r = await window.msp.loadProfiles().catch(() => ({ lights: [], unreadable: true }));
+      all = r.lights;
+      if (r.damaged) toast(`Your user profiles file is damaged. StageQ kept a copy (${r.damaged}) and started a new one.`, 'error');
+      else if (r.unreadable) toast("Your user profiles can't be read right now. They aren't lost: close StageQ and open it again.", 'error');
+    }
+    const move = !all && window.msp.loadProfiles;
+    all = all || before();
+    userLights = all.filter(isLight); damagedLights = all.filter((f) => !isLight(f));
+    if (move && all.length) await window.msp.saveProfiles(all).catch(() => {}); // the old copy stays where it was
+  })());
 }
+async function storeUserFixtures(list) {
+  try {
+    if (window.msp.saveProfiles) await window.msp.saveProfiles([...list, ...damagedLights]);
+    else localStorage.setItem('msp-user-fixtures', JSON.stringify([...list, ...damagedLights]));
+  } catch (e) { toast(`Couldn't save your user profiles: ${String(e.message || e).replace(/^Error invoking.*?Error: /, '')}`, 'error'); return false; }
+  if (fixtureLib) fixtureLib = [...list, ...fixtureLib.filter((f) => !isUserLight(f))];
+  userLights = list;
+  return true;
+}
+// Read a light profile or another program's fixture file. Null when the person keeps the one they have.
 async function importFixtureText(name, text) {
-  const f = importFixtureFile(name, text);
+  const f = readProfileFile(text, `mine/${uid('light')}`) || importFixtureFile(name, text);
+  if (!isLight(f) || f.modes.some((m) => m.c.length > 512)) throw new Error("StageQ can't use the light in it");
   for (const m of f.modes) if (m.d) m.d = Object.fromEntries(Object.entries(m.d).map(([i, v]) => [i, Number(v) || 0]));
-  const mine = userFixtures().filter((x) => x.k !== f.k);
-  mine.unshift(f);
-  localStorage.setItem('msp-user-fixtures', JSON.stringify(mine));
   await loadFixtureLib();
-  fixtureLib = [f, ...fixtureLib.filter((x) => x.k !== f.k)];
+  const had = userFixtures().find((x) => x.k === f.k) || findMine(userFixtures(), { brand: f.m, model: f.n });
+  if (had && !confirm(`You already have ${had.m} ${had.n} in your user profiles. Replace it with the one in this file? Lights already in a show stay as they are.`)) return null;
+  if (had) f.k = had.k;
+  if (!(await storeUserFixtures([f, ...userFixtures().filter((x) => x.k !== f.k)]))) throw new Error("it couldn't be saved");
   patchUi.profile = 'library'; patchUi.q = ''; patchUi.cat = ''; patchUi.key = f.k; patchUi.mode = 0;
   return f;
 }
@@ -3218,11 +3651,13 @@ async function renderLibResults() {
   const sel = $('#lib-results'); if (!sel) return;
   const lib = await loadFixtureLib();
   const words = patchUi.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = lib.filter((f) => (!patchUi.cat || f.cat.includes(patchUi.cat))
+  const hits = lib.filter((f) => (!patchUi.cat || f.cat.includes(patchUi.cat) || (isUserLight(f) && !f.cat.length))
     && words.every((w) => `${f.m} ${f.n}`.toLowerCase().includes(w)));
   $('#lib-count').textContent = `${hits.length} of ${lib.length} fixtures`;
-  sel.innerHTML = hits.map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
-  if (!hits.some((f) => f.k === patchUi.key)) { patchUi.key = hits[0] ? hits[0].k : ''; patchUi.mode = 0; if (sel.options[0]) sel.options[0].selected = true; }
+  if (!hits.some((f) => f.k === patchUi.key)) { patchUi.key = hits[0] ? hits[0].k : ''; patchUi.mode = 0; }
+  const own = hits.filter(isUserLight), opts = (list) => list.map((f) => `<option value="${esc(f.k)}" ${f.k === patchUi.key ? 'selected' : ''}>${esc(f.m)} · ${esc(f.n)}</option>`).join('');
+  sel.innerHTML = `${own.length || !words.length ? `<optgroup label="User profiles">${opts(own) || '<option disabled>None yet. New light profile… makes one.</option>'}</optgroup>` : ''}
+    ${hits.length > own.length ? `<optgroup label="Built-in library">${opts(hits.slice(own.length))}</optgroup>` : ''}`;
   renderLibDetail();
 }
 
@@ -3234,7 +3669,8 @@ function renderLibDetail() {
   el.innerHTML = `<b class="lib-name">${esc(f.m)} ${esc(f.n)}</b>
     <label>Mode <select id="lib-mode">${f.modes.map((x, i) => `<option value="${i}" ${i === patchUi.mode ? 'selected' : ''}>${esc(x.n || x.s)} (${x.c.length}ch)</option>`).join('')}</select></label>
     <ol class="lib-chs">${m.c.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>
-    <span>Check the mode matches the one set on the fixture itself.</span>`;
+    <span>Check the mode matches the one set on the fixture itself.</span>
+    ${isUserLight(f) ? '<p id="lib-own"><button data-act="pf-edit">Change…</button> <button data-act="pf-copy" title="Make another profile that starts as this one">Copy…</button> <button data-act="pf-export" title="A file to import on another computer">Export…</button> <button data-act="pf-remove" class="link">Remove</button></p>' : ''}`;
   if ($('#fx-name') && !$('#fx-name').dataset.touched) $('#fx-name').value = f.n.replace(/\s*\(.*\)$/, '');
   if ($('#fx-addr') && !$('#fx-addr').dataset.touched) suggestSlot(m.c.length);
 }
@@ -3243,7 +3679,7 @@ function renderLibDetail() {
 function newFootprint() {
   const k = $('#fx-profile').value;
   if (k === 'library') return selectedLibMode()?.m.c.length || 4;
-  return k === 'custom' ? $('#fx-custom').value.split(',').filter((x) => x.trim()).length || 1 : PROFILES[k].channels.length;
+  return PROFILES[k].channels.length || 1;
 }
 // Fill in the first free address for a new fixture: in universe `u` if given, else wherever there's room.
 function suggestSlot(footprint, u) {
@@ -4284,6 +4720,12 @@ function stepRig(show, other, back) {
   markSwap(other, n);
   const outs = (s) => JSON.stringify([s.settings.output, s.settings.moreOutputs || []]);
   const moved = outs(show) !== outs(S.show);
+  if (held?.stay) { // the lights weren't replaced, so what's on stays on; Live buttons that had gone come back
+    if (!back) rigSwaps.set(n, { layers: new Map(S.layers), stay: true });
+    else if (!S.layers.size && held.layers.size) { S.layers = new Map(held.layers); markLiveDirty(); }
+    if (moved && prefs.autoConnect) setTimeout(() => connectOutput());
+    return show;
+  }
   // The lights still come from `src`: it's running, or it's over and its last look holds.
   const from = (src) => !!src && (S.lightSource === src || S.lightSource.was === src);
   if (!back) { if (!held || !from(held.left)) rigSwaps.set(n, clearOldLights({ playing: true })); } // Undo left them to a cue: so does Redo
@@ -4302,7 +4744,7 @@ function stepRig(show, other, back) {
 function loadShowData(data, filePath) {
   if (!data || data.format !== 'msp-show') { toast('Not an MSP StageQ show file', 'error'); return; }
   data = tidyShow(data);
-  $('#copy-looks')?.close(''); // it's about the show that was open
+  for (const d of $$('#copy-looks, #tpl-parts')) d.close(''); // about the show that was open
   stopAll(0);
   const base = newShow();
   S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: cleanStage(data.stage), settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
@@ -4311,6 +4753,7 @@ function loadShowData(data, filePath) {
   layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
   S.filePath = filePath || null;
   S.dirty = false;
+  S.draft = null;
   S.undo = []; S.redo = [];
   S.selectedCueId = cues()[0]?.id || null;
   S.selectedSceneId = S.show.scenes[0]?.id || null;
@@ -4524,6 +4967,7 @@ function wireStartScreen() {
 
 async function saveShow(saveAs) {
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then save.', 'error'); return false; }
+  if (!(await settleLook())) return false;
   const firstSave = saveAs || !S.filePath;
   if (firstSave && !IS_WEB) {
     const n = new Set(cues().filter((c) => c.type === 'audio' && c.file).map((c) => c.file)).size;
@@ -4573,6 +5017,7 @@ function applyAudioMoves(map) {
 async function saveLightingTemplate() {
   if (!window.msp.saveRig) return;
   if (!S.show.fixtures.length) { toast('Patch some fixtures first: a lighting template saves your rig and looks', 'error'); return; }
+  if (!(await settleLook())) return;
   const name = S.filePath ? `${stripExt(basename(S.filePath))} lighting` : 'Lighting';
   const tpl = makeTemplate(S.show, { name, appVersion: window.msp.version });
   let r;
@@ -4604,7 +5049,7 @@ async function openPlot(data, name, intoNewShow, sent, keep = null) {
       const spread = plan.counts.added ? S.show.effects.filter((e) => !(e.fixtures || []).length).length : 0; // effects with no lights picked run on all of them
       const detail = [`It brings ${describePlot(plan.show, plan.counts)}.`, '', ...describeLights(plan.counts), "Trusses and stage size change to the plot's.",
         ...(spread ? [`${spread} effect${spread === 1 ? ' runs' : 's run'} on all lights, so ${spread === 1 ? 'it' : 'they'} will spread over the new ones too and look different. To prevent that, choose the lights for ${spread === 1 ? 'it' : 'them'} on the Scenes & FX page first.`] : []), '', 'Cues, songs, scenes, chases, effects, automation and the Live page stay as they are. You can undo this with Undo (Cmd/Ctrl+Z).'].join('\n');
-      if (!(await window.msp.confirmRigReplace(title, '', detail))) return false;
+      if (!(await window.msp.confirmRigReplace(title, detail))) return false;
     }
     await bar.step("Looking up the lights' models");
     const lib = await loadFixtureLib();
@@ -4765,6 +5210,40 @@ function showBriefing(title, counts, b) {
 // The only mode with this many channels, or none.
 const suggestMode = (f, n) => { const fits = (f?.modes || []).map((m, i) => (m.c.length === n ? i : -1)).filter((i) => i >= 0); return fits.length === 1 ? fits[0] : -1; };
 
+// Loading a template into the open show: choose which of its parts to bring in. Returns { lights: true, ... }, or null to stop.
+async function pickTemplateParts(name, tpl) {
+  const show = S.show, list = templateParts(show, tpl), dlg = document.createElement('dialog');
+  if (!list.length) { toast('This lighting template is empty.', 'error'); return null; }
+  dlg.id = 'tpl-parts';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'tpl-parts-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="tpl-parts-title">Load ${esc(name)} into this show</h3>
+    <p class="muted small">Tick what to bring in. Anything you leave out stays as it is. Cues, songs and MIDI pads never change.</p>
+    <div class="model-rows">${list.map((p) => `<label class="tpl-part"><input type="checkbox" data-part="${p.id}" ${p.on ? 'checked' : ''} aria-describedby="tpl-${p.id}" /> <span><b>${esc(p.title)}</b><span class="muted small" id="tpl-${p.id}">${esc(p.text)}</span></span></label>`).join('')}
+      <div id="tpl-notes" role="status"></div></div>
+    <p class="muted small">One Undo takes it all back.</p>
+    <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="load" class="primary" id="tpl-go">Load</button></div>
+  </form>`;
+  const picked = () => Object.fromEntries($$('[data-part]', dlg).filter((x) => x.checked).map((x) => [x.dataset.part, true]));
+  const says = () => {
+    const parts = picked(), notes = templateNotes(show, tpl, parts);
+    $('#tpl-notes', dlg).innerHTML = notes.length ? `<b>Check these</b><ul>${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+    $('#tpl-go', dlg).disabled = !Object.keys(parts).length;
+  };
+  dlg.addEventListener('change', says);
+  says();
+  document.body.append(dlg);
+  dlg.showModal();
+  await new Promise((done) => dlg.addEventListener('close', done, { once: true }));
+  const parts = picked();
+  dlg.remove();
+  if (dlg.returnValue !== 'load') return null;
+  if (S.performing) { lockedToast(); return null; }
+  if (S.show !== show) { toast('The show changed, so nothing was loaded. Load the template again.', 'error'); return null; } // Undo, or another show
+  return parts;
+}
+
 async function loadLightingTemplate(...how) {
   const was = S.show;
   try { return await readLightingFile(...how); } catch (e) { // a damaged file nothing above it noticed
@@ -4776,6 +5255,7 @@ async function loadLightingTemplate(...how) {
 async function readLightingFile(intoNewShow = false, plotWanted = false) {
   if (!window.msp.openRig) return;
   if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first.', 'error'); return; }
+  if (!(await settleLook())) return false;
   const keep = intoNewShow ? await askRealLights(false) : null;
   if (keep === false || (intoNewShow && !(await confirmDiscard()))) return false;
   const r = await window.msp.openRig(plotWanted);
@@ -4786,29 +5266,30 @@ async function readLightingFile(intoNewShow = false, plotWanted = false) {
   r.data = tidyShow(r.data);
   const name = stripExt(basename(r.path));
   if (isPlot(r.data)) return openPlot(r.data, name, intoNewShow, sent, keep);
-  const preview = applyTemplate(newShow(), r.data).counts;
-  if (!intoNewShow && hasLighting(S.show) && !(await window.msp.confirmRigReplace(name, describeTemplate(preview)))) return false;
+  const parts = intoNewShow ? null : await pickTemplateParts(name, r.data), all = !parts;
+  if (!intoNewShow && !parts) return false;
   if (intoNewShow) loadShowData(withOutputs(newShow(), keep), null);
-  const { show, counts } = applyTemplate(S.show, r.data);
+  const { show, counts } = applyTemplate(S.show, r.data, parts);
   let held;
   mutate(() => {
     const base = newShow();
-    S.show = { ...show, live: { ...base.live, ...show.live }, stage: cleanStage(show.stage) };
+    S.show = { ...show, live: { ...base.live, ...show.live }, stage: cleanStage(show.stage), settings: { ...show.settings, moreOutputs: moreOutputsFrom(show.settings) } };
     layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
-    S.selectedFixtures.clear();
+    if (all || parts.lights) S.selectedFixtures.clear();
     if (!S.show.scenes.some((x) => x.id === S.selectedSceneId)) S.selectedSceneId = S.show.scenes[0]?.id || null;
     if (!S.show.chases.some((x) => x.id === S.selectedChaseId)) S.selectedChaseId = S.show.chases[0]?.id || null;
     if (!S.show.effects.some((x) => x.id === S.selectedEffectId)) S.selectedEffectId = S.show.effects[0]?.id || null;
-    S.selectedButtonId = null;
-    held = clearOldLights({ playing: true });
+    if (all || parts.live) S.selectedButtonId = null;
+    held = all || parts.lights ? clearOldLights({ playing: true }) : { layers: new Map(S.layers), stay: true }; // other lights: the look that is on isn't theirs
   }, { noUndo: intoNewShow });
   if (intoNewShow) { S.undo = []; S.redo = []; } else { rigSwaps.set(++rigSwapSeq, held); markSwap(S.undo, rigSwapSeq); }
-  if (hasOutput(r.data) && prefs.autoConnect) connectOutput();
-  toast(`Loaded lighting template ${name}: ${describeTemplate(counts)}`);
+  if (hasOutput(r.data) && (all || parts.output) && prefs.autoConnect) connectOutput();
+  toast(`Loaded ${all ? `lighting template ${name}: ${describeTemplate(counts)}` : `from lighting template ${name}: ${describeLoaded(counts, parts)}`}`);
   return true;
 }
 
 async function confirmDiscard() {
+  if (!(await settleLook())) return false;
   if (!S.dirty) return true;
   const r = await window.msp.confirmDiscard();
   if (r === 'save') return saveShow(false);
@@ -4817,7 +5298,8 @@ async function confirmDiscard() {
 
 async function onMenu(cmd) {
   if (S.performing && PERFORM_BLOCKED_MENU.has(cmd)) { lockedToast(); return; }
-  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#copy-looks') ? 'Finish copying looks first.' : 'Finish opening the plot first.'); return; }
+  if ($('#look-ask') && ['save', 'save-as', 'save-rig', 'request-close', 'settings', 'shortcuts'].includes(cmd)) { toast('Choose what to do with your unsaved changes first.'); return; }
+  if ($('.plot-dlg') && ['new', 'open', 'open-demo', 'load-rig', 'open-plot', 'new-from-rig', 'restore-backup', 'test-stageq'].includes(cmd)) { toast($('#look-ask') ? 'Choose what to do with your unsaved changes first.' : $('#tpl-parts') ? 'Finish loading the lighting template first.' : $('#copy-looks') ? 'Finish copying looks first.' : $('#profile-dlg') ? 'Finish the light profile first.' : 'Finish opening the plot first.'); return; }
   if (cmd === 'new') startNewShow();
   else if (cmd === 'open') openShowDialog();
   else if (cmd === 'start-screen') { if (startScreen) startScreen.show(); }
@@ -4841,7 +5323,7 @@ async function onMenu(cmd) {
     if (S.runs.size && prefs.confirmQuit && !confirm('Audio is still playing. Quit MSP StageQ anyway?')) return;
     if (await confirmDiscard()) {
       // Closing without saving: don't offer those changes back as a "recovery" next time.
-      if (S.dirty) { try { localStorage.setItem('msp-autosave', JSON.stringify({ show: null, filePath: S.filePath, dirty: false, time: Date.now() })); } catch { /* */ } }
+      if (S.dirty || autosavedLook) { try { localStorage.setItem('msp-autosave', JSON.stringify({ show: null, filePath: S.filePath, dirty: false, time: Date.now() })); } catch { /* */ } }
       window.msp.forceClose();
     }
   }
@@ -5083,6 +5565,7 @@ function wireEvents() {
 
   $$('#tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => {
     if (S.performing && !PERFORM_TABS.has(b.dataset.tab)) { lockedToast(); return; }
+    if (b.dataset.tab !== 'scenes' && asksFirst(() => b.click())) return;
     $$('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     $$('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${b.dataset.tab}`));
     if (b.dataset.tab === 'scenes') { if (!S.selectedSceneId && S.show.scenes[0]) S.selectedSceneId = S.show.scenes[0].id; renderScenes(); }
@@ -5333,6 +5816,7 @@ function wireEvents() {
   // scenes
   $('#looks-mode').addEventListener('click', (e) => {
     const m = e.target.dataset.mode; if (!m) return;
+    if (m !== S.looksMode && asksFirst(() => e.target.click())) return;
     S.looksMode = m;
     if (m === 'chases' && !S.selectedChaseId && S.show.chases[0]) S.selectedChaseId = S.show.chases[0].id;
     if (m === 'effects' && !S.selectedEffectId && S.show.effects[0]) S.selectedEffectId = S.show.effects[0].id;
@@ -5341,7 +5825,9 @@ function wireEvents() {
   });
   $('#looks-preset').addEventListener('change', (e) => {
     const key = e.target.value; e.target.value = '';
-    if (!key) return;
+    if (key && !asksFirst(() => addPreset(key))) addPreset(key);
+  });
+  const addPreset = (key) => {
     if (S.looksMode === 'chases') {
       const ch = buildChasePreset(key, { fixtures: S.show.fixtures, uid, bpm: liveBpm() });
       if (!ch) { toast(S.show.fixtures.length ? 'None of the patched lights can do that chase' : 'Patch some lights first: chase presets are made for your rig', 'error'); return; }
@@ -5360,8 +5846,10 @@ function wireEvents() {
       toast(`Added "${ef.name}"`);
     }
     renderScenes();
-  });
+  };
   $('#scene-new').addEventListener('click', () => {
+    // Save as new has already made one
+    if (asksFirst((done) => { if (done !== 'new') $('#scene-new').click(); })) return;
     if (S.looksMode !== 'scenes') { looksNew(); return; }
     // a new look starts as a copy of the selected one, ready to change (Clear look empties it)
     const from = S.show.scenes.find((s) => s.id === S.selectedSceneId);
@@ -5373,6 +5861,7 @@ function wireEvents() {
     renderScenes();
   });
   $('#scene-dup').addEventListener('click', () => {
+    if (asksFirst((done) => { if (done !== 'new') $('#scene-dup').click(); })) return;
     if (S.looksMode !== 'scenes') { looksDup(); return; }
     const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
     mutate(() => {
@@ -5389,6 +5878,7 @@ function wireEvents() {
     mutate(() => {
       const i = S.show.scenes.indexOf(sc);
       S.show.scenes.splice(i, 1);
+      S.draft = null; // Undo brings both back
       S.selectedSceneId = (S.show.scenes[i] || S.show.scenes[i - 1] || {}).id || null;
     });
     renderScenes();
@@ -5405,35 +5895,33 @@ function wireEvents() {
     renderScenes();
   });
   makeSortable($('#scene-editor'), '.chase-step', (from, to) => {
-    const ch = S.looksMode === 'chases' && (S.show.chases || []).find((c) => c.id === S.selectedChaseId); if (!ch) return;
-    mutate(() => moveItem(ch.steps, from, to), { render: false });
+    const ch = S.looksMode === 'chases' && work('chases'); if (!ch) return;
+    mutate(() => moveItem(ch.steps, from, to), { render: false, look: true });
     renderChaseList(); renderChaseEditor();
   }, { enabled: () => S.looksMode === 'chases' });
   makeSortable($('#scene-editor'), '.chg-row', (from, to) => {
-    const ch = selectedChase(); if (!isLightChase(ch)) return;
-    mutate(() => { const l = [...ch.lights]; moveItem(l, from, to); setLights(ch, l); }, { render: false });
+    const ch = work('chases'); if (!isLightChase(ch)) return;
+    mutate(() => { const l = [...ch.lights]; moveItem(l, from, to); setLights(ch, l, S.show.fixtures); }, { render: false, look: true });
     renderChaseEditor();
   }, { enabled: () => S.looksMode === 'chases' });
   $('#scene-editor').addEventListener('pointerdown', chasePaintStart);
   $('#scene-list').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-id]'); if (!li) return;
-    if (S.looksMode === 'chases') S.selectedChaseId = li.dataset.id;
-    else if (S.looksMode === 'effects') S.selectedEffectId = li.dataset.id;
-    else S.selectedSceneId = li.dataset.id;
-    S.editorStart = performance.now() / 1000;
-    renderScenes();
+    const id = li.dataset.id;
+    const { selected } = KINDS[S.looksMode];
+    const open = () => { S[selected] = id; S.editorStart = performance.now() / 1000; renderScenes(); };
+    if (id === S[selected] || !asksFirst(open)) open();
   });
 
   const ed = $('#scene-editor');
-  let faderUndoPushed = false;
   let padDrag = null;
   const padSet = (e) => {
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc || !padDrag) return;
+    const sc = workLook(); if (!sc || !padDrag) return;
     const r = padDrag.pad.getBoundingClientRect();
     const pan = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
     const tilt = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
     for (const t of sceneMovers(padDrag.fx)) setScenePanTilt(sc, t, pan, tilt);
-    S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+    markLookEdit(); refreshFaderLabels(sc);
   };
   ed.addEventListener('pointerdown', (e) => {
     const pad = e.target.closest('.pos-pad'); if (!pad || S.looksMode !== 'scenes') return;
@@ -5448,19 +5936,19 @@ function wireEvents() {
   ed.addEventListener('pointerup', () => { if (padDrag) { padDrag = null; renderSceneEditor(); } });
   ed.addEventListener('dblclick', (e) => {
     const pad = e.target.closest('.pos-pad'); if (!pad) return;
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); const fx = S.show.fixtures.find((f) => f.id === pad.dataset.fx);
+    const sc = workLook(); const fx = S.show.fixtures.find((f) => f.id === pad.dataset.fx);
     if (!sc || !fx) return;
-    mutate(() => { for (const t of sceneMovers(fx)) setScenePanTilt(sc, t, 0.5, 0.5); }, { render: false });
+    mutate(() => { for (const t of sceneMovers(fx)) setScenePanTilt(sc, t, 0.5, 0.5); }, { render: false, look: true });
     renderSceneEditor();
   });
   // colour wheel: drag to colour the ticked fixtures
   let wheelDrag = null;
   const wheelSet = (e) => {
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc || !wheelDrag) return;
+    const sc = workLook(); if (!sc || !wheelDrag) return;
     const r = wheelDrag.getBoundingClientRect();
     const { h, s } = pointToHs(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
     colourTicked(sc, hsToRgb(h, s), { keepLevel: true });
-    S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+    markLookEdit(); refreshFaderLabels(sc);
   };
   ed.addEventListener('pointerdown', (e) => {
     const wheel = e.target.closest('.cw-wheel'); if (!wheel || e.button || S.looksMode !== 'scenes') return;
@@ -5475,14 +5963,14 @@ function wireEvents() {
   for (const end of ['pointerup', 'pointercancel']) ed.addEventListener(end, () => { wheelDrag = null; });
   // the picker's R, G, B and hex boxes
   const typeColour = (sc, rgb) => {
-    mutate(() => colourTicked(sc, rgb), { render: false });
-    S.sceneCache.clear(); refreshFaderLabels(sc);
+    mutate(() => colourTicked(sc, rgb), { render: false, look: true });
+    refreshFaderLabels(sc);
   };
   const rgbBoxes = () => $$('.cw-rgb', ed).map((b) => Math.max(0, Math.min(255, Math.round(Number(b.value)) || 0)));
   ed.addEventListener('keydown', (e) => {
     const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
     if (!by || !e.target.classList.contains('cw-rgb') || e.metaKey || e.ctrlKey || e.altKey) return;
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     e.preventDefault(); e.stopPropagation();
     const rgb = rgbBoxes(), i = Number(e.target.dataset.c);
     rgb[i] = Math.max(0, Math.min(255, rgb[i] + by * (e.shiftKey ? 10 : 1)));
@@ -5491,13 +5979,13 @@ function wireEvents() {
   ed.addEventListener('keydown', (e) => {
     const step = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
     if (!step || !e.target.classList.contains('cw-wheel') || e.metaKey || e.ctrlKey || e.altKey) return;
-    const sc = S.show.scenes.find((x) => x.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     e.preventDefault(); e.stopPropagation();
     const c = wheelColour(sc, tickedFixtures());
     const at = c && c.level ? rgbToHs(c.rgb) : { h: 0, s: 0 };
     const rgb = hsToRgb((at.h + step[0] + 360) % 360, Math.max(0, Math.min(1, at.s + step[1])));
-    mutate(() => colourTicked(sc, rgb, { keepLevel: true }), { render: false });
-    S.sceneCache.clear(); refreshFaderLabels(sc);
+    mutate(() => colourTicked(sc, rgb, { keepLevel: true }), { render: false, look: true });
+    refreshFaderLabels(sc);
   });
   // say which fixture + parameter the fader you're on changes
   const showParam = (e) => {
@@ -5513,14 +6001,14 @@ function wireEvents() {
   ed.addEventListener('pointerdown', showParam);
   ed.addEventListener('input', (e) => {
     if (S.looksMode !== 'scenes') { onChaseEffectInput(e); return; }
-    const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     const t = e.target;
     const card = t.closest('.fx-card');
     if (t.type === 'range' && card && t.dataset.ch !== undefined) {
       const fx = S.show.fixtures.find((f) => f.id === card.dataset.fx);
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       setSceneChannel(sc, fx, Number(t.dataset.ch), Number(t.value));
-      S.sceneCache.clear(); markDirty();
+      markLookEdit();
       // update labels of affected faders without a full re-render (keeps drag smooth)
       refreshFaderLabels(sc);
     } else if (t.classList.contains('fx-color') && card) {
@@ -5528,11 +6016,11 @@ function wireEvents() {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       const list = S.selectedFixtures.has(fx.id) ? S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)) : [fx];
       applyColorToFixtures(sc, list, fromHex(t.value));
-      S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+      markLookEdit(); refreshFaderLabels(sc);
     } else if (t.id === 'sel-int') {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       setIntensity(sc, S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)), pctToDmx(t.value));
-      S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+      markLookEdit(); refreshFaderLabels(sc);
     } else if (t.classList.contains('cw-x')) {
       if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
       sc.values = sc.values || {};
@@ -5540,18 +6028,18 @@ function wireEvents() {
         const at = tickedExtra(fx, t.dataset.x);
         if (at.length) { const v = (sc.values[fx.id] = sc.values[fx.id] || {}); for (const i of at) v[i] = Number(t.value); }
       }
-      S.sceneCache.clear(); markDirty(); refreshFaderLabels(sc);
+      markLookEdit(); refreshFaderLabels(sc);
     } else if (t.id === 'scene-color') {
-      sc.color = t.value; markDirty();
-      $(`#scene-list li[data-id="${sc.id}"] .swatch`).style.background = t.value;
+      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      sc.color = t.value; markLookEdit();
     }
   });
   ed.addEventListener('change', (e) => {
     faderUndoPushed = false;
     if (S.looksMode !== 'scenes') { onChaseEffectChange(e); return; }
-    const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
+    const sc = workLook(); if (!sc) return;
     const t = e.target;
-    if (t.id === 'scene-name') { mutate(() => { sc.name = t.value || 'Look'; }, { render: false }); renderScenes(); }
+    if (t.id === 'scene-name') { mutate(() => { sc.name = t.value || 'Look'; }, { render: false, look: true }); renderScenes(); }
     else if (t.id === 'scene-live') { S.sceneLive = t.checked; t.closest('label').classList.toggle('on', t.checked); }
     else if (t.id === 'fx-all') { S.show.fixtures.forEach((f) => (t.checked ? S.selectedFixtures.add(f.id) : S.selectedFixtures.delete(f.id))); renderSceneEditor(); }
     else if (t.classList.contains('fx-sel')) {
@@ -5573,15 +6061,17 @@ function wireEvents() {
     else if (t.classList.contains('frange') && t.value !== '') {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
       const r = channelRanges(fx, Number(t.dataset.ch))[Number(t.value)];
-      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), rangeValue(r)), { render: false });
-      S.sceneCache.clear(); renderSceneEditor();
+      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), rangeValue(r)), { render: false, look: true });
+      renderSceneEditor();
     }
     else if (t.type === 'range' || t.type === 'color') renderSceneEditor();
   });
   ed.addEventListener('click', (e) => {
-    if (S.looksMode !== 'scenes') { onChaseEffectClick(e); return; }
-    const sc = S.show.scenes.find((s) => s.id === S.selectedSceneId); if (!sc) return;
     const t = e.target;
+    const bar = { 'look-save': saveLook, 'look-new': saveLookAsNew, 'look-discard': discardLook }[t.id];
+    if (bar) { bar(); return; }
+    if (S.looksMode !== 'scenes') { onChaseEffectClick(e); return; }
+    const sc = workLook(); if (!sc) return;
     const selList = S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
     const sec = t.closest('[data-sec]');
     if (t.id === 'fx-show-all') {
@@ -5600,42 +6090,48 @@ function wireEvents() {
       renderSceneEditor();
     } else if (t.id === 'sel-full' || t.id === 'sel-off') {
       if (!selList.length) { toast('Tick some fixtures first'); return; }
-      mutate(() => setIntensity(sc, selList, t.id === 'sel-full' ? 255 : 0), { render: false }); renderSceneEditor();
+      mutate(() => setIntensity(sc, selList, t.id === 'sel-full' ? 255 : 0), { render: false, look: true }); renderSceneEditor();
     } else if (t.dataset.rm) {
       if (!selList.length) { toast('Tick some fixtures first'); return; }
-      mutate(() => removeAttribute(sc, selList, t.dataset.rm), { render: false }); S.sceneCache.clear(); renderSceneEditor();
+      mutate(() => removeAttribute(sc, selList, t.dataset.rm), { render: false, look: true }); renderSceneEditor();
       toast(t.dataset.rm === 'all' ? `Took ${selList.length} fixture${selList.length === 1 ? '' : 's'} out of the look` : `Removed ${t.dataset.rm} from ${selList.length} fixture${selList.length === 1 ? '' : 's'}; everything else stays`);
     } else if (t.classList.contains('frm')) {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
-      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), null), { render: false }); S.sceneCache.clear(); renderSceneEditor();
+      mutate(() => setSceneChannel(sc, fx, Number(t.dataset.ch), null), { render: false, look: true }); renderSceneEditor();
     } else if (t.id === 'scene-clear') {
-      mutate(() => { sc.values = {}; }, { render: false }); renderSceneEditor();
+      mutate(() => { sc.values = {}; }, { render: false, look: true }); renderSceneEditor();
     } else if (t.classList.contains('fval') && !t.classList.contains('rv-editing')) {
       const fx = S.show.fixtures.find((f) => f.id === t.closest('.fx-card').dataset.fx);
       const ch = Number(t.dataset.ch);
-      const remove = () => { mutate(() => setSceneChannel(sc, fx, ch, null, { only: true }), { render: false }); renderSceneEditor(); };
+      const remove = () => { mutate(() => setSceneChannel(sc, fx, ch, null, { only: true }), { render: false, look: true }); renderSceneEditor(); };
       if (e.altKey) { remove(); return; } // Alt-click: take it out of the look
       const cur = sc.values && sc.values[fx.id] && sc.values[fx.id][ch];
       const raw = cur ?? Number($('input[type=range]', t.closest('.fader')).value);
       const pct = isDimmerChannel(fixtureChannels(fx)[ch]) && !prefs.dimmerRaw;
       editNumber(t, { value: pct ? dmxToPct(raw) : raw, min: 0, max: pct ? 100 : 255, step: 1, width: 46,
-        onSet: (v) => { mutate(() => setSceneChannel(sc, fx, ch, pct ? pctToDmx(v) : Math.round(v)), { render: false }); renderSceneEditor(); },
+        onSet: (v) => { mutate(() => setSceneChannel(sc, fx, ch, pct ? pctToDmx(v) : Math.round(v)), { render: false, look: true }); renderSceneEditor(); },
         onEmpty: remove });
     }
   });
 
   // patch
   const pp = $('#patch-panel');
+  wireRanges(pp);
   pp.addEventListener('input', (e) => {
+    if (e.target.classList.contains('ce-other')) { nameMenuChanged(e.target); renderNameEffects(); return; }
     if (e.target.id === 'lib-q') { patchUi.q = e.target.value; clearTimeout(pp._qt); pp._qt = setTimeout(renderLibResults, 120); }
   });
   pp.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.classList.contains('ce-name')) { nameMenuChanged(t); renderNameEffects(); return; }
+    if (t.id === 'ce-all') { renderNameEffects(); return; }
     if (t.id === 'lib-cat') { patchUi.cat = t.value; renderLibResults(); return; }
     if (t.id === 'lib-import-file') {
       const file = t.files && t.files[0]; t.value = '';
       if (!file) return;
+      if (file.size > MAX_FILE) { toast(`Couldn't import ${file.name}: it's too big to be a fixture file`, 'error'); return; }
       file.text().then((text) => importFixtureText(file.name, text)).then((f) => {
+        if (!f) return;
         renderPatch();
         toast(`Imported ${f.m} ${f.n} (${f.modes.length} mode${f.modes.length === 1 ? '' : 's'}). It's selected below; pick the mode and click Add.`);
       }).catch((err) => toast(`Couldn't import ${file.name}: ${err.message}`, 'error'));
@@ -5646,12 +6142,12 @@ function wireEvents() {
     if (t.id === 'fx-name' || t.id === 'fx-addr') { t.dataset.touched = '1'; return; }
     if (t.id === 'fx-univ') { suggestSlot(newFootprint(), Number(t.value)); return; }
     if (t.id === 'fx-profile') {
+      if (t.value === 'custom') { t.value = patchUi.profile; newProfile(); return; }
       patchUi.profile = t.value;
       $('#lib-picker').classList.toggle('hidden', t.value !== 'library');
-      $('#fx-custom-wrap').style.display = t.value === 'custom' ? '' : 'none';
       if (t.value === 'library') { renderLibResults(); return; }
       suggestSlot(newFootprint());
-      $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover', custom: 'Fixture' }[t.value] || 'Par';
+      $('#fx-name').value = { dimmer: 'Dimmer', mover: 'Mover' }[t.value] || 'Par';
       return;
     }
     const tr = t.closest('tr[data-fx]'); if (!tr) return;
@@ -5695,13 +6191,12 @@ function wireEvents() {
             S.show.fixtures.push(fx);
           }
           defaultPlacementAppend();
+          for (const fx of S.show.fixtures.slice(-slots.length)) useModeType(fx, pick.m);
         }, { render: false });
         renderPatch();
         if (slots.length === count) toast(addedText(slots, `${count} × ${pick.f.m} ${pick.f.n}`));
         return;
       }
-      const custom = $('#fx-custom').value.split(',').map((s) => s.trim()).filter(Boolean);
-      if (profile === 'custom' && !custom.length) { toast('List the channels, e.g. Dimmer, Red, Green, Blue', 'error'); return; }
       const count = Math.max(1, Math.min(64, Number($('#fx-count').value) || 1));
       const slots = slotsForNew(newFootprint(), count);
       if (!slots.length) return;
@@ -5710,7 +6205,6 @@ function wireEvents() {
         const existing = S.show.fixtures.filter((f) => f.name.startsWith(prefix)).length;
         for (const [i, at] of slots.entries()) {
           const fx = { id: uid('fx'), name: `${prefix} ${existing + i + 1}`, profile, ...at };
-          if (profile === 'custom') fx.channels = custom;
           S.show.fixtures.push(fx);
         }
         defaultPlacementAppend();
@@ -5726,7 +6220,21 @@ function wireEvents() {
     } else if (t.id === 'ce-cancel') { patchUi.edit = null; renderPatch();
     } else if (t.id === 'ce-addch') {
       const tb = $('#ch-editor tbody'); const i = tb.children.length; const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
-      tb.insertAdjacentHTML('beforeend', `<tr><td>${i + 1}</td><td class="muted">${fx.address + i}</td><td><input class="ce-name" data-ch="${i}" value="Ch ${i + 1}" size="14" /></td><td><textarea class="ce-ranges" data-ch="${i}" rows="2" cols="44"></textarea></td></tr>`);
+      tb.insertAdjacentHTML('beforeend', channelRow(`Ch ${i + 1}`, i, null, `<td class="muted">${fx.address + i}</td>`));
+      renderNameEffects();
+    } else if (t.id === 'lib-new') { newProfile();
+    } else if (t.id === 'ce-profile') {
+      const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
+      if (!fx) return;
+      if (rangeProblem($('#ch-editor'))) { toast(rangeProblem($('#ch-editor')), 'error'); return; }
+      const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), ranges = rangesIn($('#ch-editor'));
+      loadFixtureLib().then(() => { const { draft, at } = draftFrom(userFixtures(), fx, names, ranges, { ...(fx.stage?.shape ? { type: fx.stage.shape } : {}), layout: fx.layout }); openProfile(draft, at, () => { if (patchUi.profile === 'library') renderLibResults(); }); });
+    } else if (['pf-edit', 'pf-copy', 'pf-export', 'pf-remove'].includes(t.dataset.act)) {
+      const { f } = selectedLibMode() || {}, mode = Math.min(patchUi.mode, (f?.modes.length || 1) - 1);
+      if (!f) return;
+      if (t.dataset.act === 'pf-export') { saveFile(profileFileName(f), JSON.stringify(profileFile(f), null, 1)); return; }
+      if (t.dataset.act !== 'pf-remove') { openProfile(t.dataset.act === 'pf-copy' ? copyDraft(f) : draftOf(f), mode, pickProfile); return; }
+      if (confirm(`Remove ${f.m} ${f.n} from your user profiles? Lights already in a show stay as they are.`)) storeUserFixtures(removeMine(userFixtures(), f.k)).then(renderLibResults);
     } else if (t.dataset.act === 'del-fx') {
       const id = t.closest('tr').dataset.fx;
       mutate(() => {
@@ -5940,6 +6448,18 @@ function renderTrussProps(el, t) {
     <p class="muted small">Drag the truss in the 2D view to move it (its lights come too). Depth and turn show in the 3D view.</p>`;
 }
 
+function setBeamLayout(list, layout) {
+  const moved = new Set();
+  mutate(() => {
+    for (const f of list) {
+      if (layout) f.layout = { ...layout }; else delete f.layout;
+      for (const ch of relayoutChases(S.show.chases, f.id, S.show.fixtures)) moved.add(ch.name);
+    }
+  }, { render: false });
+  if (moved.size) toast(`${moved.size === 1 ? `Chase “${[...moved][0]}” has` : `${moved.size} chases have`} new steps to match. Undo puts them back.`);
+  renderStageProps();
+}
+
 function renderStageProps() {
   const el = $('#stage-props');
   const lsel = !stageSelected && selectedLabel();
@@ -5987,6 +6507,8 @@ function renderStageProps() {
       <label>Tilt toward audience <input data-sp="pitch" type="range" min="-60" max="80" data-default="0" value="${s.pitch || 0}" /> <span>${s.pitch || 0}°</span></label>`}
       <label>Beam width <input data-sp="beam" type="range" min="20" max="250" data-default="100" data-unit="%" value="${Math.round((s.beam || 1) * 100)}" /></label>
     </div>
+    ${sectionCount(fx) > 1 ? `${layoutControls(fx.layout, sectionCount(fx))}
+    ${sameTypeAs(fx).some((f) => JSON.stringify(f.layout) !== JSON.stringify(fx.layout)) ? `<button data-bl-all title="Gives every light of this model and mode the same beam layout">Use on all ${sameTypeAs(fx).length} of these lights</button>` : ''}` : ''}
     <p class="muted small">${mover ? 'Moving heads aim with their Pan and Tilt channels. If one moves the wrong way on the real rig, tick Invert or change which way it faces. Aim them by dragging them (or their target ring) in the Scenes & FX preview or on the Live page.' : 'Fixed fixtures point straight down (or up, on the floor) until you lean or tilt them.'}</p>`;
 }
 
@@ -6240,6 +6762,10 @@ function wireStage() {
       else { const copy = { ...l, id: `lbl${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, y: Math.min(0.98, l.y + 0.08) }; mutate(() => { S.show.stage.labels.push(copy); }, { render: false }); selectLabel(copy.id); }
       return;
     }
+    if (e.target.closest('[data-bl-all]')) {
+      const fx = S.show.fixtures.find((f) => f.id === stageSelected); if (fx) setBeamLayout(sameTypeAs(fx), fx.layout);
+      return;
+    }
     const b = e.target.closest('button[data-truss]'); if (!b) return;
     const t = selectedTruss(); if (!t) return;
     if (b.dataset.truss === 'delete') {
@@ -6307,6 +6833,12 @@ function wireStage() {
   $('#stage-props').addEventListener('change', (e) => {
     const fx = S.show.fixtures.find((f) => f.id === stageSelected);
     const k = e.target.dataset.sp;
+    if (fx && e.target.dataset.bl) {
+      const key = e.target.dataset.bl;
+      setBeamLayout([fx], readLayout(fx.layout, sectionCount(fx), e.target));
+      $(`#stage-props [data-bl="${key}"]`)?.focus();
+      return;
+    }
     if (!fx || !k) return;
     if (k === 'mount') {
       const fl = S.show.stage.floor ?? 0.86;
@@ -6703,6 +7235,7 @@ function setPerform(on) {
   if (on === S.performing) return;
   if (on) {
     if (S.sandbox) { toast('You are in the sandbox. Choose Keep changes or Throw away first, then switch to Perform.', 'error'); return; }
+    if (asksFirst(() => setPerform(true))) return;
     if (document.activeElement) document.activeElement.blur(); // finishes anything being typed
     closeMenu();
     $('#panels-menu').classList.add('hidden');
@@ -6822,20 +7355,24 @@ async function boot() {
   wireBugReport();
   if (!IS_WEB) wireTestDialog();
   wireStartScreen();
-  let restored = false;
+  let restored = false, recovered = false;
   let showStart = false;
   // A show double-clicked in Finder / Explorer to start StageQ.
   const launchFile = window.msp.launchFile ? await window.msp.launchFile().catch(() => null) : null;
   try {
     const saved = JSON.parse(localStorage.getItem('msp-autosave') || 'null');
     const usable = saved && saved.show && saved.show.format === 'msp-show';
-    if (usable && saved.dirty) {
+    if (usable && (saved.dirty || saved.draft)) {
       // Unsaved changes from last time (crash, power cut, force quit): recover them.
       // These come from this computer, so they open even if the show's drive isn't connected.
       loadShowData(saved.show, saved.filePath);
-      S.dirty = true; updateTitle();
+      S.dirty = !!saved.dirty;
+      const kind = Object.hasOwn(KINDS, saved.draft?.kind) && saved.draft.kind;
+      const item = kind && tidyShow({ [kind]: [saved.draft.item] })[kind][0];
+      if (item && S.show[kind].some((x) => x.id === item.id)) { S.draft = { kind, item }; showDraft(); }
+      updateTitle();
       showRecovery(saved);
-      restored = true;
+      restored = recovered = true;
     } else if (launchFile) {
       const r = await openShowPath(launchFile, { ask: false });
       restored = !!r.ok;
@@ -6852,8 +7389,8 @@ async function boot() {
   } catch (e) { console.warn(e); }
   if (!restored) loadShowData(newShow(), null);
   if (showStart) startScreen.show();
-  lastBackupJson = JSON.stringify(S.show);
-  setInterval(() => { if (S.dirty) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
+  if (!recovered) lastBackupJson = JSON.stringify(S.show); // recovered changes aren't in the backups yet
+  setInterval(() => { if (S.dirty || lookPending()) backupNow('timer'); }, 60 * 1000 * 0.25); // checks often, writes per the chosen interval
   if (prefs.checkUpdates !== false) setTimeout(() => checkForUpdates(false), 4000);
   if (!IS_WEB) setInterval(usageTick, 60 * 1000);
   if (IS_WEB) wireWeb();
@@ -6957,4 +7494,4 @@ function feedLtc(startSec, durSec) {
   if (!chase.reader) chase.reader = new LtcReader(onChaseFrame);
   chase.reader.push(renderLtc({ startFrames: Math.round(startSec * rateInfo(rate).real), durationSec: durSec, sampleRate: 48000, rate }));
 }
-window.__msp = { S, usageTick, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };
+window.__msp = { S, lookPending, saveLook, saveLookAsNew, discardLook, shownLook, shown, usageTick, isBeta, offerBeta, checkForUpdates, setPerform, loadShowData, openLane, setTlView, lineMenu, computeLook, onMenu, pauseCue, resumeCue, togglePauseCue, addStopCue, duplicateCue, setTempo, renderInspector, renderTimelinePanel, get startScreen() { return startScreen; }, openShowPath, undo, redo, remoteStateJson, onRemoteCommand, endLoop, endLoopShortcut, editCueNumber, renumberCues, get remote() { return remote; }, openBugReport, installUpdate, stopCue, stopOneCue, backToShow, importFixtureText, renderPatch, StageView, get stageDual() { return stageDual; }, get fxDual() { return fxDual; }, get liveDual() { return liveDual; }, aimScene, aimLive, scenePanTilt, renderStageProps, renderSceneEditor, handleMidi, chase, chaseTime, feedLtc, midiMap, get prefs() { return prefs; }, panic, setHouse, backupNow, checkForUpdates, isNewer, enterSandbox, leaveSandbox, go, fireCue, addAudioFiles, addEventAt, stopAll, connectOutput, renderAll, mutate, pressLive, unpressLive, releaseAllLive, renderLive, get audio() { return audio; }, get timeline() { return timeline; } };

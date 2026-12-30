@@ -14,6 +14,7 @@ const bugReport = require('./src/bug-report');
 const { UsageCount } = require('./src/usage-count');
 const { RemoteServer } = require('./src/remote-server');
 const { RecentShows, checkShow } = require('./src/recent-shows');
+const { UserProfiles } = require('./src/user-profiles');
 const { NetworkFiles, serverOf, isForeignUrl, showName } = require('./src/network-files');
 const QRCode = require('qrcode');
 const os = require('os');
@@ -380,6 +381,10 @@ ipcMain.handle('show:save', async (_e, { filePath, data, saveAs }) => {
 
 // Lighting templates (renderer/rig-template.js): the patch, stage and looks on their own.
 // Saved as .stageqlx; templates from 1.13.0 and earlier are .stageqlights and still open.
+const profiles = new UserProfiles(path.join(app.getPath('userData'), 'user-profiles.json'), log);
+ipcMain.handle('profiles:load', () => profiles.load());
+ipcMain.handle('profiles:save', (_e, lights) => profiles.save(lights));
+
 ipcMain.handle('rig:save', async (_e, { data, name }) => {
   const r = await dialog.showSaveDialog(win, {
     title: 'Save lighting template',
@@ -411,17 +416,9 @@ ipcMain.handle('rig:open', async (_e, plot) => {
   return { path: r.filePaths[0], data };
 });
 
-ipcMain.handle('rig:confirm-replace', async (_e, { name, what, plotDetail }) => {
-  if (plotDetail) {
-    const p = await dialog.showMessageBox(win, { type: 'question', buttons: ['Open Plot', 'Cancel'], defaultId: 0, cancelId: 1, message: `Open the StageM plot "${name}" in this show?`, detail: plotDetail });
-    return p.response === 0;
-  }
-  const r = await dialog.showMessageBox(win, {
-    type: 'question', buttons: ['Load Template', 'Cancel'], defaultId: 0, cancelId: 1,
-    message: `Load "${name}" into this show?`,
-    detail: `This show's fixtures and stage layout will be replaced by the template's (${what}). The template's scenes, chases and effects are added to this show's (older copies from the same template are updated). Audio cues and their timelines are kept.\n\nThe look that is on now is cleared, so lights can go dark until a cue or a Live button sets them.\n\nYou can undo this with Undo (Cmd/Ctrl+Z).`,
-  });
-  return r.response === 0;
+ipcMain.handle('rig:confirm-replace', async (_e, { name, plotDetail }) => {
+  const p = await dialog.showMessageBox(win, { type: 'question', buttons: ['Open Plot', 'Cancel'], defaultId: 0, cancelId: 1, message: `Open the StageM plot "${name}" in this show?`, detail: plotDetail });
+  return p.response === 0;
 });
 
 ipcMain.handle('show:confirm-stop', async () => {

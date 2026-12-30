@@ -42,12 +42,14 @@ test('lights are matched by id, then DMX address, then a name only one light has
 
 test('opening the plot again after editing it finds the same lights', () => {
   const first = applyPlot(show(light('mine', 'Front 1', 401)), plot()).show, again = plot();
+  first.fixtures[0].layout = { kind: 'grid', cols: 4 };
   const i = again.fixtures.findIndex((f) => f.name === 'Front 1');
   again.fixtures[i].name = 'Renamed'; again.fixtures[i].stage.x = 0.123;
   const { show: s, counts } = applyPlot(first, again);
   assert.equal(s.fixtures.length, 20);
   assert.equal(counts.added, 0);
   assert.deepEqual([s.fixtures[0].id, s.fixtures[0].stage.x], ['mine', 0.123]);
+  assert.deepEqual(s.fixtures[0].layout, { kind: 'grid', cols: 4 }, 'and keeps their beam layout');
 });
 
 test('an address changed in Patch is still there after opening the plot again', () => {

@@ -78,7 +78,7 @@ function lanAddresses() {
 }
 
 // StageQ's own stage drawing code, served to the remote so its stage view matches StageQ exactly.
-const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js', 'set-front.js', 'stage-set.js']);
+const STAGE_FILES = new Set(['stage.js', 'engine.js', 'aim.js', 'truss.js', 'looks.js', 'tempo.js', 'set-front.js', 'stage-set.js', 'beam-layout.js']);
 
 const randomPin = () => String(crypto.randomInt(10000000, 100000000)); // 8 numbers
 
