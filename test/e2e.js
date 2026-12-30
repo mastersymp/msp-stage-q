@@ -655,7 +655,7 @@ app.whenReady().then(async () => {
     await sleep(300);
     await js(`document.querySelector('#patch-panel tr[data-fx="fx1"] button[data-act="edit-ch"]').click()`);
     await sleep(200);
-    await js(`(() => { const t = document.querySelector('#ch-editor .ce-ranges[data-ch="3"]'); t.value = '0-10 Off\\n11-255 Strobe slow to fast'; document.querySelector('#ce-save').click(); })()`);
+    await js(`(() => { ((box, list) => { list.forEach(([to, what], i) => { const row = box.querySelectorAll('.rg-row')[i], n = row.querySelector('.rg-to'), w = row.querySelector('.rg-what'); n.focus(); n.value = to; n.dispatchEvent(new Event('input', { bubbles: true })); w.focus(); if ([...w.options].some((o) => o.value === what)) w.value = what; else { w.value = ' other'; } w.dispatchEvent(new Event('change', { bubbles: true })); if (w.value === ' other') { const o = row.querySelector('.rg-own'); o.value = what; o.dispatchEvent(new Event('input', { bubbles: true })); } }); })(document.querySelector('#ch-editor .ce-ranges[data-ch="3"]'), [[10, 'Off'], [255, 'Strobe slow to fast']]); document.querySelector('#ce-save').click(); })()`);
     await sleep(200);
     const rg = await js(`JSON.stringify(window.__msp.S.show.fixtures.find((f) => f.id === 'fx1').ranges)`);
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.scenes.push({ id: 'rtest', name: 'Range test', color: '#888888', values: {} }); }); S.selectedSceneId = 'rtest'; document.querySelector('#tabs button[data-tab="scenes"]').click(); })()`);
@@ -709,13 +709,17 @@ app.whenReady().then(async () => {
       pick($('#fx-profile'), 'custom'); await wait(100); out.opens = !!$('#profile-dlg') && $('#fx-profile').value !== 'custom';
       type($('#pf-brand'), 'Budget'); out.needs = $('#pf-save').disabled && $('#pf-says').textContent; type($('#pf-model'), 'Par <54>');
       ['Dimmer', 'Red', 'Green', 'Strobe', 'Blue'].forEach((n, i) => { if (i) $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), n); });
-      type($$('#profile-dlg .ce-ranges')[3], '0-7 No flash\\n8-255 Strobe'); $('[data-pfd="4"]').click();
-      $('#pf-add-mode').click(); $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), 'Blue'); type($$('#profile-dlg .ce-ranges')[0], '');
+      const fill = (box, list) => { list.forEach(([to, what], i) => { const row = box.querySelectorAll('.rg-row')[i], n = row.querySelector('.rg-to'), w = row.querySelector('.rg-what'); n.focus(); n.value = to; n.dispatchEvent(new Event('input', { bubbles: true })); w.focus(); if ([...w.options].some((o) => o.value === what)) w.value = what; else { w.value = ' other'; } w.dispatchEvent(new Event('change', { bubbles: true })); if (w.value === ' other') { const o = row.querySelector('.rg-own'); o.value = what; o.dispatchEvent(new Event('input', { bubbles: true })); } }); }, rg = () => $$('#profile-dlg .ce-ranges')[3], shows = () => [...rg().querySelectorAll('.rg-row')].map((x) => x.querySelector('.rg-from').value + '-' + x.querySelector('.rg-to').value).join();
+      out.rg = [shows()]; fill(rg(), [[7, 'No flash']]); out.rg.push(shows()); fill(rg(), [[7, 'No flash'], [99, 'Mine <1>'], [255, 'Strobe']]); out.rg.push(shows());
+      const n0 = rg().querySelector('.rg-to'); n0.focus(); type(n0, '9'); out.rg.push(shows());
+      const n1 = rg().querySelectorAll('.rg-to')[1]; n1.focus(); type(n1, '3'); out.rgBad = $('#pf-save').disabled && $('#pf-says').textContent; type(n1, '99');
+      rg().querySelectorAll('.rg-del')[1].click(); out.rg.push(shows()); n0.focus(); type(n0, '7'); out.rg.push(shows()); $('[data-pfd="4"]').click();
+      $('#pf-add-mode').click(); $('#pf-add').click(); pick($$('#profile-dlg .ce-name').at(-1), 'Blue'); 
       $('[data-pfm="0"]').click(); $('[data-pfm="1"]').click(); out.tabs = $$('#pf-modes [data-pfm]').map((b) => b.textContent + (b.className ? '*' : '')).join();
       // a third mode with sections
       $('#pf-add-mode').click(); $('[data-pfd="3"]').click(); type($('#pf-mode-name'), 'Pixels'); pick($('#pf-sections'), '3');
       out.sections = [$$('#profile-dlg .ce-name').map((x) => x.value).join(), $('#pf-type').value, $('#pf-sections').value];
-      await wait(200); return out;
+      $('[data-pfm="0"]').click(); await wait(200); return out;
     })()`);
     await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/profile.png', img.toPNG()));
     Object.assign(pf, await js(`(async () => {
@@ -762,7 +766,8 @@ app.whenReady().then(async () => {
     pf.left = profs().filter((f) => f.k.startsWith('mine/')).length;
     check('light profiles: made in one window, with modes and value ranges, and saved outside the app', pf.opens && /Type the model/.test(pf.needs) && pf.tabs === '4-channel,5-channel*' && pf.file[0].modes.length === 3
       && pf.file[0].n === 'Par <54>' && JSON.stringify(pf.file[0].modes.slice(0, 2).map((x) => x.c.join())) === '["Dimmer,Red,Green,Strobe","Dimmer,Red,Green,Strobe,Blue"]', JSON.stringify(pf));
-    check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|2' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
+    check('value ranges: the next box appears until 255, the rows stay joined up, and a wrong number is caught', pf.rg.join(' ') === '0- 0-7,8- 0-7,8-99,100-255 0-9,10-99,100-255 0-9,10-255 0-7,8-255' && /Channel 4, range from 10: it can't end before 10/.test(pf.rgBad), JSON.stringify(pf));
+    check('light profiles: under User profiles in the library, ready to add', pf.ready === 'User profiles|Budget · Par <54>|0' && pf.added === 'Dimmer,Red,Green,Strobe,Blue|Par <54>|5-channel|{"3":[[0,7,"No flash"],[8,255,"Strobe"]]}', JSON.stringify(pf));
     check('light profiles: sections fill in their channels, and the light gets the beam type', pf.sections.join('|') === 'Dimmer,Red,Green,Blue,Red,Green,Blue,Red,Green,Blue|pixel|3' && pf.bar.join() === 'pixel,10' && pf.shape === 'par', JSON.stringify(pf));
     check('light profiles: exported to a file and imported whole, asking before it replaces one', pf.exportName === 'Budget Par -54- light profile.json' && pf.refused && pf.whole, JSON.stringify(pf));
     check('light profiles: changing or removing one leaves patched lights alone', pf.kept === 'Dimmer' && pf.fresh === 'Master' && pf.still === 5 && pf.left === 0, JSON.stringify(pf));
