@@ -7,7 +7,7 @@
 // light hangs somewhere else, so the same numbers would point it at the wrong place.
 import { channelRanges, fixtureChannels, lightRole, masterChannels, rangeAt } from './engine.js';
 import { colourChannels, readColour, setColour } from './colorwheel.js';
-import { PATTERNS, canChase, isLightChase, patternGrid, sectionCount, usesColour } from './chase-lights.js';
+import { PATTERNS, canChase, isLightChase, patternGrid, refill, sectionCount, usesColour } from './chase-lights.js';
 
 const DIM = /^(dimmer|intensity|master)$/;
 const PRIMARY = /^(red|green|blue|white|amber|uv|lime|cyan|magenta|yellow|warm ?white|cool ?white)( ?\d+)?( fine( ?\d+)?)?$/;
@@ -140,11 +140,11 @@ function translate(a, b, v) {
   return done;
 }
 
-const canEffect = (fx, type) => (type === 'rainbow' || type === 'colorfade'
-  ? ['red', 'green', 'blue'].some((c) => fixtureChannels(fx).some((n) => String(n).toLowerCase() === c)) : masterChannels(fx).length > 0);
+const canEffect = (fx, { type, path }) => (type === 'rainbow' || type === 'colorfade'
+  ? (path && sectionCount(fx) > 1) || ['red', 'green', 'blue'].some((c) => fixtureChannels(fx).some((n) => String(n).toLowerCase() === c)) : masterChannels(fx).length > 0);
 
 // Put the new light in a chase, on the same steps as the old one. Returns false when it can't do the chase.
-function joinChase(ch, from, to) {
+function joinChase(ch, from, to, fixtures) {
   if (!canChase(to, ch.change, ch.param)) return false;
   const mine = ch.lights.map((l, r) => ({ sec: l.sec, r })).filter((x) => ch.lights[x.r].fx === from.id);
   const n = ch.change === 'channel' ? 1 : sectionCount(to), of = sectionCount(from);
@@ -160,6 +160,13 @@ function joinChase(ch, from, to) {
   const off = usesColour(ch.change) ? null : 0, was = ch.lights.length;
   ch.lights = [...ch.lights, ...add.map((x) => x.light)];
   ch.grid = (ch.grid || []).map((row) => [...Array.from({ length: was }, (_, r) => row[r] ?? off), ...add.map((x) => row[x.r] ?? off)]);
+  // A pattern that follows the beam layouts goes on doing so, with the new light run by its own layout,
+  // as long as that leaves the other lights on the steps they had.
+  if (Object.hasOwn(PATTERNS, ch.pattern) && PATTERNS[ch.pattern].path) {
+    const { grid } = refill({ ...ch }, fixtures), others = (g) => JSON.stringify(g.map((row) => row.slice(0, was)));
+    if (others(grid) === others(ch.grid)) ch.grid = grid; else ch.pattern = 'custom';
+    return true;
+  }
   // Filling the pattern in again would give every light other steps, so these are now set by hand
   // (unless the pattern comes out the same with the new light in it).
   if (ch.pattern !== 'custom' && !(Object.hasOwn(PATTERNS, ch.pattern) && JSON.stringify(patternGrid(ch.pattern, ch.lights.length, ch.change, ch.colors)) === JSON.stringify(ch.grid))) ch.pattern = 'custom';
@@ -204,11 +211,11 @@ export function copyLooks(show, fromId, toId) {
     // one that steps through looks comes along with them
     if (!isLightChase(ch)) { if ((ch.steps || []).some((id) => joined.has(id))) out.chases++; continue; }
     if (!(ch.lights || []).some((l) => l.fx === fromId) || ch.lights.some((l) => l.fx === toId)) continue;
-    if (joinChase(ch, from, to)) out.chases++; else out.skipped.push(ch.name);
+    if (joinChase(ch, from, to, show.fixtures)) out.chases++; else out.skipped.push(ch.name);
   }
   for (const ef of show.effects || []) {
     if (!(ef.fixtures || []).includes(fromId) || ef.fixtures.includes(toId)) continue; // none ticked: it's on every light already
-    if (canEffect(to, ef.type)) { ef.fixtures = [...ef.fixtures, toId]; out.effects++; } else out.skipped.push(ef.name);
+    if (canEffect(to, ef)) { ef.fixtures = [...ef.fixtures, toId]; out.effects++; } else out.skipped.push(ef.name);
   }
   out.missed = [...missed];
   return out;

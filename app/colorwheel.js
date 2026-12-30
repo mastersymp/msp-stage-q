@@ -35,17 +35,16 @@ export function colourFaders(chs) {
 }
 
 // Does this fixture take part when only some sections are picked? (null = the whole light)
-const picked = (n, only) => Array.from({ length: n }, (_, k) => k).filter((k) => !only || (n > 1 && only.has(k)));
+const picked = (n, only) => (!only ? Array.from({ length: n }, (_, k) => k) : n > 1 ? [...only].filter((k) => k >= 0 && k < n) : []);
 
 // Put a colour ([r, g, b], 0-255) on a fixture's values `v`. only: a Set of sections, or null for all.
 // keepLevel: a light with no dimmer stays as bright as it is now (the wheel picks colour, not brightness).
+// c: what colourChannels(chs) says, and dimmers, for callers that already have them.
 // Returns false when the light can't mix colours or has none of those sections.
-export function setColour(chs, v, rgb, { only = null, keepLevel = false } = {}) {
-  const c = colourChannels(chs);
+export function setColour(chs, v, rgb, { only = null, keepLevel = false, c = colourChannels(chs), dimmers = find(chs, DIMMER) } = {}) {
   const secs = picked(c.sections, only);
   if (!secs.length) return false;
   const top = Math.max(...rgb);
-  const dimmers = find(chs, DIMMER);
   const white = c.mode === 'rgb' ? c.extras.White || [] : [];
   const own = white.length === c.sections;        // each section has its own white
   const useWhite = white.length > 0 && (own || !only); // one white for the whole bar: only when colouring all of it
@@ -73,12 +72,11 @@ export function setColour(chs, v, rgb, { only = null, keepLevel = false } = {}) 
 // counts when no sections are picked.
 function forSections(idx, sections, only) {
   if (!only) return idx;
-  return idx.length >= sections && sections > 1 ? idx.filter((_, k) => only.has(k)) : [];
+  return idx.length >= sections && sections > 1 ? picked(idx.length, only).sort((a, b) => a - b).map((k) => idx[k]) : [];
 }
 
 // The channels one of the extra sliders (White, Amber, UV...) moves on a fixture.
-export function extraChannels(chs, name, only = null) {
-  const c = colourChannels(chs);
+export function extraChannels(chs, name, only = null, c = colourChannels(chs)) {
   return forSections(c.extras[name] || [], c.sections, only);
 }
 
