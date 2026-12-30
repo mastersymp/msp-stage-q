@@ -102,3 +102,12 @@ test('beam type: from the mode when it says one, and never one StageQ does not k
   assert.equal(fx.stage.shape, 'pixel');
   assert.equal(guessedType({ model: 'Mini beam' }, { c: ['Pan', 'Tilt'] }), 'moverbeam');
 });
+
+test('a profile saved from any library light adds the same light again', async () => {
+  const { fixtures } = JSON.parse(await fs.readFile(new URL('../renderer/fixtures/library.json', import.meta.url), 'utf8'));
+  for (const f of fixtures) for (const m of f.modes) {
+    const fx = libraryLight(f, m), { draft } = draftFrom([], fx, fx.channels, fx.ranges || {}), { light } = saveDraft([], draft, 'k'), again = libraryLight(light, light.modes[0]);
+    const what = ({ channels, defaults, ranges, pt, beamDeg, model }) => ({ channels, defaults: Object.keys(defaults || {}).length ? defaults : undefined, ranges: Object.keys(ranges || {}).length ? ranges : undefined, pt, beamDeg, cat: model.cat || [] });
+    assert.deepEqual(what(again), what(fx), `${f.n} ${m.n}`);
+  }
+});

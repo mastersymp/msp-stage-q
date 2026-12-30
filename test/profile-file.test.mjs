@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { profileFile, profileFileName, readProfileFile } from '../renderer/profile-file.js';
 import { isLight } from '../renderer/my-lights.js';
 
@@ -23,14 +24,15 @@ test('a file from anyone: only known fields, checked and cut to size', () => {
   assert.ok(isLight(f));
   assert.deepEqual(Object.keys(f).sort(), ['cat', 'k', 'm', 'modes', 'n', 'rt']);
   assert.deepEqual([f.k, f.m, f.n.length, f.cat], ['new', 'Generic', 60, ['Strobe']]);
-  assert.deepEqual(f.modes, [{ n: '3-channel', s: '', c: ['y'.repeat(60), 'Ch 2', 'Ch 3'], d: { 0: 255 }, r: { 0: 0 } }]);
-  assert.deepEqual(f.rt, [[[0, 255, '255–0']]]);
+  assert.deepEqual(f.modes, [{ n: '3-channel', s: '', c: ['y'.repeat(120), 'Ch 2', 'Ch 3'], d: { 0: 255 }, r: { 0: 0 } }]);
+  assert.deepEqual(f.rt, [[[0, 300, '300–0']]]);
   assert.equal(Object.prototype.a, undefined);
 });
 
 test('says what is wrong with a profile it cannot use', () => {
   const many = (n) => Array(n).fill({ name: 'Red' });
   for (const [more, why] of [[{ version: 2 }, /newer/], [{ version: 'x' }, /newer/], [{ model: ' ' }, /no model/], [{ modes: [] }, /no channel modes/], [{ modes: [{}] }, /no channels/], [{ modes: [null] }, /no channels/],
+    [{ modes: [{ channels: Array(17).fill({ name: 'Red', ranges: Array(256).fill([0, 1]) }) }] }, /too many value ranges/],
     [{ modes: [{ channels: many(513) }] }, /too many channels/], [{ modes: Array(101).fill({ channels: many(1) }) }, /too many modes/]]) assert.throws(() => read(file(more)), why);
 });
 
@@ -50,4 +52,11 @@ test('a beam layout goes with a profile: added to a light, exported and read bac
   assert.deepEqual(read({ kind: 'rings', rings: [1, 8], html: '<img src=x>', turn: '<b>', flip: { a: 1 } }), { kind: 'rings', rings: [1, 8], flip: true });
   let deep = 1; for (let i = 0; i < 3000; i++) deep = [deep];
   assert.deepEqual(read({ kind: 'grid', cols: deep }), { kind: 'grid', cols: 3 });
+});
+
+test('every light in the library goes to a file and back whole', () => {
+  const { fixtures } = JSON.parse(readFileSync(new URL('../renderer/fixtures/library.json', import.meta.url), 'utf8'));
+  const all = (f) => f.modes.map((m) => [m.n || m.s, m.c, m.d || {}, Object.fromEntries(Object.entries(m.r || {}).map(([i, id]) => [i, f.rt[id]]))]);
+  const trimmed = (v) => JSON.parse(JSON.stringify(v), (k, x) => (typeof x === 'string' ? x.trim() : x)); // a few have a stray space
+  for (const f of fixtures) { const g = read(profileFile(f)); assert.deepEqual(trimmed([g.m, g.n, g.cat, g.pt, g.ba, all(g)]), trimmed([f.m, f.n, f.cat, f.pt, f.ba, all(f)])); }
 });

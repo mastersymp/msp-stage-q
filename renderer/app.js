@@ -3183,7 +3183,7 @@ function nameMenuChanged(t) {
 // Value ranges: a row for each, and the next one appears by itself until the channel reaches 255.
 const OWN_WORDS = ' other';
 const rangeOption = (w, on) => `<option value="${esc(w)}" ${on ? 'selected' : ''}>${esc(HINTS[w] || w)}</option>`;
-const rangeRow = ({ from, to, label }) => `<div class="rg-row"><input type="number" class="rg-from num" min="0" max="255" value="${from}" aria-label="From" /><span>to</span><input type="number" class="rg-to num" min="0" max="255" value="${to}" placeholder="end" aria-label="To" />
+const rangeRow = ({ from, to, label }) => `<div class="rg-row" ${to === '' ? '' : `data-was="${esc(JSON.stringify([from, to, label]))}"`}><input type="number" class="rg-from num" min="0" max="255" value="${from}" aria-label="From" /><span>to</span><input type="number" class="rg-to num" min="0" max="255" value="${to}" placeholder="end" aria-label="To" />
   <select class="rg-what" aria-label="What it does"><option value="">What it does…</option>${label ? rangeOption(label, true) : ''}</select><input class="rg-own hidden" maxlength="120" placeholder="Type what it does" aria-label="What it does" />
   <button type="button" class="link rg-del" aria-label="Remove this range">✕</button></div>`;
 function rangeBox(ranges, i) {
@@ -3194,7 +3194,10 @@ function rangeBox(ranges, i) {
 const readRow = (el) => {
   const n = (q) => { const b = $(q, el); return b.value.trim() === '' ? (b.validity.badInput ? NaN : '') : Number(b.value); };
   const what = $('.rg-what', el).value;
-  return { from: n('.rg-from'), to: n('.rg-to'), label: what === OWN_WORDS ? $('.rg-own', el).value.trim() : what };
+  const row = { from: n('.rg-from'), to: n('.rg-to'), label: what === OWN_WORDS ? $('.rg-own', el).value.trim() : what };
+  const was = el.dataset.was && JSON.parse(el.dataset.was);
+  if (was && was[0] === row.from && was[1] === row.to && String(was[2] ?? '') === row.label) row.kept = was;
+  return row;
 };
 const rowsIn = (box) => $$('.rg-row', box).map(readRow);
 const rangesIn = (el) => {
@@ -3342,6 +3345,8 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
   dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); }); // Enter in a box doesn't save half a light
   const close = () => { take(); if (JSON.stringify(draft) === start || confirm('Close without saving this light profile?')) dlg.close(); };
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  // The browser lets a page hold off Esc only once, and then closes the window by itself. So Esc is handled here every time.
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) close(); } });
   dlg.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.id === 'pf-cancel') close();
@@ -3389,13 +3394,14 @@ const editorTargets = (fx) => ($('#ce-all') && $('#ce-all').checked ? sameTypeAs
 function renderNameEffects() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit), el = $('#ce-effects');
   if (!fx || !el) return;
-  const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), { follow, lost } = followNames(S.show, editorTargets(fx).map((f) => f.id), names);
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), { follow, lost, gained } = followNames(S.show, editorTargets(fx).map((f) => f.id), names);
   const n = (list, kind) => list.filter((x) => x.kind === kind).length;
   const both = [n(follow, 'line') && plural(n(follow, 'line'), 'automation line'), n(follow, 'chase') && plural(n(follow, 'chase'), 'chase')].filter(Boolean).join(' and ');
   el.innerHTML = [
     blackoutWarning({ ...fx, ...namedAs(fx, names) }),
     both ? `<p class="muted small">${both} will follow the new names.</p>` : '',
     lost.length ? `<p class="small"><b>These go by the old names and will stop working on the channels you rename:</b> ${esc(listed(lost.map((x) => x.name)))}. Set them up again after you save.</p>` : '',
+    gained.length ? `<p class="small"><b>Because of the new names, these will also move channels they leave alone now:</b> ${esc(listed(gained.map((x) => x.name)))}.</p>` : '',
   ].join('');
 }
 

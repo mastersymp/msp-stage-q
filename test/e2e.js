@@ -758,10 +758,35 @@ app.whenReady().then(async () => {
       return new Promise((done) => { window.__pfAsk = ask; done(out); });
     })()`));
     pf.rig = profs().find((f) => f.n === 'From the rig');
+    // Esc asks every time, not just the first
+    await js(`(() => { window.__pfNo = 0; window.confirm = () => { window.__pfNo++; return false; }; document.querySelector('#lib-new').click(); })()`); await sleep(200);
+    await js(`(() => { const b = document.querySelector('#pf-model'); b.value = 'Half done'; b.dispatchEvent(new Event('input', { bubbles: true })); b.focus(); })()`);
+    for (let i = 0; i < 3; i++) { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); await sleep(120); }
+    pf.esc = await js(`(async () => { const r = [window.__pfNo, document.querySelector('#pf-model')?.value]; window.confirm = () => true; document.querySelector('#pf-cancel').click(); await new Promise((x) => setTimeout(x, 100)); return r; })()`);
+    // ranges past 255 (16-bit channels) nobody touched don't stop a save, and the most a file can hold opens quickly
+    pf.wide = await js(`(async () => { const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q), wait = (n) => new Promise((r) => setTimeout(r, n));
+      $('#lib-q').value = 'ARRI L10-C'; $('#lib-q').dispatchEvent(new Event('input', { bubbles: true })); await wait(400);
+      const mo = $('#lib-mode'); mo.value = [...mo.options].find((o) => /P06/.test(o.textContent)).value; mo.dispatchEvent(new Event('change', { bubbles: true })); $('#fx-count').value = 1; $('#fx-add').click(); await wait(300);
+      const id = S.show.fixtures.at(-1).id, fx = () => S.show.fixtures.find((f) => f.id === id), was = JSON.stringify(fx().ranges);
+      $('#patch-panel tr[data-fx="' + id + '"] [data-act="edit-ch"]').click(); const n = $('#ch-editor .ce-name'); n.value = 'Master'; n.dispatchEvent(new Event('change', { bubbles: true })); $('#ce-save').click(); await wait(100);
+      const out = { wide: /[0-9]{5}/.test(was), same: JSON.stringify(fx().ranges) === was, name: fx().channels[0] };
+      $('#ce-profile').click(); await wait(200); out.ready = !$('#pf-save').disabled; $('#pf-cancel').click();
+      window.confirm = () => true; const ranges = Array.from({ length: 250 }, (_, i) => [i, i, 'x' + i]);
+      await m.importFixtureText('big.json', JSON.stringify({ format: 'stageq-light-profile', version: 1, model: 'Big', modes: [{ channels: Array(16).fill({ name: 'Mode', ranges }) }] })); m.renderPatch(); await wait(400);
+      const t = performance.now(); $('[data-act="pf-edit"]').click(); $('#profile-dlg').getBoundingClientRect(); out.rows = document.querySelectorAll('#profile-dlg .rg-row').length; out.ms = Math.round(performance.now() - t); $('#pf-cancel').click(); await wait(200);
+      $('[data-act="pf-remove"]').click(); await wait(300); $('#lib-q').value = ''; $('#lib-q').dispatchEvent(new Event('input', { bubbles: true })); await wait(300); return out; })()`);
+    // a library light with resting values, movement and beam: saved from Patch, a new one sends the same
+    pf.same = await js(`(async () => { const m = window.__msp, S = m.S, $ = (q) => document.querySelector(q), wait = (n) => new Promise((r) => setTimeout(r, n)), last = () => S.show.fixtures.at(-1);
+      const search = async (x) => { $('#lib-q').value = x; $('#lib-q').dispatchEvent(new Event('input', { bubbles: true })); await wait(400); }, add = async () => { $('#fx-count').value = 1; $('#fx-add').click(); await wait(300); return last(); };
+      await search('Spica 250M'); const a = structuredClone(await add());
+      $('#patch-panel tr[data-fx="' + a.id + '"] [data-act="edit-ch"]').click(); $('#ce-profile').click(); await wait(200);
+      const mo = $('#pf-model'); mo.value = 'Spica mine'; mo.dispatchEvent(new Event('input', { bubbles: true })); $('#pf-save').click(); await wait(400);
+      await search('Spica mine'); const b = await add(), pickOf = (f) => JSON.stringify([f.channels, f.defaults, f.pt, f.beamDeg, f.model.cat, f.ranges]);
+      $('[data-act="pf-remove"]').click(); await wait(300); await search(''); return { rest: Object.keys(a.defaults || {}).length, same: pickOf(a) === pickOf(b), key: b.model.key !== a.model.key }; })()`);
     Object.assign(pf, await js(`(async () => {
       const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n)), $ = (q) => document.querySelector(q);
       for (const n of ['Par <54>', 'From the rig']) { const o = [...document.querySelectorAll('#lib-results option')].find((x) => x.textContent.endsWith(n)), l = $('#lib-results'); l.value = o.value; l.dispatchEvent(new Event('change', { bubbles: true })); $('[data-act="pf-remove"]').click(); await wait(400); }
-      window.confirm = window.__pfAsk; const still = S.show.fixtures.at(-1).channels.length;
+      window.confirm = window.__pfAsk; const still = S.show.fixtures.findLast((f) => f.model?.name === 'Par <54>').channels.length;
       m.loadShowData(JSON.parse(window.__pfWas), S.filePath); delete window.__pfWas; m.mutate(() => {});
       return { still };
     })()`));
@@ -775,6 +800,9 @@ app.whenReady().then(async () => {
     check('light profiles: exported to a file and imported whole, asking before it replaces one', pf.exportName === 'Budget Par -54- light profile.json' && pf.refused && pf.whole, JSON.stringify(pf));
     check('light profiles: changing or removing one leaves patched lights alone', pf.kept === 'Dimmer' && pf.fresh === 'Master' && pf.still === 5 && pf.left === 0, JSON.stringify(pf));
     check('light profiles: a copy needs its own name, and closing asks first', pf.copy === 'Par <54> copy' && /already have/.test(pf.clash) && pf.closed, JSON.stringify(pf));
+    check('light profiles: Esc asks every time before it closes an unfinished one', pf.esc.join() === '3,Half done', JSON.stringify(pf.esc));
+    check('value ranges: 16-bit ones nobody touched are saved as they are, and a very big profile still opens', pf.wide.wide && pf.wide.same && pf.wide.name === 'Master' && pf.wide.ready && pf.wide.rows >= 4000 && pf.wide.ms < 5000, JSON.stringify(pf.wide));
+    check('light profiles: saved from a library light, it keeps the resting values, movement and beam', pf.same.rest > 0 && pf.same.same && pf.same.key, JSON.stringify(pf.same));
     check('light profiles: a patched light can be saved as one, with its value ranges', pf.open && pf.rig.modes[0].c.join() === 'Dimmer,Red,Green,Blue' && /Strobe slow to fast/.test(JSON.stringify(pf.rig.rt)), JSON.stringify(pf));
     // Colour wheel: drag it to colour the ticked fixtures; sections of a light bar; folded colour faders.
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => {
