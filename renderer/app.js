@@ -2,7 +2,7 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, parseRanges, formatRanges, masterChannels, litInBlackout, outputChannels,
+  channelRanges, rangeAt, rangeValue, masterChannels, litInBlackout, outputChannels,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
@@ -29,6 +29,7 @@ import { PanelResizer } from './resize.js';
 import { wireValueEditing, editNumber } from './valueedit.js';
 import { bestSource, copyLooks } from './copy-looks.js';
 import { NAME_GROUPS, followNames, isPlainName, menuName, namedAs, nameNote } from './channel-names.js';
+import { HINTS, nextFrom, rangeWords, rangesOf, rowProblem, rowsOf } from './range-words.js';
 import { MAX_FILE, profileFile, profileFileName, readProfileFile } from './profile-file.js';
 import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, findMine, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
 import { makeSortable, moveItem } from './dragsort.js';
@@ -3179,15 +3180,89 @@ function nameMenuChanged(t) {
 }
 
 // ---- light profiles: a light the person sets up from its manual, once, in one window
+// Value ranges: a row for each, and the next one appears by itself until the channel reaches 255.
+const OWN_WORDS = ' other';
+const rangeOption = (w, on) => `<option value="${esc(w)}" ${on ? 'selected' : ''}>${esc(HINTS[w] || w)}</option>`;
+const rangeRow = ({ from, to, label }) => `<div class="rg-row"><input type="number" class="rg-from num" min="0" max="255" value="${from}" aria-label="From" /><span>to</span><input type="number" class="rg-to num" min="0" max="255" value="${to}" placeholder="end" aria-label="To" />
+  <select class="rg-what" aria-label="What it does"><option value="">What it does…</option>${label ? rangeOption(label, true) : ''}</select><input class="rg-own hidden" maxlength="120" placeholder="Type what it does" aria-label="What it does" />
+  <button type="button" class="link rg-del" aria-label="Remove this range">✕</button></div>`;
+function rangeBox(ranges, i) {
+  const rows = rowsOf(ranges), next = nextFrom(rows);
+  if (next !== null) rows.push({ from: next, to: '', label: '' });
+  return `<div class="ce-ranges" data-ch="${i}" role="group" aria-label="Value ranges of channel ${i + 1}">${rows.map(rangeRow).join('')}<div class="rg-says" role="status"></div></div>`;
+}
+const readRow = (el) => {
+  const n = (q) => { const b = $(q, el); return b.value.trim() === '' ? (b.validity.badInput ? NaN : '') : Number(b.value); };
+  const what = $('.rg-what', el).value;
+  return { from: n('.rg-from'), to: n('.rg-to'), label: what === OWN_WORDS ? $('.rg-own', el).value.trim() : what };
+};
+const rowsIn = (box) => $$('.rg-row', box).map(readRow);
 const rangesIn = (el) => {
   const ranges = {};
-  $$('.ce-ranges', el).forEach((t) => { const r = parseRanges(t.value); if (r.length) ranges[t.dataset.ch] = r; });
+  for (const box of $$('.ce-ranges', el)) { const r = rangesOf(rowsIn(box)); if (r.length) ranges[box.dataset.ch] = r; }
   return ranges;
 };
+// Why the ranges in `el` can't be saved yet, or ''.
+const rangeProblem = (el) => {
+  for (const box of $$('.ce-ranges', el)) for (const x of rowsIn(box)) { const why = rowProblem(x); if (why) return `Channel ${Number(box.dataset.ch) + 1}, range from ${x.from}: ${why}.`; }
+  return '';
+};
+// All the words go in the menu when it's first used: a big light can have hundreds of ranges.
+function fillRangeMenu(sel) {
+  if (sel.dataset.full) return;
+  sel.dataset.full = '1';
+  const now = sel.value, tr = sel.closest('tr'), name = $('.ce-name', tr), words = rangeWords(name.value === OTHER ? $('.ce-other', tr).value : name.value);
+  const known = words.some(([, list]) => list.includes(now));
+  let picked = false;
+  const opt = (w) => { const on = w === now && !picked; picked ||= on; return rangeOption(w, on); };
+  sel.innerHTML = `<option value="">What it does…</option>${now && !known ? opt(now) : ''}${words.map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(opt).join('')}</optgroup>`).join('')}<option value="${OWN_WORDS}">Other…</option>`;
+}
+// A number or word changed, or a row went (`cut`: the number it started at): keep the rows joined up, one after
+// the other, and ask for the next one until 255.
+function rangesChanged(box, was = [], cut = null) {
+  const rows = $$('.rg-row', box);
+  rows.forEach((el, i) => { // a row that followed on from the one before still does
+    const before = i ? readRow(rows[i - 1]).to : null, had = i ? was[i - 1]?.to : undefined;
+    if (i && Number.isInteger(before) && (had === '' || readRow(el).from === had + 1) && before < 255) $('.rg-from', el).value = before + 1;
+  });
+  if (cut !== null && rows[cut.at]) $('.rg-from', rows[cut.at]).value = cut.from;
+  const blank = (x) => x && x.to === '' && !x.label;
+  let now = rowsIn(box);
+  while (now.length > 1 && blank(now.at(-1)) && nextFrom(now.slice(0, -1)) === null) { $$('.rg-row', box).at(-1).remove(); now = rowsIn(box); }
+  const next = nextFrom(now);
+  if (next !== null) $('.rg-says', box).insertAdjacentHTML('beforebegin', rangeRow({ from: next, to: '', label: '' }));
+  const bad = now.map(rowProblem);
+  $$('.rg-row', box).forEach((el, i) => $('.rg-to', el).classList.toggle('bad', !!bad[i]));
+  const why = now.findIndex((_, i) => bad[i]);
+  $('.rg-says', box).textContent = why >= 0 ? `From ${now[why].from}: ${bad[why]}.` : next ? `Goes up to ${next - 1} so far. Carry on until 255.` : '';
+  box._rows = rowsIn(box);
+}
+function wireRanges(el) {
+  const open = (e) => { if (e.target.classList.contains('rg-what')) fillRangeMenu(e.target); };
+  el.addEventListener('pointerdown', open); el.addEventListener('focusin', open);
+  el.addEventListener('beforeinput', (e) => { const b = e.target.closest('.ce-ranges'); if (b) b._rows = rowsIn(b); });
+  el.addEventListener('focusin', (e) => { const b = e.target.closest('.ce-ranges'); if (b) b._rows = rowsIn(b); });
+  el.addEventListener('input', (e) => { const b = e.target.closest('.ce-ranges'); if (b) rangesChanged(b, b._rows); });
+  el.addEventListener('change', (e) => {
+    const t = e.target, own = t.classList.contains('rg-what') && t.parentElement.querySelector('.rg-own');
+    if (!own) return;
+    own.classList.toggle('hidden', t.value !== OWN_WORDS);
+    if (t.value === OWN_WORDS) own.focus();
+    rangesChanged(t.closest('.ce-ranges'), t.closest('.ce-ranges')._rows);
+  });
+  el.addEventListener('click', (e) => {
+    if (!e.target.classList.contains('rg-del')) return;
+    const row = e.target.parentElement, box = row.parentElement, at = $$('.rg-row', box).indexOf(row), from = $('.rg-from', row).value;
+    row.remove();
+    if (!$('.rg-row', box)) $('.rg-says', box).insertAdjacentHTML('beforebegin', rangeRow({ from: 0, to: '', label: '' }));
+    rangesChanged(box, rowsIn(box), { at, from });
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
 const channelRow = (name, i, ranges, dmx = '', end = '') => `<tr>
         <td>${i + 1}</td>${dmx}
         <td class="ce-cell">${nameMenu(name, i)}</td>
-        <td><textarea class="ce-ranges" data-ch="${i}" aria-label="Value ranges of channel ${i + 1}" rows="${Math.min(8, Math.max(2, (ranges || []).length + 1))}" cols="44" placeholder="e.g. 0-10 Off&#10;11-255 Strobe slow to fast">${esc(formatRanges(ranges))}</textarea></td>${end}
+        <td>${rangeBox(ranges, i)}</td>${end}
       </tr>`;
 
 // Make or change a profile. onSaved gets the saved light and the mode that was showing.
@@ -3216,7 +3291,7 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
     if (el('#pf-type').value) m.type = el('#pf-type').value; else delete m.type;
   };
   const says = () => {
-    const why = draftProblem(userFixtures(), draft);
+    const why = draftProblem(userFixtures(), draft) || rangeProblem(dlg);
     el('#pf-save').disabled = !!why;
     el('#pf-says').textContent = why || (draft.k ? "Lights already in a show keep the channels they have. Only lights you add from now on use the changes." : 'Saved on this computer, for any show.');
     el('#pf-warn').innerHTML = mode().c.every(isPlainName) ? '' : blackoutWarning({ profile: 'custom', channels: mode().c, ranges: mode().ranges, defaults: mode().d });
@@ -3240,12 +3315,13 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
         ${draft.modes.length > 1 ? '<button type="button" class="link" id="pf-del-mode">Remove this mode</button>' : ''}</div>
       <p class="muted small" id="pf-sec-says"></p>
       <div id="pf-layout"></div>
-      <p class="muted small">Go down the channel table in the light's manual and choose what each channel does. Where one channel does different things across 0-255, type the ranges, one per line. In Scenes &amp; FX it then gets a menu of them.</p>
+      <p class="muted small">Go down the channel table in the light's manual and choose what each channel does. Where one channel does different things across 0-255, fill in where each one ends and choose what it does. The next one appears until you reach 255. In Scenes &amp; FX it then gets a menu of them.</p>
       <table class="patch ch-table"><thead><tr><th>Ch</th><th>What it does</th><th>Value ranges (optional)</th><th></th></tr></thead><tbody>
-      ${m.c.map((n, i) => channelRow(n, i, m.ranges[i], '', `<td>${m.c.length > 1 ? `<button type="button" class="link" data-pfd="${i}" aria-label="Remove channel ${i + 1}">✕</button>` : ''}</td>`)).join('')}</tbody></table>
+      ${m.c.map((n, i) => channelRow(n, i, m.ranges[i], '', `<td>${m.c.length > 1 ? `<button type="button" class="link" data-pfd="${i}" aria-label="Remove channel ${i + 1}">Remove</button>` : ''}</td>`)).join('')}</tbody></table>
       <p><button type="button" class="link" id="pf-add">+ Add a channel</button></p>`;
     says();
   };
+  wireRanges(dlg);
   dlg.addEventListener('input', (e) => { if (e.target.classList.contains('ce-other')) nameMenuChanged(e.target); take(); says(); });
   dlg.addEventListener('change', (e) => {
     const t = e.target;
@@ -3261,7 +3337,7 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
       if (!setSections(m, n)) toast("That's more channels than a universe has", 'error');
       else if (n > 1 && !m.type && guessedType(draft, m) !== 'pixel') m.type = 'pixel'; // the type that shows them
       render(); el('#pf-sections').focus();
-    } else if (t.classList.contains('ce-name') || t.id === 'pf-type') { if (t.id !== 'pf-type') nameMenuChanged(t); take(); says(); }
+    } else if (t.matches('.ce-name, .rg-what, #pf-type')) { if (t.classList.contains('ce-name')) nameMenuChanged(t); take(); says(); }
   });
   dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); }); // Enter in a box doesn't save half a light
   const close = () => { take(); if (JSON.stringify(draft) === start || confirm('Close without saving this light profile?')) dlg.close(); };
@@ -3276,7 +3352,7 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
     else if (t.dataset.pfd) { take(); dropChannel(mode(), Number(t.dataset.pfd)); render(); }
     else if (t.id === 'pf-save') {
       take();
-      if (draftProblem(userFixtures(), draft)) { says(); return; }
+      if (draftProblem(userFixtures(), draft) || rangeProblem(dlg)) { says(); return; }
       const r = saveDraft(userFixtures(), draft, `mine/${uid('light')}`);
       t.disabled = true;
       if (!(await storeUserFixtures(r.list))) { t.disabled = false; return; }
@@ -3330,7 +3406,7 @@ function renderChannelEditor() {
   const same = sameTypeAs(fx);
   return `<div class="panel ch-editor" id="ch-editor">
     <h3>Channels: ${esc(fx.name)} <span class="muted small">${esc(fixtureTypeName(fx))}</span></h3>
-    <p class="muted small">Choose what each channel does. StageQ uses the names under Brightness and Colour for the colour wheel, effects, Blackout and the GM. For anything that isn't in the menu, such as a laser pattern, choose <b>Other…</b> and type a name. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), type the ranges from the manual, one per line: <code>0-10 Off</code>, <code>11-255 Strobe slow to fast</code>. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
+    <p class="muted small">Choose what each channel does. StageQ uses the names under Brightness and Colour for the colour wheel, effects, Blackout and the GM. For anything that isn't in the menu, such as a laser pattern, choose <b>Other…</b> and type a name. Where one channel does different things across 0-255 (like a budget par's strobe or mode channel), fill in where each range in the manual ends and choose what it does. The next one appears until you reach 255. In Scenes &amp; FX that channel then gets a menu of its functions.</p>
     <table class="patch ch-table"><thead><tr><th>Ch</th><th>DMX</th><th>Name</th><th>Value ranges (optional)</th></tr></thead><tbody>
       ${fixtureChannels(fx).map((n, i) => channelRow(n, i, channelRanges(fx, i), `<td class="muted">${fx.address + i}</td>`)).join('')}
     </tbody></table>
@@ -3345,6 +3421,8 @@ function saveChannelEditor() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
   if (!fx) return;
   const names = chosenNames($('#ch-editor'), fixtureChannels(fx));
+  const wrong = rangeProblem($('#ch-editor'));
+  if (wrong) { toast(wrong, 'error'); return; }
   const ranges = rangesIn($('#ch-editor'));
   const targets = editorTargets(fx);
   mutate(() => {
@@ -5840,6 +5918,7 @@ function wireEvents() {
 
   // patch
   const pp = $('#patch-panel');
+  wireRanges(pp);
   pp.addEventListener('input', (e) => {
     if (e.target.classList.contains('ce-other')) { nameMenuChanged(e.target); renderNameEffects(); return; }
     if (e.target.id === 'lib-q') { patchUi.q = e.target.value; clearTimeout(pp._qt); pp._qt = setTimeout(renderLibResults, 120); }
@@ -5943,12 +6022,13 @@ function wireEvents() {
     } else if (t.id === 'ce-cancel') { patchUi.edit = null; renderPatch();
     } else if (t.id === 'ce-addch') {
       const tb = $('#ch-editor tbody'); const i = tb.children.length; const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
-      tb.insertAdjacentHTML('beforeend', `<tr><td>${i + 1}</td><td class="muted">${fx.address + i}</td><td class="ce-cell">${nameMenu(`Ch ${i + 1}`, i)}</td><td><textarea class="ce-ranges" data-ch="${i}" rows="2" cols="44"></textarea></td></tr>`);
+      tb.insertAdjacentHTML('beforeend', channelRow(`Ch ${i + 1}`, i, null, `<td class="muted">${fx.address + i}</td>`));
       renderNameEffects();
     } else if (t.id === 'lib-new') { newProfile();
     } else if (t.id === 'ce-profile') {
       const fx = S.show.fixtures.find((f) => f.id === patchUi.edit);
       if (!fx) return;
+      if (rangeProblem($('#ch-editor'))) { toast(rangeProblem($('#ch-editor')), 'error'); return; }
       const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), ranges = rangesIn($('#ch-editor'));
       loadFixtureLib().then(() => { const { draft, at } = draftFrom(userFixtures(), fx, names, ranges, { ...(fx.stage?.shape ? { type: fx.stage.shape } : {}), layout: fx.layout }); openProfile(draft, at, () => { if (patchUi.profile === 'library') renderLibResults(); }); });
     } else if (['pf-edit', 'pf-copy', 'pf-export', 'pf-remove'].includes(t.dataset.act)) {
