@@ -25,7 +25,9 @@ export const profileFileName = (f) => `${`${f.m} ${f.n}`.replace(/[^\p{L}\p{N} .
 const list = (v, max, what) => { if (!Array.isArray(v)) return []; if (v.length > max) throw new Error(`it has too many ${what}`); return v; };
 const words = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '');
 const number = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
+const MAX_RANGES = 4000; // in one mode: far more than any light has, and few enough to show at once
 const dmx = (v) => { const n = number(v, 0, 255); return n === null ? null : Math.round(n); };
+const edge = (v) => { const n = number(v, 0, 65535); return n === null ? null : Math.round(n); }; // 16-bit channels have ranges past 255
 
 // The light in a profile file, in the library's shape and with `key` as its key. null when the file is
 // something else, such as another program's fixture file. Throws when it's a profile StageQ can't use.
@@ -38,15 +40,17 @@ export function readProfileFile(text, key) {
   if (!model) throw new Error('it has no model name');
   const modes = list(j.modes, 100, 'modes').map((x) => {
     const channels = list(x?.channels, 512, 'channels'), d = {}, r = {};
+    let count = 0;
     if (!channels.length) throw new Error('one of its modes has no channels');
     const c = channels.map((ch, i) => {
       const rest = dmx(ch?.rest), ranges = list(ch?.ranges, 256, 'value ranges').flatMap((y) => {
-        const a = dmx(y?.[0]), b = dmx(y?.[1]);
+        const a = edge(y?.[0]), b = edge(y?.[1]);
         return a === null || b === null ? [] : [[Math.min(a, b), Math.max(a, b), words(y[2], 120) || `${a}–${b}`]];
       }).sort((p, q) => p[0] - q[0]);
+      if ((count += ranges.length) > MAX_RANGES) throw new Error('it has too many value ranges');
       if (rest !== null) d[i] = rest;
       if (ranges.length) r[i] = rt.push(ranges) - 1;
-      return words(ch?.name, 60) || `Ch ${i + 1}`;
+      return words(ch?.name, 120) || `Ch ${i + 1}`;
     });
     // Beam layouts: check x.layout and add it here (and to profileFile above).
     return { n: words(x.name, 60) || `${c.length}-channel`, s: '', c, ...(typeof x.type === 'string' && Object.hasOwn(TYPES, x.type) ? { type: x.type } : {}),

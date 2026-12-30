@@ -32,8 +32,10 @@ export function nextFrom(rows) {
   return whole(last.to) && last.to < 255 && !(whole(last.from) && last.from > last.to) ? last.to + 1 : null;
 }
 
-// What's wrong with a row, or ''.
-export function rowProblem({ from, to, label }) {
+// What's wrong with a row, or ''. `kept` is a row nobody changed: it stays as it is, whatever it says (the
+// library has 16-bit channels, with ranges past 255).
+export function rowProblem({ from, to, label, kept }) {
+  if (kept) return '';
   if (to === '' && !label) return '';
   if (to === '') return 'type where it ends';
   if (!whole(from) || !whole(to)) return 'use numbers from 0 to 255';
@@ -42,5 +44,5 @@ export function rowProblem({ from, to, label }) {
 
 // The ranges to save. Rows nobody filled in are left out.
 export function rangesOf(rows) {
-  return rows.filter((r) => r.to !== '' && !rowProblem(r)).map(({ from, to, label }) => [from, to, String(label || '').trim() || `${from}–${to}`]);
+  return rows.filter((r) => r.to !== '' && !rowProblem(r)).map(({ from, to, label, kept }) => kept || [from, to, String(label || '').trim() || `${from}–${to}`]);
 }

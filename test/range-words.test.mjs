@@ -42,5 +42,9 @@ test('wrong numbers are caught, and what was saved before comes back the same', 
   for (const bad of [NaN, 256, -1, 1.5]) assert.match(rowProblem(row(0, bad)), /0 to 255/);
   const old = [[0, 10, 'Off'], [20, 30, 'gap & <odd>'], [25, 255, 'overlap']];
   assert.deepEqual(rangesOf(rowsOf(old)), old);
+  const wide = [0, 65535, 'Speed'];
+  assert.equal(rowProblem({ ...row(0, 65535, 'Speed'), kept: wide }), '');
+  assert.deepEqual(rangesOf([{ ...row(0, 65535, 'Speed'), kept: wide }]), [wide]);
+  assert.match(rowProblem(row(0, 65535, 'Speed')), /0 to 255/); // once it's changed
   assert.deepEqual(rangesOf([row(0, 9), row(10, '')]), [[0, 9, '0–9']]);
 });
