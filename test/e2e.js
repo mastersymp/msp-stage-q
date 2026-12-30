@@ -660,7 +660,7 @@ app.whenReady().then(async () => {
     const rg = await js(`JSON.stringify(window.__msp.S.show.fixtures.find((f) => f.id === 'fx1').ranges)`);
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.scenes.push({ id: 'rtest', name: 'Range test', color: '#888888', values: {} }); }); S.selectedSceneId = 'rtest'; document.querySelector('#tabs button[data-tab="scenes"]').click(); })()`);
     await sleep(300);
-    const picked = await js(`(() => { const sel = document.querySelector('#fixture-cards .fx-card[data-fx="fx1"] select.frange[data-ch="3"]'); if (!sel) return 'no menu'; sel.value = '1'; sel.dispatchEvent(new Event('change', { bubbles: true })); return window.__msp.S.show.scenes.find((x) => x.id === 'rtest').values.fx1[3]; })()`);
+    const picked = await js(`(() => { const sel = document.querySelector('#fixture-cards .fx-card[data-fx="fx1"] select.frange[data-ch="3"]'); if (!sel) return 'no menu'; sel.value = '1'; sel.dispatchEvent(new Event('change', { bubbles: true })); const v = window.__msp.shownLook().values.fx1[3]; window.__msp.saveLook(); return v; })()`);
     check('channel value ranges: typed on Patch, picked from a menu in the look', rg === '{"3":[[0,10,"Off"],[11,255,"Strobe slow to fast"]]}' && picked === 133, `${rg} -> ${picked}`);
     // Channel names come from a menu on Patch: what was saved stays as it is, and what goes by a name follows it.
     const cm = await js(`(async () => {
@@ -812,7 +812,7 @@ app.whenReady().then(async () => {
       S.show.scenes.push({ id: 'cwtest', name: 'Wheel test', color: '#888888', values: {} }); });
       S.selectedSceneId = 'cwtest'; S.selectedFixtures.clear(); document.querySelector('#tabs button[data-tab="scenes"]').click(); m.renderAll(); })()`);
     await sleep(300);
-    const cwVals = () => js(`JSON.parse(JSON.stringify(window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values))`);
+    const cwVals = () => js(`JSON.parse(JSON.stringify(window.__msp.shownLook().values))`);
     const cwTick = (id) => js(`document.querySelector('#fixture-cards .fx-card[data-fx="${id}"] .fx-sel').click()`);
     // real mouse input: x and y are -1 to 1 across the wheel
     const cwDrag = async (pts) => {
@@ -847,14 +847,14 @@ app.whenReady().then(async () => {
     const blue = await cwVals();
     check('typed colour code and UV slider; a light bar shows one set of colour faders, or all 16', blue.fx1[3] === 255 && blue.fx1[1] === 0 && blue.cwuv[2] === 255 && blue.cwuv[5] === 90 && cwUi.folded === 6 && cwUi.open === 18 && cwUi.again === 6
       && cwUi.par === 4 && cwUi.hex === '#0000ff' && cwUi.secs.length === 4 && cwUi.secs.every((c) => c === 'rgb(0, 0, 255)') && /1 of the 4/.test(cwUi.note), JSON.stringify(cwUi));
-    const tog = await js(`(() => { const v = () => ({ ...window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values.cwbar });
+    const tog = await js(`(() => { const v = () => ({ ...window.__msp.shownLook().values.cwbar });
       const card = () => document.querySelector('.fx-card[data-fx="cwbar"]');
       const move = (name, n) => { const f = [...card().querySelectorAll('.fader')].find((x) => x.offsetParent && x.dataset.name === name), r = f.querySelector('input[type=range]'); r.value = n; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); };
       const text = (name) => [...card().querySelectorAll('.fader')].find((x) => x.offsetParent && x.dataset.name === name).querySelector('.fval').textContent;
       move('Red', 77); const all = v();
       card().querySelector('[data-sec="2"]').click(); move('Red', 200); const one = v(), t1 = text('Red');
       card().querySelector('[data-sec="all"]').click(); const t2 = text('Red');
-      return { all: [2, 6, 10, 14].map((i) => all[i]), one: [2, 6, 10, 14].map((i) => one[i]), t1, t2, par: window.__msp.S.show.scenes.find((x) => x.id === 'cwtest').values.fx1[1] }; })()`);
+      return { all: [2, 6, 10, 14].map((i) => all[i]), one: [2, 6, 10, 14].map((i) => one[i]), t1, t2, par: window.__msp.shownLook().values.fx1[1] }; })()`);
     check('one fader moves every section of a light bar together; picking a section moves only that one', JSON.stringify(tog) === JSON.stringify({ all: [77, 77, 77, 77], one: [77, 77, 200, 77], t1: '200', t2: 'mixed', par: 77 }), JSON.stringify(tog));
     await cwDrag([[0, 0], [-0.8, 0.46]]); // back to one colour: blue
     const cueSel = await js(`window.__msp.S.selectedCueId`);
@@ -869,7 +869,7 @@ app.whenReady().then(async () => {
       m.mutate(() => { S.show.fixtures.push({ ...S.show.fixtures.find((f) => f.id === 'cwbar'), id: 'cwbar2', name: 'Light bar 2', address: 260 }); }); m.renderSceneEditor();
       const wait = () => new Promise((r) => setTimeout(r, 60)), click = async (q) => { $(q).click(); await wait(); };
       const type = (q, v) => { const b = $(q); b.focus(); b.value = v; b.dispatchEvent(new Event('change', { bubbles: true })); return document.activeElement === b; };
-      const vals = () => JSON.parse(JSON.stringify(S.show.scenes.find((x) => x.id === 'cwtest').values));
+      const vals = () => JSON.parse(JSON.stringify(m.shownLook().values));
       if ($('.fx-card[data-fx="cwdim"] .fx-sel').checked) await click('.fx-card[data-fx="cwdim"] .fx-sel');
       ed.scrollTop = ed.scrollHeight - ed.clientHeight - 100; await wait();
       const top0 = ed.scrollTop, cardTop = () => $('.fx-card[data-fx="cwbar2"]').getBoundingClientRect().top, card0 = cardTop();
@@ -920,7 +920,7 @@ app.whenReady().then(async () => {
       ev('pointerdown', r.left + r.width / 2, r.top + r.height / 2);
       ev('pointermove', r.right - 1, r.top + 1);
       ev('pointerup', r.right - 1, r.top + 1);
-      return m.scenePanTilt(S.show.scenes.find((x) => x.id === 'aim'), S.show.fixtures.find((f) => f.id === 'fx3'));
+      return m.scenePanTilt(m.shownLook(), S.show.fixtures.find((f) => f.id === 'fx3'));
     })()`);
     check('mover position pad sets pan and tilt in the scene', pad.pan > 0.97 && pad.tilt > 0.97, JSON.stringify(pad));
     const aim2d = await js(`(async () => {
@@ -936,7 +936,7 @@ app.whenReady().then(async () => {
       mk('mousemove', 0.25, 0.95);
       mk('mouseup', 0.25, 0.95);
       const aim = await import('./aim.js');
-      const pt = m.scenePanTilt(S.show.scenes.find((x) => x.id === 'aim'), fx);
+      const pt = m.scenePanTilt(m.shownLook(), fx);
       const size = aim.stageSize(S.show.stage);
       const want = [(0.25 - 0.5) * size.w, 0, (0.95 - fl) / (1 - fl) * size.d];
       const hit = aim.beamHit(aim.fixturePos(fx, S.show.stage), aim.beamDir(fx, S.show.stage, pt), S.show.stage);
@@ -962,7 +962,7 @@ app.whenReady().then(async () => {
       await new Promise((r) => setTimeout(r, 200));
       const fx = S.show.fixtures.find((f) => f.id === 'fx3');
       const aim = await import('./aim.js');
-      const pt = m.scenePanTilt(S.show.scenes.find((x) => x.id === 'aim'), fx);
+      const pt = m.scenePanTilt(m.shownLook(), fx);
       const hit = aim.beamHit(aim.fixturePos(fx, S.show.stage), aim.beamDir(fx, S.show.stage, pt), S.show.stage);
       const out = { items: v3.items.size, fixtures: S.show.fixtures.length, got: hit.point.map((v) => Math.round(v * 100) / 100), err: Math.hypot(hit.point[0] + 2, hit.point[1], hit.point[2] - 5) };
       // the backdrop picks up the colour of the lights (spill), like "Light the set" in 2D
@@ -985,7 +985,7 @@ app.whenReady().then(async () => {
         S.show.fixtures.find((f) => f.id === 'fx3').stage = { x: 0.5, y: 0.3, shape: 'moverbeam' };
       }, { render: false });
       S.selectedFixtures.clear(); m.renderSceneEditor(); await wait(300);
-      const look = () => JSON.stringify(S.show.scenes.find((x) => x.id === 'aim').values), fx = (id) => S.show.fixtures.find((f) => f.id === id);
+      const look = () => JSON.stringify(m.shownLook().values), fx = (id) => S.show.fixtures.find((f) => f.id === id);
       const press = (c, x, y, { dx = 0, shift = false } = {}) => {
         const mk = (type, to, x1) => to.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x1, clientY: y, button: 0, shiftKey: shift }));
         mk('mousedown', c, x); if (dx) mk('mousemove', window, x + dx); mk('mouseup', window, x + dx);
@@ -1023,12 +1023,13 @@ app.whenReady().then(async () => {
     await js(`(() => { const m = window.__msp, S = m.S; m.mutate(() => { S.show.fixtures = S.show.fixtures.filter((f) => !/^pk/.test(f.id)); }); S.selectedFixtures.clear(); m.renderSceneEditor(); })()`);
     // + New copies the selected look, and changing the copy leaves the original alone. Undo takes it away.
     const fresh = await js(`(() => {
+      window.__msp.saveLook();
       const m = window.__msp, S = m.S, n = S.show.scenes.length, was = S.selectedSceneId;
       const src = S.show.scenes.find((x) => x.id === was), before = JSON.stringify(src.values);
       document.querySelector('#scene-new').click();
       const sc = S.show.scenes[S.show.scenes.length - 1], out = { added: S.show.scenes.length - n, picked: S.selectedSceneId === sc.id && sc.id !== was, name: sc.name, same: JSON.stringify(sc.values) === before, some: before.length > 2 };
       document.querySelector('#scene-clear').click();
-      out.cleared = Object.keys(S.show.scenes.find((x) => x.id === sc.id).values).length;
+      out.cleared = Object.keys(m.shownLook().values).length;
       out.kept = JSON.stringify(S.show.scenes.find((x) => x.id === was).values) === before;
       m.undo(); m.undo(); out.undone = S.show.scenes.length === n;
       S.selectedSceneId = null; m.renderAll(); document.querySelector('#scene-new').click();
