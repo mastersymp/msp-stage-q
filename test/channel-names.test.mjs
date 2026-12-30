@@ -60,7 +60,7 @@ test('automation follows a new name, and moves the same channels', () => {
     const { r, before, after, s } = rename(showOf(lights, [line(target, 'Rde'), line(target, 'Zoom')]), ['a', 'b'], ['Dimmer', 'Red', 'Zoom']);
     assert.deepEqual(after, before, target);
     assert.equal(s.cues[0].lightAuto[0].param, 'Red');
-    assert.deepEqual([r.follow.length, r.lost.length], [1, 0]);
+    assert.deepEqual([r.follow.length, r.lost.length, r.gained.length], [1, 0, 0]);
   }
   // two names the wrong way round
   const { before, after } = rename(showOf([lights[0]], [line('fx:a', 'Dimer'), line('fx:a', 'Rde')]), ['a'], ['Rde', 'Dimer', 'Zoom']);
@@ -85,8 +85,8 @@ test('what cannot follow is named and left alone', () => {
   assert.equal(one.s.cues[0].lightAuto[0].param, 'Rde');
   const merged = rename(showOf([lights[0]], [line('fx:a', 'Rde')]), ['a'], ['Red', 'Red']); // it would take the other Red too
   assert.equal(merged.r.lost.length, 1);
-  assert.deepEqual(rename(showOf([lights[0]], [line('fx:a', 'Red')]), ['a'], ['Red', 'Red']).r, { follow: [], lost: [] }); // still moves its own
-  assert.deepEqual(rename(showOf([lights[0]], [line('fx:a', 'Gone')]), ['a'], ['Lime', 'Red']).r, { follow: [], lost: [] }); // did nothing before
+  assert.deepEqual(rename(showOf([lights[0]], [line('fx:a', 'Red')]), ['a'], ['Red', 'Red']).r, { follow: [], lost: [], gained: [{ kind: 'line', name: 'a: Red in "Song"' }] }); // still moves its own, and one more
+  assert.deepEqual(rename(showOf([lights[0]], [line('fx:a', 'Gone')]), ['a'], ['Lime', 'Red']).r, { follow: [], lost: [], gained: [] }); // did nothing before
 });
 
 test('one-channel chases follow too, and other chases are left alone', () => {
@@ -97,4 +97,24 @@ test('one-channel chases follow too, and other chases are left alone', () => {
   const not = rename(showOf(lights, [], [ch(['a', 'c'])]), ['a', 'b'], ['Dimmer', 'Zoom']);
   assert.deepEqual(not.r.lost, [{ kind: 'chase', name: 'the chase "Zooms"' }]);
   assert.deepEqual(fixtureChannels(not.s.fixtures[2]), ['Dimmer', 'Zom']);
+});
+
+test('brightness lines: says when a light loses the channel they dim, or gets one', () => {
+  const bright = (names, was = ['Dimmer', 'Zoom'], target = 'all') => rename(showOf([fx('a', was)], [line(target, 'bright')]), ['a'], names).r;
+  assert.equal(bright(['Iris', 'Zoom']).lost[0].name, 'All lights: Brightness in "Song"');
+  assert.equal(bright(['Dimmer', 'Zoom'], ['Ch 1', 'Zoom']).gained.length, 1);
+  assert.deepEqual(bright(['Dimmer', 'Iris']), { follow: [], lost: [], gained: [] });
+  // on a type: the line stays with its lights, and still says it dims less
+  const s = showOf([{ id: 'a', name: 'a', profile: 'rgb', address: 1 }], [line('type:RGB', 'bright')]), { r, s: after } = rename(s, ['a'], ['Zoom', 'Green', 'Blue']);
+  assert.deepEqual([r.lost.length, after.cues[0].lightAuto[0].target], [1, 'type:Custom']);
+});
+
+test('chases and lines that start moving a channel because of its new name are listed', () => {
+  const ch = (change, more = {}) => ({ id: 'x', name: 'C', change, lights: [{ fx: 'a' }], ...more });
+  const run = (chase, was, names) => { const { follow, lost, gained } = rename(showOf([fx('a', was)], [], [chase]), ['a'], names).r; return [follow, lost, gained].map((x) => x.length).join(); };
+  assert.equal(run(ch('channel', { param: 'Zoom' }), ['Zoom', 'Ch 2'], ['Zoom', 'Zoom']), '0,0,1');
+  assert.equal(run(ch('brightness'), ['Dimmer', 'Ch 2'], ['Iris', 'Ch 2']), '0,1,0');
+  assert.equal(run(ch('colour'), ['Red', 'Green', 'Blue', 'Ch 4'], ['Red', 'Green', 'Blue', 'White']), '0,0,1');
+  assert.equal(run(ch('looks'), ['Dimmer'], ['Red']), '0,0,0');
+  assert.equal(rename(showOf([fx('a', ['Ch 1'])], [line('all', 'Red')]), ['a'], ['Red']).r.gained[0].name, 'All lights: Red in "Song"');
 });

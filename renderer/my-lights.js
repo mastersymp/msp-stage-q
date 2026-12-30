@@ -32,10 +32,14 @@ export const findMine = (list, d) => list.find((f) => same(f.m, brandOf(d)) && s
 // A draft from a light that's already patched. A profile it could have come from gets this as one of its modes.
 export function draftFrom(list, fx, channels, ranges, more = {}) {
   const from = { brand: fx.model?.manufacturer || '', model: fx.model?.name || '', mode: fx.model?.mode || '' };
-  const one = { ...more, n: from.mode === `${channels.length}-channel` ? '' : from.mode, c: [...channels], ranges: structuredClone(ranges) };
+  const own = { ...(fx.pt ? { pt: [...fx.pt] } : {}), ...(fx.beamDeg ? { ba: fx.beamDeg } : {}), ...(fx.model?.cat ? { cat: [...fx.model.cat] } : {}) };
+  const d = Object.fromEntries(Object.entries(fx.defaults || {}).filter(([i]) => Number(i) < channels.length)); // resting values
+  const one = { ...more, ...(Object.keys(d).length ? { d } : {}), n: from.mode === `${channels.length}-channel` ? '' : from.mode, c: [...channels], ranges: structuredClone(ranges) };
   const mine = from.model ? findMine(list, from) : null;
-  if (!mine) return { draft: { k: null, brand: from.brand, model: from.model, rest: {}, modes: [one] }, at: 0 };
-  const draft = draftOf(mine), i = draft.modes.findIndex((m) => same(modeName(m), modeName(one)));
+  if (!mine) return { draft: { k: null, brand: from.brand, model: from.model, rest: own, modes: [one] }, at: 0 };
+  const draft = draftOf(mine);
+  draft.rest = { ...own, ...draft.rest };
+  const i = draft.modes.findIndex((m) => same(modeName(m), modeName(one)));
   const at = i < 0 ? draft.modes.length : i;
   draft.modes[at] = { ...draft.modes[at], ...one };
   return { draft, at };

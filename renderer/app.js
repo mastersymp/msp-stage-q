@@ -3329,6 +3329,8 @@ function openProfile(draft, at = 0, onSaved = () => {}) {
   dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.preventDefault(); }); // Enter in a box doesn't save half a light
   const close = () => { take(); if (JSON.stringify(draft) === start || confirm('Close without saving this light profile?')) dlg.close(); };
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  // The browser lets a page hold off Esc only once, and then closes the window by itself. So Esc is handled here every time.
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) close(); } });
   dlg.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.id === 'pf-cancel') close();
@@ -3376,13 +3378,14 @@ const editorTargets = (fx) => ($('#ce-all') && $('#ce-all').checked ? sameTypeAs
 function renderNameEffects() {
   const fx = S.show.fixtures.find((f) => f.id === patchUi.edit), el = $('#ce-effects');
   if (!fx || !el) return;
-  const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), { follow, lost } = followNames(S.show, editorTargets(fx).map((f) => f.id), names);
+  const names = chosenNames($('#ch-editor'), fixtureChannels(fx)), { follow, lost, gained } = followNames(S.show, editorTargets(fx).map((f) => f.id), names);
   const n = (list, kind) => list.filter((x) => x.kind === kind).length;
   const both = [n(follow, 'line') && plural(n(follow, 'line'), 'automation line'), n(follow, 'chase') && plural(n(follow, 'chase'), 'chase')].filter(Boolean).join(' and ');
   el.innerHTML = [
     blackoutWarning({ ...fx, ...namedAs(fx, names) }),
     both ? `<p class="muted small">${both} will follow the new names.</p>` : '',
     lost.length ? `<p class="small"><b>These go by the old names and will stop working on the channels you rename:</b> ${esc(listed(lost.map((x) => x.name)))}. Set them up again after you save.</p>` : '',
+    gained.length ? `<p class="small"><b>Because of the new names, these will also move channels they leave alone now:</b> ${esc(listed(gained.map((x) => x.name)))}.</p>` : '',
   ].join('');
 }
 
