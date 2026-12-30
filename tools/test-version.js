@@ -7,7 +7,7 @@ const { build, version } = require('../package.json');
 
 const { fileAssociations, ...rest } = build;
 // Count up for each test build of the same version, so two of them can be told apart.
-const NUMBER = 1;
+const NUMBER = 2;
 module.exports = {
   ...rest,
   appId: 'com.msp.stageq.test',
