@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, alsoReplaced, TEMPLATE_FORMAT } from '../renderer/rig-template.js';
+import { makeTemplate, applyTemplate, checkTemplate, hasLighting, describeTemplate, templateParts, templateNotes, describeLoaded, TEMPLATE_FORMAT } from '../renderer/rig-template.js';
 
 const rigShow = () => ({
   format: 'msp-show', version: 1,
@@ -83,11 +83,74 @@ test('a template with no DMX output leaves the show\'s own output alone', () => 
   assert.deepEqual(applyTemplate(show, t2).show.settings.moreOutputs, t2.settings.moreOutputs);
 });
 
-test('the question names only what the template replaces', () => {
-  const live = 'Live page (its Live buttons and Live page settings)';
-  assert.equal(alsoReplaced(makeTemplate(rigShow())), `${live}, DMX output, House lights settings and New look fade`);
-  const bare = { fixtures: [] };
-  assert.equal(alsoReplaced(bare), '');
-  assert.equal(alsoReplaced({ ...bare, live: { bpm: 90, buttons: [] }, settings: { output: { type: 'none' }, defaultFade: 0 } }), 'New look fade');
-  assert.equal(alsoReplaced({ ...bare, settings: { output: { type: 'artnet' }, house: { level: 50 } } }), 'DMX output and House lights settings');
+// Choosing what to load. The show and the template share nothing but the ids given.
+const mine = () => ({
+  cues: [{ id: 'c1', events: [], lightAuto: [{ target: 'fx:old' }] }],
+  fixtures: [{ id: 'old', name: 'Old', universe: 3, address: 1, channels: ['Dimmer'] }],
+  scenes: [{ id: 'mine', name: 'Mine', values: { old: { 0: 255 } } }], chases: [], effects: [],
+  live: { bpm: 90, columns: 4, buttons: [{ id: 'm', ref: 'mine' }] },
+  settings: { output: { type: 'enttec', serialPath: 'A' }, moreOutputs: [{ type: 'sacn', universe: 2 }, { type: 'sacn', universe: 3 }], house: { mode: 'white', level: 30 }, defaultFade: 1 },
+  stage: { trusses: [{ id: 'mine' }] },
+});
+const theirs = () => ({
+  format: TEMPLATE_FORMAT, version: 1,
+  fixtures: [{ id: 'par', name: 'Par', profile: 'custom', universe: 2, address: 1, channels: ['Dimmer', 'Strobe'], ranges: { 1: [[0, 9, 'Off'], [10, 255, 'Strobe slow']] } }],
+  scenes: [{ id: 's1', name: 'Red', values: { par: { 0: 255 } } }],
+  chases: [{ id: 'ch1', name: 'Steps', steps: ['s1'] }, { id: 'ch2', name: 'Run', steps: [], lights: [{ fx: 'par' }] }],
+  effects: [{ id: 'e1', name: 'Pulse', fixtures: ['par'] }],
+  live: { bpm: 140, columns: 6, buttons: [{ id: 'b1', ref: 's1' }, { id: 'b2', ref: 'fx:e1' }, { id: 'b3', ref: 'mode:Strobe slow' }, { id: 'b4', ref: '__blackout' }] },
+  settings: { output: { type: 'artnet', universe: 0 }, moreOutputs: [{ type: 'artnet', universe: 1 }], house: { mode: 'scene', sceneId: 's1' }, defaultFade: 3 },
+  stage: { trusses: [{ id: 'theirs' }] },
+});
+const ALL = { lights: true, scenes: true, chases: true, effects: true, live: true, house: true, fade: true, output: true };
+const only = (...k) => Object.fromEntries(k.map((x) => [x, true]));
+
+test('every part of a template can be loaded on its own, and the rest of the show stays the same', () => {
+  const show = mine(), was = JSON.stringify(show), full = applyTemplate(show, theirs()).show;
+  assert.deepEqual(applyTemplate(show, theirs(), ALL).show, full, 'all parts ticked is the same as loading the whole template');
+  assert.deepEqual(applyTemplate(show, theirs(), {}).show, show);
+  const where = { lights: ['fixtures', 'stage'], scenes: ['scenes'], chases: ['chases'], effects: ['effects'], live: ['live'], house: ['settings.house'], fade: ['settings.defaultFade'], output: ['settings.output', 'settings.moreOutputs'] };
+  const flat = (s) => Object.fromEntries([...Object.entries(s).filter(([k]) => k !== 'settings'), ...Object.entries(s.settings).map(([k, v]) => [`settings.${k}`, v])]);
+  for (const [part, keys] of Object.entries(where)) {
+    const a = flat(applyTemplate(show, theirs(), only(part)).show), b = flat(show), changed = Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    assert.deepEqual(changed.sort(), [...keys].sort(), part);
+  }
+  assert.equal(JSON.stringify(show), was);
+});
+
+test('the DMX output is only ticked to begin with when the show has none', () => {
+  const on = (show) => Object.fromEntries(templateParts(show, theirs()).map((p) => [p.id, p.on]));
+  assert.deepEqual(on(mine()), { ...ALL, output: false });
+  assert.deepEqual(on({ settings: { output: { type: 'none' } } }), ALL);
+  assert.deepEqual(templateParts(mine(), { fixtures: [], settings: { output: { type: 'none' } } }), [], 'only what the template holds');
+});
+
+test('lights without outputs, and outputs without lights, keep a place for every universe', () => {
+  const show = mine(); show.settings.moreOutputs = [];
+  assert.deepEqual(applyTemplate(show, theirs(), only('lights')).show.settings.moreOutputs, [{ type: 'none' }]);
+  assert.match(templateNotes(show, theirs(), only('lights')).join(), /Lights on universe 2 will have no DMX output/);
+  assert.deepEqual(applyTemplate(mine(), theirs(), only('output')).show.settings.moreOutputs, [{ type: 'artnet', universe: 1 }, { type: 'none' }]);
+  assert.match(templateNotes(mine(), theirs(), only('output')).join(), /universe 3 will have no DMX output/);
+});
+
+test('the window says what will not work without the parts left out', () => {
+  const says = (...k) => templateNotes(mine(), theirs(), only(...k)).join(' | ');
+  assert.equal(says('fade'), ''); assert.equal(says('house', 'scenes', 'lights').includes('House lights'), false);
+  assert.match(says('scenes', 'chases', 'effects'), /^1 scene, 1 chase and 1 effect from the template use lights this show doesn't have, and can't light them\. Tick Lights/);
+  assert.match(says('chases'), /1 chase from the template steps through scenes this show doesn't have.*Tick Scenes/);
+  assert.match(says('live'), /2 Live buttons from the template will do nothing.*Tick Scenes and Effects/);
+  assert.match(says('live'), /1 Live button for a light's own mode/);
+  assert.match(says('house'), /House lights use a scene this show doesn't have/);
+  const swapped = says('lights', 'scenes', 'chases', 'effects', 'live', 'house');
+  assert.match(swapped, /^1 scene of this show's uses lights that are being replaced.* \| 1 cue has automation for lights that are being replaced/);
+  assert.doesNotMatch(swapped, /from the template|own mode/);
+  // What was missing already isn't blamed on the choice.
+  const broken = theirs(); broken.live.buttons = [{ id: 'x', ref: 'never' }]; broken.scenes[0].values = { ghost: { 0: 1 } };
+  assert.equal(templateNotes(mine(), broken, only('live', 'scenes')).join(), '');
+});
+
+test('the message afterwards names what was loaded', () => {
+  const parts = only('scenes', 'output');
+  assert.equal(describeLoaded(applyTemplate(mine(), theirs(), parts).counts, parts), '1 scene and DMX output');
+  assert.equal(describeLoaded(applyTemplate(mine(), theirs(), only('fade')).counts, only('fade')), 'New look fade');
 });

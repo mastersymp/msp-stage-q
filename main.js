@@ -411,17 +411,9 @@ ipcMain.handle('rig:open', async (_e, plot) => {
   return { path: r.filePaths[0], data };
 });
 
-ipcMain.handle('rig:confirm-replace', async (_e, { name, what, plotDetail, also }) => {
-  if (plotDetail) {
-    const p = await dialog.showMessageBox(win, { type: 'question', buttons: ['Open Plot', 'Cancel'], defaultId: 0, cancelId: 1, message: `Open the StageM plot "${name}" in this show?`, detail: plotDetail });
-    return p.response === 0;
-  }
-  const r = await dialog.showMessageBox(win, {
-    type: 'question', buttons: ['Load Template', 'Cancel'], defaultId: 0, cancelId: 1,
-    message: `Load "${name}" into this show?`,
-    detail: `This show's fixtures and stage layout will be replaced by the template's (${what}).${also ? ` This show's ${also} will be replaced too.` : ''} The template's scenes, chases and effects are added to this show's (older copies from the same template are updated). Audio cues and their timelines are kept.\n\nThe look that is on now is cleared, so lights can go dark until a cue or a Live button sets them.\n\nYou can undo this with Undo (Cmd/Ctrl+Z).`,
-  });
-  return r.response === 0;
+ipcMain.handle('rig:confirm-replace', async (_e, { name, plotDetail }) => {
+  const p = await dialog.showMessageBox(win, { type: 'question', buttons: ['Open Plot', 'Cancel'], defaultId: 0, cancelId: 1, message: `Open the StageM plot "${name}" in this show?`, detail: plotDetail });
+  return p.response === 0;
 });
 
 ipcMain.handle('show:confirm-stop', async () => {
