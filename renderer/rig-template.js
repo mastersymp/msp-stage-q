@@ -2,6 +2,7 @@
 // saved on its own so it can be loaded into other shows. No audio cues or timelines.
 
 import { channelRanges, fixtureChannels, universeOf } from './engine.js';
+import { tidyGroups } from './light-groups.js';
 
 export const TEMPLATE_FORMAT = 'stageq-lighting';
 export const TEMPLATE_EXT = 'stageqlx';
@@ -24,6 +25,7 @@ export function makeTemplate(show, { name = '', appVersion = '' } = {}) {
     app: appVersion ? `MSP StageQ ${appVersion}` : 'MSP StageQ',
     savedAt: new Date().toISOString(),
     fixtures: copy(s.fixtures || []),
+    ...(s.lightGroups?.length ? { lightGroups: copy(s.lightGroups) } : {}),
     stage: copy(s.stage || {}),
     scenes: copy(s.scenes || []),
     chases: copy(s.chases || []),
@@ -66,7 +68,7 @@ function mergeById(a, b) {
 
 // Load a template into a show (returns a new show; the one passed in is left alone).
 // `parts` says which parts to load ({ lights: true, scenes: true... }, see templateParts); without it, all of them.
-// A part left out stays as it is in the show. The rig (patch + stage) is replaced by the template's. Scenes,
+// A part left out stays as it is in the show. The rig (patch, light groups and stage) is replaced by the template's. Scenes,
 // chases and effects are merged: the template's replace ones with the same id and are added to the rest, so
 // cues already using this template's looks keep working. The live page is replaced when the template has
 // buttons. Audio cues, timelines and MIDI mapping are never touched.
@@ -74,7 +76,13 @@ export function applyTemplate(show, tpl, parts = null) {
   const t = copy(tpl);
   const out = copy(show);
   const take = (id) => !parts || !!parts[id];
-  if (take('lights')) { out.fixtures = t.fixtures || []; out.stage = { ...(t.stage || {}) }; }
+  if (take('lights')) {
+    out.fixtures = t.fixtures || []; out.stage = { ...(t.stage || {}) };
+    // Light groups come with the lights. The show's own stay only if they still have lights: the same rig loaded again.
+    const groups = (s) => (Array.isArray(s.lightGroups) ? s.lightGroups : []);
+    out.lightGroups = mergeById(groups(out), groups(t));
+    tidyGroups(out);
+  }
   for (const k of ['scenes', 'chases', 'effects']) if (take(k)) out[k] = mergeById(out[k], t[k]);
   if (take('live') && (t.live?.buttons || []).length) out.live = { ...(out.live || {}), ...t.live };
   out.settings = { ...(out.settings || {}) };
@@ -117,7 +125,7 @@ export function templateParts(show, tpl) {
       : same === all ? "This show already has them all. The template's copies replace those." : `${all - same} added to this show's. The other ${same} replace the copies this show already has.` };
   };
   return [
-    ((tpl.fixtures || []).length || (tpl.stage?.trusses || []).length) && { id: 'lights', title: `Lights, DMX addresses and stage layout (${plural((tpl.fixtures || []).length, 'light')})`, on: true,
+    ((tpl.fixtures || []).length || (tpl.stage?.trusses || []).length) && { id: 'lights', title: `Lights, ${tpl.lightGroups?.length ? 'light groups, ' : ''}DMX addresses and stage layout (${plural((tpl.fixtures || []).length, 'light')})`, on: true,
       text: `${mine ? `Replaces this show's ${plural(mine, 'light')} and stage layout.` : "Replaces this show's stage layout."} The lights that are on now go dark until a cue or a Live button sets them.` },
     added('scenes', 'Scenes'), added('chases', 'Chases'), added('effects', 'Effects'),
     buttons && { id: 'live', title: `Live page (${plural(buttons, 'button')})`, on: true, text: "Replaces this show's Live buttons and Live page settings." },

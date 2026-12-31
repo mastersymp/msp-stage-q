@@ -935,6 +935,18 @@ tr.paused .prog .bar { opacity: .5; }
 .fxchip { border-radius: 999px; padding: 3px 12px; font-size: 12px; white-space: nowrap; }
 .fxchip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
 .fxchip.none { opacity: .55; }
+.fxchip.lgroup { border-radius: 6px; font-weight: 600; } /* squarer than single lights */
+.fxchip.lgroup .n { opacity: .7; font-weight: 400; }
+.lg-pair { display: inline-flex; max-width: 100%; }
+.lg-pair .lgroup { border-radius: 6px 0 0 6px; overflow: hidden; text-overflow: ellipsis; }
+.lg-more { border-radius: 0 6px 6px 0; border-left: 0; padding: 3px 7px; font-size: 12px; }
+#stage-props .stage-groups { padding-bottom: 8px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.stage-groups p { margin: 8px 0 0; }
+#copy-groups:empty { display: none; }
+.plot-dlg label.tick { flex-direction: row; gap: 8px; flex: none; }
+#group-name { width: min(420px, calc(100vw - 40px)); }
+#group-name label { flex: none; } #group-name input { width: 100%; }
+#group-name .says { color: var(--danger); min-height: 1.3em; }
 .fxsecs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex-basis: 100%; }
 .fxchip.sec { min-width: 34px; padding: 3px 8px; text-align: center; }
 

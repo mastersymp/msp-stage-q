@@ -34,6 +34,7 @@ import { MAX_FILE, profileFile, profileFileName, readProfileFile } from './profi
 import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, findMine, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
 import { makeSortable, moveItem } from './dragsort.js';
 import { sameItem, newLookName, withDraft } from './look-draft.js';
+import { MAX_NAME, clickGroup, groupOn, groupOnly, groupsToJoin, joinGroups, nameProblem, suggestName, tidyGroups } from './light-groups.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
@@ -1229,6 +1230,127 @@ function pickSceneLight(fx, add) {
   $('#scene-editor').scrollTop = 0;
 }
 
+// ---- light groups (light-groups.js): a click picks all of a group's lights
+
+const lightGroups = () => S.show.lightGroups || [];
+const addKey = (e) => e.shiftKey || e.metaKey || e.ctrlKey;
+
+const groupChip = (g, picked) => {
+  const names = S.show.fixtures.filter((f) => g.lights.includes(f.id)).map((f) => f.name);
+  return `<button class="fxchip lgroup ${groupOn(g, picked) ? 'on' : ''}" data-lgroup="${esc(g.id)}" title="${esc(`${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${names.length - 12} more` : ''}. Shift-click adds the group to what's picked`)}">${esc(g.name)} <span class="n">${names.length}</span></button>`;
+};
+// Groups are made and changed from the lights picked where you are: on the Stage tab, or ticked under Scenes.
+const onStageTab = () => $('#tab-stage').classList.contains('active');
+const lightsPicked = () => (onStageTab() ? S.show.fixtures.filter((f) => stageView.selected.has(f.id)) : tickedFixtures());
+const idsOf = (list) => new Set(list.map((f) => f.id));
+// Change the groups themselves (renderAll leaves the Stage tab's panel alone).
+function changeGroups(fn) { mutate(fn); if (onStageTab()) renderStageProps(); }
+
+// The row of groups in the Scenes & FX editors and on the Stage tab. edit: with the buttons that make and change them.
+function groupBar(picked, { edit = false } = {}) {
+  const list = lightGroups();
+  if (!list.length && !edit) return '';
+  return `<div class="group-bar cw-row"><span class="muted">Light groups</span>
+      ${list.map((g) => (edit ? `<span class="lg-pair">${groupChip(g, picked)}<button class="lg-more" data-lgmenu="${esc(g.id)}" title="Rename, change or delete this group" aria-label="Change the group ${esc(g.name)}">⋯</button></span>` : groupChip(g, picked))).join('')}
+      ${edit ? `<button data-lgnew title="Give the ${onStageTab() ? 'lights picked on the stage' : 'ticked lights'} a name, so one click picks them all. Shift-click lights on the ${onStageTab() ? 'stage' : 'preview'} to pick several">+ New light group…</button>` : ''}</div>`;
+}
+
+// A group clicked under Scenes: tick its lights and show only their controls, like clicking lights on the preview.
+function pickSceneGroup(g, add) {
+  document.activeElement?.blur?.(); // a value still being typed belongs to the lights ticked until now
+  S.selectedFixtures = clickGroup(g, idsOf(tickedFixtures()), add);
+  S.fxFocus = true;
+  renderSceneEditor();
+  $('#scene-editor').scrollTop = 0;
+}
+
+// A group clicked on the Stage tab: pick its lights there, to line them up or move them together.
+function pickStageGroup(g, add) {
+  const ids = [...clickGroup(g, idsOf(lightsPicked()), add)];
+  stageView.trussSel = null; stageView.labelSel = null;
+  stageView.select(ids, ids[0]);
+}
+
+// Ask for a group's name. Returns it, or null for Cancel.
+async function askGroupName(title, name, id = null) {
+  if ($('#group-name')) return null;
+  const show = S.show, dlg = document.createElement('dialog');
+  dlg.id = 'group-name';
+  dlg.className = 'plot-dlg';
+  dlg.setAttribute('aria-labelledby', 'group-name-title');
+  dlg.innerHTML = `<form method="dialog">
+    <h3 id="group-name-title">${esc(title)}</h3>
+    <label>Name <input value="${esc(name)}" maxlength="${MAX_NAME}" placeholder="Front wash" autocomplete="off" autofocus /></label>
+    <p class="small says" role="status"></p>
+    <div class="row-end"><button type="button">Cancel</button> <button type="submit" value="ok" class="primary">Save</button></div>
+  </form>`;
+  const box = $('input', dlg);
+  $('button[type=button]', dlg).addEventListener('click', () => dlg.close(''));
+  $('form', dlg).addEventListener('submit', (e) => {
+    const bad = nameProblem(lightGroups(), box.value, id);
+    if (bad) { e.preventDefault(); $('.says', dlg).textContent = bad; box.focus(); }
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  box.select();
+  const pick = await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue), { once: true }));
+  dlg.remove();
+  if (pick !== 'ok') return null;
+  if (S.performing) { lockedToast(); return null; }
+  if (S.show !== show) { toast('The show changed, so the group was not saved. Try again.', 'error'); return null; } // Undo, or another show
+  return box.value.trim();
+}
+
+async function newLightGroup() {
+  const picked = lightsPicked();
+  if (!picked.length) { toast(onStageTab() ? 'Shift-click the lights for the group first' : 'Tick the lights for the group first, or Shift-click them on the preview'); return; }
+  const start = suggestName(picked.map((f) => f.name));
+  const name = await askGroupName(`New group of ${lightCount(picked.length)}`, nameProblem(lightGroups(), start) ? '' : start);
+  if (!name) return;
+  changeGroups(() => { S.show.lightGroups = [...lightGroups(), { id: uid('lg'), name, lights: picked.map((f) => f.id) }]; });
+  toast(`Saved the group "${name}"`);
+}
+
+function lightGroupMenu(g, x, y) {
+  const picked = lightsPicked(), same = groupOnly(g, idsOf(picked));
+  openMenu(x, y, [
+    { header: `${g.name} (${lightCount(g.lights.length)})` },
+    { label: picked.length && !same ? `Change it to the ${lightCount(picked.length)} picked now` : 'Change it to the picked lights', disabled: !picked.length || same,
+      run: () => { changeGroups(() => { g.lights = picked.map((f) => f.id); }); toast(`"${g.name}" is now ${lightCount(picked.length)}`); } },
+    { label: 'Rename…', run: async () => { const name = await askGroupName('Rename the group', g.name, g.id); if (name && name !== g.name) changeGroups(() => { g.name = name; }); } },
+    { label: 'Delete group', danger: true, run: () => { changeGroups(() => { S.show.lightGroups = lightGroups().filter((o) => o !== g); tidyGroups(S.show); }); toast(`Deleted the group "${g.name}". Its lights and looks stay as they are.`); } },
+  ]);
+}
+
+// Clicks on a row of groups in the Scenes & FX editors or on the Stage tab. Returns true if it was one.
+function onGroupBarClick(e) {
+  const t = e.target, chip = t.closest('[data-lgroup]'), more = t.closest('[data-lgmenu]');
+  if (t.closest('[data-lgnew]')) { newLightGroup(); return true; }
+  const g = (chip || more) && lightGroups().find((x) => x.id === (chip ? chip.dataset.lgroup : more.dataset.lgmenu));
+  if (!g) return false;
+  if (more) { const r = more.getBoundingClientRect(); lightGroupMenu(g, r.left, r.bottom + 4); }
+  else if (onStageTab()) pickStageGroup(g, addKey(e));
+  else if (S.looksMode === 'scenes') pickSceneGroup(g, addKey(e));
+  else pickEditorGroup(g, addKey(e));
+  return true;
+}
+
+// A group clicked in a chase or an effect: run it on just those lights, or with Shift add them or take them out.
+function pickEditorGroup(g, add) {
+  const chase = S.looksMode === 'chases', it = work(S.looksMode); if (!it) return;
+  const uses = chase && chaseUses(it), was = new Set(chase ? uses.keys() : it.fixtures);
+  const can = new Set(S.show.fixtures.filter((f) => !chase || canChase(f, it.change, it.param)).map((f) => f.id));
+  const some = { ...g, lights: g.lights.filter((id) => can.has(id)) };
+  if (!some.lights.length) { toast(`None of the lights in "${g.name}" can do this`); return; }
+  if (!add && groupOnly(some, was)) return;
+  const now = clickGroup(some, was, add);
+  mutate(() => {
+    if (chase) setChaseLights(it, new Map([...now].map((id) => [id, uses.get(id) || 'whole'])));
+    else it.fixtures = S.show.fixtures.filter((f) => now.has(f.id)).map((f) => f.id);
+  }, { render: false, look: true });
+  if (chase) { renderChaseList(); renderChaseEditor(); } else { renderEffectList(); renderEffectEditor(); }
+}
+
 let aimUndoPushed = false;
 function aimScene(fx, target, phase) {
   const sc = S.looksMode === 'scenes' && workLook();
@@ -2231,6 +2353,7 @@ function lightChaseEditor(ch) {
   return `
     ${ch.change === 'channel' ? `<div class="grid"><label>Channel <select id="ch-param">${params.includes(ch.param) ? '' : `<option value="${esc(ch.param)}" selected>${esc(ch.param) || 'Choose…'}</option>`}${params.map((n) => `<option value="${esc(n)}" ${n === ch.param ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>` : ''}
     <h3>Lights</h3>
+    ${able.length ? groupBar(new Set(uses.keys())) : ''}
     <div class="fx-fixtures" id="ch-lights">
       ${able.length ? `<button data-act="lights-all">All</button><button data-act="lights-none">None</button>` : ''}
       ${able.map((f) => {
@@ -2360,6 +2483,7 @@ function renderEffectEditor() {
       <button id="ef-add-color">+ Colour</button></div>` : ''}
     <h3>Fixtures</h3>
     <p class="muted small">${ef.fixtures.length ? `${ef.fixtures.length} ticked.` : 'None ticked, so it runs on every fixture.'} ${!colourType ? 'Brightness effects work on top of whatever look is on stage.' : 'Colour effects replace the colour of the ticked fixtures.'}</p>
+    ${groupBar(new Set(ef.fixtures))}
     <div class="fx-fixtures">
       ${S.show.fixtures.map((f) => `<label><input type="checkbox" data-efx="${f.id}" ${ef.fixtures.includes(f.id) ? 'checked' : ''}/> ${esc(f.name)}</label>`).join('') || '<span class="muted">Patch fixtures first.</span>'}
     </div>`;
@@ -2521,6 +2645,7 @@ function renderSceneEditor() {
       <label class="live ${S.sceneLive ? 'on' : ''}" title="Also send this to the real lights (the stage view on the right always shows it)"><input type="checkbox" id="scene-live" ${S.sceneLive ? 'checked' : ''}/> Send to rig</label>
       <button id="scene-clear">Clear look</button>
     </div>
+    ${groupBar(S.selectedFixtures, { edit: true })}
     ${tickTools()}
     ${colourPanel(sc)}
     ${S.fxFocus ? '' : `<div class="muted small">Faders you touch become part of the look. Grey faders aren't in the look ("–"), so those channels are left to whatever else is running; that's different from 0, which sets the channel to 0. Click a value to type an exact number (leave it empty, or Alt-click, to take it out of the look); the ✕ under a fader takes just that one out. Dimmers show as ${prefs.dimmerRaw ? 'DMX 0-255 (Settings → Appearance switches to %)' : '% (0% = DMX 0, 100% = DMX 255)'}. Double-click a fader to reset it. With several fixtures selected, moving one fader moves the same channel on all of them.</div>`}
@@ -2697,6 +2822,7 @@ function redrawColourPanel(sc) {
   const el = $('#colour-panel'); if (!el) return;
   el.outerHTML = colourPanel(sc);
   $('#tick-tools').outerHTML = tickTools();
+  $('.group-bar').outerHTML = groupBar(S.selectedFixtures, { edit: true });
   refreshColourPanel(sc);
 }
 // The colour button on a fixture's card: its colour at the brightness its faders are at.
@@ -3019,6 +3145,7 @@ function renderLiveFixtures() {
   };
   bar.innerHTML = `<span class="muted small">Buttons work on</span>
     <button class="fxchip ${sel.size ? '' : 'on'}" data-livefx="" title="Every fixture (pick some to work on just them)">All fixtures</button>
+    ${lightGroups().length ? `<span class="muted small">Groups</span>${lightGroups().map((g) => groupChip(g, sel)).join('')}<span class="muted small">Lights</span>` : ''}
     ${fx.map(chip).join('')}
     ${n ? `<div class="fxsecs" title="Which sections of the picked light bars the buttons work on. Click several to change them together. Lights without sections are always changed whole."><span class="muted small">Sections</span>
       <button class="fxchip ${secs.size ? '' : 'on'}" data-livesec="all">All sections</button>
@@ -3156,6 +3283,13 @@ function wireLive() {
       const k = Number(s.dataset.livesec);
       if (s.dataset.livesec === 'all') S.liveSecs.clear();
       else if (!S.liveSecs.delete(k)) S.liveSecs.add(k);
+      renderLiveFixtures();
+      return;
+    }
+    const lg = e.target.closest('[data-lgroup]'), g = lg && lightGroups().find((x) => x.id === lg.dataset.lgroup);
+    if (g) {
+      S.liveSel = clickGroup(g, idsOf(S.show.fixtures.filter((f) => S.liveSel.has(f.id))), addKey(e));
+      if (!addKey(e)) S.liveSecs.clear(); // whole lights, not the sections picked for others
       renderLiveFixtures();
       return;
     }
@@ -3321,12 +3455,16 @@ function openCopyLooks(id) {
     <h3 id="copy-looks-title">Copy looks to ${esc(to.name)}</h3>
     <label>From <select id="copy-from">${S.show.fixtures.filter((f) => f !== to).map((f) => `<option value="${esc(f.id)}" ${f === best ? 'selected' : ''}>${esc(f.name)} · ${esc(fixtureTypeName(f))}</option>`).join('')}</select></label>
     <div class="model-rows" id="copy-says" role="status"></div>
+    <div id="copy-groups"></div>
     <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="copy" class="primary" id="copy-go">Copy looks</button></div>
   </form>`;
   const from = $('#copy-from', dlg);
+  let any = false;
+  const ready = () => { $('#copy-go', dlg).disabled = !any && !$('#copy-groups input', dlg)?.checked; };
   const preview = () => { // try it on a copy of the show, to say what will happen
     const { fixtures, scenes, chases, effects } = S.show, src = fixtures.find((f) => f.id === from.value);
-    const r = copyLooks(structuredClone({ fixtures, scenes, chases, effects }), src.id, to.id), any = r.looks + r.chases + r.effects > 0;
+    const r = copyLooks(structuredClone({ fixtures, scenes, chases, effects }), src.id, to.id), groups = groupsToJoin(S.show, src.id, to.id);
+    any = r.looks + r.chases + r.effects > 0;
     const lines = S.show.cues.filter((c) => (c.lightAuto || []).some((l) => l.target === `fx:${src.id}`)).length;
     const a = esc(src.name), b = esc(to.name);
     $('#copy-says', dlg).innerHTML = [
@@ -3338,9 +3476,11 @@ function openCopyLooks(id) {
       lines ? `${plural(lines, 'song has', 'songs have')} automation for ${a} alone. That isn't copied.` : '',
       any ? `Your other lights keep their settings. ${r.effects ? "In effects, the other lights' timing shifts to make room for it. " : ''}One Undo takes it all back.` : '',
     ].filter(Boolean).map((x, i) => `<p class="${i ? 'muted small' : ''}">${x}</p>`).join('');
-    $('#copy-go', dlg).disabled = !any;
+    $('#copy-groups', dlg).innerHTML = groups.length ? `<label class="tick"><input type="checkbox" checked /> <span>Also add ${b} to the light group${groups.length === 1 ? '' : 's'} ${a} is in: ${esc(listed(groups.map((g) => g.name)))}</span></label>` : '';
+    ready();
   };
   from.addEventListener('change', preview);
+  dlg.addEventListener('change', ready);
   preview();
   document.body.append(dlg);
   dlg.showModal();
@@ -3348,10 +3488,10 @@ function openCopyLooks(id) {
     dlg.remove();
     if (dlg.returnValue !== 'copy') return;
     if (S.show !== show) { toast('The show changed, so nothing was copied. Click Copy looks from… again.', 'error'); return; } // Undo, or another show
-    let r = null;
-    mutate(() => { r = copyLooks(S.show, from.value, id); }, { render: false });
+    let r = null, n = 0;
+    mutate(() => { r = copyLooks(S.show, from.value, id); if ($('#copy-groups input', dlg)?.checked) n = joinGroups(S.show, from.value, id); }, { render: false });
     renderPatch();
-    if (r) toast(`${to.name} joined ${copyText(r)}`);
+    if (r) toast(`${to.name} joined ${[any && copyText(r), n && plural(n, 'light group')].filter(Boolean).join(', and ')}`);
   }, { once: true });
 }
 
@@ -4823,6 +4963,7 @@ function loadShowData(data, filePath) {
   stopAll(0);
   const base = newShow();
   S.show = { ...base, ...data, chases: data.chases || [], effects: data.effects || [], live: { ...base.live, ...(data.live || {}) }, stage: cleanStage(data.stage), settings: { ...base.settings, ...data.settings, output: { ...base.settings.output, ...(data.settings?.output || {}) }, moreOutputs: moreOutputsFrom(data.settings), audio: { ...base.settings.audio, ...(data.settings?.audio || {}) } } };
+  tidyGroups(S.show);
   // Shows from before the button grid: every button touched its neighbours, so don't make them take turns.
   if (data.live && data.live.touchExclusive === undefined && (data.live.buttons || []).length > 1) S.show.live.touchExclusive = false;
   layoutButtons(S.show.live.buttons, Number(S.show.live.columns) || 6);
@@ -6149,6 +6290,7 @@ function wireEvents() {
     const t = e.target;
     const bar = { 'look-save': saveLook, 'look-new': saveLookAsNew, 'look-discard': discardLook }[t.id];
     if (bar) { bar(); return; }
+    if (onGroupBarClick(e)) return;
     if (S.looksMode !== 'scenes') { onChaseEffectClick(e); return; }
     const sc = workLook(); if (!sc) return;
     const selList = S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id));
@@ -6319,6 +6461,7 @@ function wireEvents() {
       mutate(() => {
         S.show.fixtures = S.show.fixtures.filter((f) => f.id !== id);
         for (const sc of S.show.scenes) if (sc.values) delete sc.values[id];
+        tidyGroups(S.show);
       }, { render: false });
       renderPatch();
     }
@@ -6548,8 +6691,11 @@ function renderStageProps() {
   const fx = S.show.fixtures.find((f) => f.id === stageSelected);
   const st = S.show.stage;
   const size = stageSize(st);
+  const picked = stageView ? idsOf(lightsPicked()) : new Set();
+  const groups = S.show.fixtures.length ? `<div class="stage-groups">${groupBar(picked, { edit: true })}
+      <p class="muted small">${picked.size > 1 ? `${lightCount(picked.size)} picked.` : 'Shift-click lights on the stage to pick several, then give them a name.'}</p></div>` : '';
   if (!fx) {
-    el.innerHTML = `<div class="muted">Click a fixture to set its type, aim and beam width.</div>
+    el.innerHTML = `${groups}<div class="muted">Click a fixture to set its type, aim and beam width.</div>
       ${st.set ? `<h3>${st.set.from === 'MSP StageQ' ? 'Stage set' : 'From StageM'}</h3><p class="muted small"><b>${esc(st.set.name || 'Stage plot')}</b>: ${esc(describeSet(st.set))}. ${st.set.from === 'MSP StageQ' ? 'It comes with this show. To use your own stage, draw it in StageM and open the plot here.' : 'To change it, edit the plot in StageM and open it here again.'}</p><button data-set="remove">Remove the stage set</button>` : ''}
       <h3>Stage size</h3>
       <div class="grid col">
@@ -6564,8 +6710,8 @@ function renderStageProps() {
   const s = fx.stage;
   const mover = isMover(fx);
   const mount = s.mount || '';
-  el.innerHTML = `
-    <h3 style="margin-top:0">${esc(fx.name)}</h3>
+  el.innerHTML = `${groups}
+    <h3>${esc(fx.name)}</h3>
     <div class="muted small">DMX ${addrText(fx)}, ${esc(PROFILES[fx.profile]?.name || fx.profile)}${fx.model ? ` · ${esc(fx.model.name)}` : ''}</div>
     <div class="grid col">
       <label title="What kind of light it is. Each type looks like itself on the stage: washes soft, beams tight, gobos show their pattern…">Type <select data-sp="shape">${Object.entries(SHAPES).map(([k, n]) => `<option value="${k}" ${s.shape === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -6672,7 +6818,7 @@ function makeStageDual(v2, key, opts3d) {
       if (v3 && v3.readoutEl && mode !== '3d') v3.readoutEl.style.display = 'none';
     },
     draw(fixtures, frame, stage) {
-      if (this.mode === '3d' && v3) { v3.selectedId = key === 'stage' ? stageSelected : v3.selectedId; if (key !== 'stage') v3.selected = v2.selected; }
+      if (this.mode === '3d' && v3) { v3.selectedId = key === 'stage' ? stageSelected : v3.selectedId; v3.selected = v2.selected; }
       // Skip the redraw when nothing on it can have changed (see stageNeedsDraw).
       const v = this.view();
       if (!stageNeedsDraw(this, v, fixtures, frame)) return;
@@ -6756,7 +6902,7 @@ function wireStage() {
     mutate(() => { moves.forEach(({ fx }, i) => { fx.stage = ends[i]; }); }, { render: false });
     renderStageProps();
   };
-  stageDual = makeStageDual(stageView, 'stage', { editable: true, onSelect: (id) => { stageSelected = id; stageView.select(id ? [id] : [], id); renderStageProps(); }, onMove: onMove3d });
+  stageDual = makeStageDual(stageView, 'stage', { editable: true, onSelect: (id, ids) => { stageView.trussSel = null; stageView.labelSel = null; stageView.select(ids, id); }, onMove: onMove3d });
   miniDual = makeStageDual(miniStage, 'mini', {});
   liveDual = makeStageDual(liveStage, 'live', { onAim: aimLive });
   fxDual = makeStageDual(fxStage, 'fx', { onAim: aimScene, onPick: pickSceneLight });
@@ -6909,6 +7055,7 @@ function wireStage() {
     if (k === 'panRange' || k === 'tiltRange') { const v = Number(e.target.value); if (v >= 20) fx.stage[k] = v; }
     markDirty();
   });
+  $('#stage-props').addEventListener('click', onGroupBarClick);
   $('#stage-props').addEventListener('change', (e) => {
     const fx = S.show.fixtures.find((f) => f.id === stageSelected);
     const k = e.target.dataset.sp;
