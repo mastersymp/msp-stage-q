@@ -985,10 +985,8 @@ export class Stage3D {
     }
     if (p && (this.editable || this.onSelect)) {
       if (this.editable && (e.metaKey || e.ctrlKey)) {
-        const ids = new Set(this.selected); if (ids.has(p.fx.id)) ids.delete(p.fx.id); else ids.add(p.fx.id);
-        this.selected = ids; this.selectedId = ids.has(p.fx.id) ? p.fx.id : [...ids].pop() || null;
-      } else { this.selected = new Set([p.fx.id]); this.selectedId = p.fx.id; }
-      this.onSelect && this.onSelect(this.selectedId, [...this.selected]);
+        this.addPick(p.fx);
+      } else { this.selected = new Set([p.fx.id]); this.selectedId = p.fx.id; this.onSelect && this.onSelect(this.selectedId, [...this.selected]); }
       if (this.editable) {
         const pos = fixturePos(p.fx, this.stage);
         // Alt-drag raises or lowers it (down to the floor); a plain drag slides it across the stage
@@ -996,10 +994,20 @@ export class Stage3D {
       }
       return;
     }
+    // Shift-click on a light adds it to the ones picked; Shift-drag still pans
+    this.addPress = this.editable && e.button === 0 && e.shiftKey ? { cx: e.clientX, cy: e.clientY, fx: this.pick(e)?.fx } : null;
     this.ptr = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, cam: JSON.parse(JSON.stringify(this.cam)) };
   }
 
+  // Put a light with the ones already picked, or take it out.
+  addPick(fx) {
+    const ids = new Set(this.selected); if (!ids.delete(fx.id)) ids.add(fx.id);
+    this.selected = ids; this.selectedId = ids.has(fx.id) ? fx.id : [...ids].pop() || null;
+    this.onSelect && this.onSelect(this.selectedId, [...ids]);
+  }
+
   move(e) {
+    if (this.addPress && pressMoved(this.addPress, e)) this.addPress = null;
     if (this.press) {
       if (!pressMoved(this.press, e)) return;
       const { aim } = this.press;
@@ -1052,6 +1060,7 @@ export class Stage3D {
   }
 
   up() {
+    if (this.addPress) { const { fx } = this.addPress; this.addPress = null; if (fx) { this.ptr = null; this.addPick(fx); return; } }
     if (this.press) { const { fx, add } = this.press; this.press = null; this.ptr = null; this.onPick(fx, add); return; }
     if (this.aimDrag) { const fx = this.aimDrag.fx; this.aimDrag = null; this.onAim(fx, null, 'end'); return; }
     if (this.fxDrag) {
