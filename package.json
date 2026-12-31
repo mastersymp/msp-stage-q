@@ -28,7 +28,7 @@
   "dependencies": {
     "qrcode": "^1.5.4",
     "serialport": "^13.0.0",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "author": "MSP",
   "build": {
