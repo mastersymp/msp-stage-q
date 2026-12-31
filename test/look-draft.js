@@ -114,6 +114,36 @@ app.whenReady().then(async () => {
     await js('window.__msp.undo()'); await sleep(100); s = await st();
     check('Delete, then Undo, brings back the look and its unsaved changes', deleted === 'Check: green 0' && s.looks === AS_WAS && s.pending && s.shown === 0, { deleted, s });
 
+    // Undo keeps 100 steps, however a look is changed: each step is a copy of the whole show.
+    const rigFile = path.join(dir, 'Rig.stageq');
+    fs.writeFileSync(rigFile, JSON.stringify({ format: 'msp-show', version: 1, chases: [], effects: [], cues: [],
+      fixtures: [{ id: 'm1', name: 'Mover', profile: 'custom', address: 1, channels: ['Dimmer', 'Red', 'Green', 'Blue', 'White', 'Pan', 'Tilt'], stage: { x: 0.5, y: 0.3 } }],
+      scenes: [{ id: 'one', name: 'One', color: '#ff0000', values: { m1: { 0: 200, 1: 255, 2: 0, 3: 0, 4: 0, 5: 128, 6: 128 } } }] }));
+    const slider = (sel, ...vs) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}); for (const v of ${JSON.stringify(vs)}) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); } r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const pointer = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}), r = e.getBoundingClientRect(); const go = (type, x, y) => e.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: r.left + r.width * x, clientY: r.top + r.height * y })); go('pointerdown', 0.6, 0.6); go('pointermove', 0.7, 0.3); go('pointermove', 0.8, 0.3); go('pointerup', 0.8, 0.3); })()`);
+    const history = () => js(`(() => { const S = window.__msp.S; return { steps: S.undo.length, look: JSON.stringify(window.__msp.shownLook()) }; })()`);
+    const fill = () => js(`for (let i = 0; i < 100; i++) window.__msp.mutate(() => {}, { render: false, look: true })`);
+    const wrong = {};
+    for (const [name, move] of Object.entries({
+      fader: () => slider('.fx-card input[data-ch="1"]', 90, 40), colour: () => slider('.fx-color', '#00ff00', '#0000ff'), dimmer: () => slider('#sel-int', 50, 10),
+      white: () => slider('.cw-x', 50, 90), 'look colour': () => slider('#scene-color', '#00ff00', '#0000ff'), 'position pad': () => pointer('.pos-pad'), 'colour wheel': () => pointer('.cw-wheel'),
+      aiming: () => js(`(() => { const m = window.__msp, f = m.S.show.fixtures[0]; m.aimScene(f, { x: 1, y: 0, z: 1 }, 'start'); m.aimScene(f, { x: 2, y: 0, z: 2 }, 'move'); m.aimScene(f, null, 'end'); })()`),
+    })) {
+      await js(`window.__msp.S.dirty = false; window.__msp.discardLook(); window.__msp.openShowPath(${JSON.stringify(rigFile)}, { ask: false })`); await click(tab('scenes'));
+      await js(`window.__msp.S.selectedFixtures = new Set(['m1']); window.__msp.renderSceneEditor()`);
+      const was = await history(); await move(); const one = await history();
+      await js('window.__msp.undo()'); const back = await history();
+      await fill(); await move(); const full = await history();
+      if (one.steps !== 1 || one.look === was.look || back.look !== was.look || full.steps !== 100) wrong[name] = { was, one, back, full: full.steps };
+    }
+    check('every way to change a look is one Undo step for a whole drag, and only 100 steps are kept', !Object.keys(wrong).length, wrong);
+    await load(); for (let v = 1; v <= 120; v++) await red(v);
+    const kept100 = await js('window.__msp.S.undo.length'); for (let i = 0; i < 130; i++) await js('window.__msp.undo()'); s = await st(); const oldest = s.shown;
+    for (let i = 0; i < 130; i++) await js('window.__msp.redo()'); s = await st();
+    check('after 120 fader moves Undo goes back 100 of them, and Redo comes all the way forward', kept100 === 100 && oldest === 20 && s.shown === 120, { kept100, oldest, now: s.shown });
+    await load(); await fill(); await js('window.__msp.enterSandbox()'); await red(7); await red(8); await js('window.__msp.leaveSandbox(false); window.__msp.undo()'); s = await st();
+    check('with a full history, Undo after Throw away does not bring a sandbox change back', s.shown === 255 && await js('window.__msp.S.undo.length') === 99, s);
+
     // Saving the show, backups, the sandbox, a crash and closing.
     const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8')).scenes.map((x) => `${x.name} ${x.values.b1[1]}`).join();
     await load(); await red(0);
