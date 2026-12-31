@@ -986,16 +986,19 @@ export class Stage3D {
     if (p && (this.editable || this.onSelect)) {
       if (this.editable && (e.metaKey || e.ctrlKey)) {
         this.addPick(p.fx);
-      } else { this.selected = new Set([p.fx.id]); this.selectedId = p.fx.id; this.onSelect && this.onSelect(this.selectedId, [...this.selected]); }
+      } else { if (!this.editable || !this.selected.has(p.fx.id)) this.selected = new Set([p.fx.id]); this.selectedId = p.fx.id; this.onSelect && this.onSelect(this.selectedId, [...this.selected]); }
       if (this.editable) {
-        const pos = fixturePos(p.fx, this.stage);
+        // every picked light moves with the one that's dragged, as in 2D
+        const at = (fx) => ({ fx, start: { ...fx.stage }, pos: fixturePos(fx, this.stage) });
+        const lead = at(p.fx), pos = lead.pos;
+        const rest = this.selected.has(p.fx.id) ? (this.fixtures || []).filter((f) => f !== p.fx && f.stage && this.selected.has(f.id)).map(at) : [];
         // Alt-drag raises or lowers it (down to the floor); a plain drag slides it across the stage
-        this.fxDrag = { fx: p.fx, start: { ...p.fx.stage }, y: pos[1], pos, lift: e.altKey, moved: false };
+        this.fxDrag = { fx: p.fx, list: [lead, ...rest], y: pos[1], pos, lift: e.altKey, moved: false };
       }
       return;
     }
-    // Shift-click on a light adds it to the ones picked; Shift-drag still pans
-    this.addPress = this.editable && e.button === 0 && e.shiftKey ? { cx: e.clientX, cy: e.clientY, fx: this.pick(e)?.fx } : null;
+    // Shift-click on a light adds it to the ones picked (Shift-drag still pans); a click on nothing lets go of them all, as in 2D
+    this.clickPress = this.editable && e.button === 0 ? { cx: e.clientX, cy: e.clientY, add: e.shiftKey, fx: e.shiftKey ? this.pick(e)?.fx : null } : null;
     this.ptr = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey, cam: JSON.parse(JSON.stringify(this.cam)) };
   }
 
@@ -1007,7 +1010,7 @@ export class Stage3D {
   }
 
   move(e) {
-    if (this.addPress && pressMoved(this.addPress, e)) this.addPress = null;
+    if (this.clickPress && pressMoved(this.clickPress, e)) this.clickPress = null;
     if (this.press) {
       if (!pressMoved(this.press, e)) return;
       const { aim } = this.press;
@@ -1020,9 +1023,8 @@ export class Stage3D {
       const S = stageSize(this.stage);
       const out = new T.Vector3();
       if (!this.ray(e).ray.intersectPlane(new T.Plane(UP, -this.fxDrag.y), out)) return;
-      const s = this.fxDrag.fx.stage;
-      const fl = this.stage.floor ?? 0.86;
-      delete s.truss; // moved off its truss (re-hang it in the 2D view)
+      const fl = this.stage.floor ?? 0.86, unit = (v) => Math.max(0, Math.min(1, v));
+      for (const { fx } of this.fxDrag.list) delete fx.stage.truss; // moved off its truss (re-hang it in the 2D view)
       if (this.fxDrag.lift) {
         // a vertical plane through the fixture, facing the camera
         const p0 = new T.Vector3(...this.fxDrag.pos);
@@ -1031,18 +1033,24 @@ export class Stage3D {
         n.normalize();
         const hit = new T.Vector3();
         if (!this.ray(e).ray.intersectPlane(new T.Plane().setFromNormalAndCoplanarPoint(n, p0), hit)) return;
-        const h = Math.max(0, Math.min(S.h, hit.y));
-        const z = Math.max(0, Math.min(1, this.fxDrag.pos[2] / S.d));
-        if (h < 0.15) { s.y = fl + z * (1 - fl); delete s.mount; } // on the floor
-        else { s.y = Math.max(0.02, fl * (1 - h / S.h)); s.z = z; }
+        const up = Math.max(0, Math.min(S.h, hit.y)) - this.fxDrag.y;
+        for (const { fx, pos } of this.fxDrag.list) {
+          const s = fx.stage, h = Math.max(0, Math.min(S.h, pos[1] + up)), z = unit(pos[2] / S.d);
+          if (h < 0.15) { s.y = fl + z * (1 - fl); delete s.mount; } // on the floor
+          else { s.y = Math.max(0.02, fl * (1 - h / S.h)); s.z = z; }
+        }
         this.fxDrag.moved = true;
         return;
       }
       if (!this.ray(e).ray.intersectPlane(new T.Plane(UP, -this.fxDrag.y), out)) return;
-      s.x = Math.max(0.01, Math.min(0.99, out.x / S.w + 0.5));
-      const z = Math.max(0, Math.min(1, out.z / S.d));
-      if (s.y > fl + 0.002) s.y = fl + Math.max(0.01, z) * (1 - fl); // standing on the floor: depth lives in its 2D position
-      else s.z = z;
+      const lead = this.fxDrag.list[0];
+      const dx = Math.max(0.01, Math.min(0.99, out.x / S.w + 0.5)) - lead.start.x, dz = unit(out.z / S.d) - lead.pos[2] / S.d;
+      for (const { fx, start, pos } of this.fxDrag.list) {
+        const s = fx.stage, z = unit(pos[2] / S.d + dz);
+        s.x = Math.max(0.01, Math.min(0.99, start.x + dx));
+        if (s.y > fl + 0.002) s.y = fl + Math.max(0.01, z) * (1 - fl); // standing on the floor: depth lives in its 2D position
+        else s.z = z;
+      }
       this.fxDrag.moved = true;
       return;
     }
@@ -1060,12 +1068,16 @@ export class Stage3D {
   }
 
   up() {
-    if (this.addPress) { const { fx } = this.addPress; this.addPress = null; if (fx) { this.ptr = null; this.addPick(fx); return; } }
+    if (this.clickPress) {
+      const { fx, add } = this.clickPress; this.clickPress = null;
+      if (fx) { this.ptr = null; this.addPick(fx); return; }
+      if (!add && this.selected.size) { this.selected = new Set(); this.selectedId = null; this.onSelect && this.onSelect(null, []); }
+    }
     if (this.press) { const { fx, add } = this.press; this.press = null; this.ptr = null; this.onPick(fx, add); return; }
     if (this.aimDrag) { const fx = this.aimDrag.fx; this.aimDrag = null; this.onAim(fx, null, 'end'); return; }
     if (this.fxDrag) {
       const d = this.fxDrag; this.fxDrag = null;
-      if (d.moved && this.onMove) this.onMove([{ fx: d.fx, start: d.start }]);
+      if (d.moved && this.onMove) this.onMove(d.list.map(({ fx, start }) => ({ fx, start })));
       return;
     }
     if (this.ptr) { this.ptr = null; this.saveCam(); }

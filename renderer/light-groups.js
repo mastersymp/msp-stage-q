@@ -6,18 +6,32 @@
 export const MAX_NAME = 40;
 
 // Puts a show's groups in order, in place: lights that aren't patched any more leave their groups, and a
-// group with no lights left goes. Also makes a damaged list safe to use.
+// group with no lights left goes. Two with the same name (one from a template) are told apart by a number.
+// Also makes a damaged list safe to use.
 export function tidyGroups(show) {
-  const patched = new Set((show.fixtures || []).map((f) => f && f.id)), seen = new Set(), out = [];
+  const patched = new Set((show.fixtures || []).map((f) => f && f.id)), seen = new Set(), names = new Set(), out = [];
+  const text = (v) => (typeof v === 'string' ? v.trim().slice(0, MAX_NAME).trim() : '') || 'Group';
   for (const g of Array.isArray(show.lightGroups) ? show.lightGroups : []) {
-    if (!g || typeof g !== 'object' || !g.id || seen.has(g.id) || !Array.isArray(g.lights)) continue;
+    if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !g.id || seen.has(g.id) || !Array.isArray(g.lights)) continue;
     const lights = [...new Set(g.lights)].filter((id) => patched.has(id));
     if (!lights.length) continue;
     seen.add(g.id);
-    out.push({ ...g, name: String(g.name ?? '').trim() || 'Group', lights });
+    const base = text(g.name);
+    let name = base;
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${base.slice(0, MAX_NAME - 1 - String(n).length).trim()} ${n}`;
+    names.add(name.toLowerCase());
+    out.push({ ...g, name, lights });
   }
   if (out.length) show.lightGroups = out; else delete show.lightGroups;
   return show;
+}
+
+// The groups light `fromId` is in and light `toId` isn't, and putting `toId` in them too (Copy looks from…).
+export const groupsToJoin = (show, fromId, toId) => (show.lightGroups || []).filter((g) => g.lights.includes(fromId) && !g.lights.includes(toId));
+export function joinGroups(show, fromId, toId) {
+  const list = groupsToJoin(show, fromId, toId);
+  for (const g of list) g.lights = [...g.lights, toId];
+  return list.length;
 }
 
 // Is every light of the group picked? And are they the only ones?

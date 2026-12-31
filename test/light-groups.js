@@ -106,8 +106,9 @@ app.whenReady().then(async () => {
     check('a group can be renamed', /^Keys:f1f2,/.test(s.groups), s);
 
     // the Stage tab: Shift-click lights on the stage itself, in 2D and in 3D
-    const at = async (id, d3, mods) => { const p = await js(`(() => { const v = window.__msp.stageDual.${d3 ? 'v3' : 'v2'}, c = v.canvas.getBoundingClientRect(), f = window.__msp.S.show.fixtures.find((x) => x.id === '${id}');
+    const spot = (id, d3) => js(`(() => { const v = window.__msp.stageDual.${d3 ? 'v3' : 'v2'}, c = v.canvas.getBoundingClientRect(), f = window.__msp.S.show.fixtures.find((x) => x.id === '${id}');
       for (let y = 4; y < c.height; y += 4) for (let x = 4; x < c.width; x += 4) { const e = { clientX: c.left + x, clientY: c.top + y, offsetX: x, offsetY: y }; const h = ${d3 ? 'v.pick(e)?.fx' : 'v.hit(v.pos(e))'}; if (h === f) return { x: Math.round(c.left + x) + 1, y: Math.round(c.top + y) + 1 }; } return null; })()`);
+    const at = async (id, d3, mods) => { const p = await spot(id, d3);
       if (!p) throw new Error(`no light ${id} on the stage`); for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1, modifiers: mods, ...p }); await sleep(250); };
     const onStage = () => js(`[...window.__msp.stageDual.v2.selected].sort().join('')`);
     await tab('stage');
@@ -118,6 +119,17 @@ app.whenReady().then(async () => {
       check(`lights Shift-clicked on the ${d3 ? '3D' : '2D'} stage become a group`, two === 'f1f4' && s.groups.endsWith(d3 ? ',Three D:f1f4' : ',Two D:f1f4'), { two, s });
       await at('f4', d3, ['shift']); const less = await onStage(); await click(chip(back, '#stage-props')); const g = await onStage();
       check(`Shift-click takes a light out again, and a group picks its lights on the ${d3 ? '3D' : '2D'} stage`, less === 'f1' && g === 'f3f4', { less, g });
+      if (d3) { // dragging one picked light moves them all; a click on nothing lets go
+        const xs = () => js(`window.__msp.S.show.fixtures.map((f) => [f.stage.x, f.stage.z ?? -1])`), was = await xs(), p = await spot('f3', true);
+        const send = (type, dx) => win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1, modifiers: type === 'mouseMove' ? ['leftButtonDown'] : [], x: p.x + dx, y: p.y });
+        send('mouseDown', 0); for (const dx of [10, 25, 40]) { await sleep(60); send('mouseMove', dx); } await sleep(60); send('mouseUp', 40); await sleep(250);
+        const now = await xs(), by = now.map((v, i) => Math.round((v[0] - was[i][0]) * 1000)), kept = await onStage();
+        await js('window.__msp.undo()'); const back0 = JSON.stringify(await xs()) === JSON.stringify(was);
+        check('in 3D, dragging one picked light moves all of them the same way, in one Undo step', by[2] > 5 && by[2] === by[3] && !by[0] && !by[1] && kept === 'f3f4' && back0, { by, kept, back0 });
+        const e = await js(`(() => { const c = window.__msp.stageDual.v3.canvas.getBoundingClientRect(); return { x: Math.round(c.left + 8), y: Math.round(c.bottom - 8) }; })()`);
+        for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1, ...e }); await sleep(200);
+        check('in 3D, a click on nothing lets go of the picked lights', await onStage() === '', await onStage());
+      }
       await click(`#stage-props [data-lgmenu="${s.ids[2]}"]`); await click('#ctxmenu .danger');
     }
     await shot('stage-3d'); await click('#stage-canvas-wrap .view-toggle [data-m="2d"]');
@@ -129,7 +141,12 @@ app.whenReady().then(async () => {
     await open(plain); const without = (await st()).has;
     await open(); await sleep(300); s = await st();
     check('groups are saved with the show and come back, and other shows have none of them', !without && /^Keys:f1f2,Back/.test(s.groups), { without, s });
-    await tab('patch'); await click('tr[data-fx="f1"] [data-act="del-fx"]'); s = await st(); const one = s.groups; await click('tr[data-fx="f2"] [data-act="del-fx"]'); s = await st();
+    await tab('patch'); await click('tr[data-fx="f3"] [data-act="copy-looks"]');
+    await js(`(() => { const f = document.querySelector('#copy-from'); f.value = 'f1'; f.dispatchEvent(new Event('change', { bubbles: true })); })()`); await shot('copy-looks');
+    const offer = await js(`document.querySelector('#copy-groups').textContent`); await click('#copy-go'); s = await st();
+    check('Copy looks offers the light groups of the other light', /Keys/.test(offer) && /^Keys:f1f2f3,/.test(s.groups) && /light group/.test(s.toast), { offer, s });
+    await js('window.__msp.undo()');
+    await click('tr[data-fx="f1"] [data-act="del-fx"]'); s = await st(); const one = s.groups; await click('tr[data-fx="f2"] [data-act="del-fx"]'); s = await st();
     check('a light taken out of the show leaves its groups, and an empty group goes', /^Keys:f2,/.test(one) && /^Back/.test(s.groups), { one, s });
     await tab('scenes'); await menu(back, 'Delete'); s = await st();
     check('the last group deleted leaves the show as one without groups', !s.has, s);

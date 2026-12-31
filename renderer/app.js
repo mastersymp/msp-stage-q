@@ -34,7 +34,7 @@ import { MAX_FILE, profileFile, profileFileName, readProfileFile } from './profi
 import { copyDraft, draftFrom, draftOf, draftProblem, dropChannel, findMine, isLight, modeName, guessedType, newDraft, removeMine, saveDraft, sectionBlock, setSections, useModeType } from './my-lights.js';
 import { makeSortable, moveItem } from './dragsort.js';
 import { sameItem, newLookName, withDraft } from './look-draft.js';
-import { MAX_NAME, clickGroup, groupOn, groupOnly, nameProblem, suggestName, tidyGroups } from './light-groups.js';
+import { MAX_NAME, clickGroup, groupOn, groupOnly, groupsToJoin, joinGroups, nameProblem, suggestName, tidyGroups } from './light-groups.js';
 import { detectBpm, bpmFromEnvelope, ENVELOPE_FPS } from './bpm.js';
 import { buildRemoteState } from './remote-state.js';
 import { scanQr, canScanQr, parseRemoteQr } from './qrscan.js';
@@ -3455,12 +3455,16 @@ function openCopyLooks(id) {
     <h3 id="copy-looks-title">Copy looks to ${esc(to.name)}</h3>
     <label>From <select id="copy-from">${S.show.fixtures.filter((f) => f !== to).map((f) => `<option value="${esc(f.id)}" ${f === best ? 'selected' : ''}>${esc(f.name)} · ${esc(fixtureTypeName(f))}</option>`).join('')}</select></label>
     <div class="model-rows" id="copy-says" role="status"></div>
+    <div id="copy-groups"></div>
     <div class="row-end"><button type="submit" value="">Cancel</button> <button type="submit" value="copy" class="primary" id="copy-go">Copy looks</button></div>
   </form>`;
   const from = $('#copy-from', dlg);
+  let any = false;
+  const ready = () => { $('#copy-go', dlg).disabled = !any && !$('#copy-groups input', dlg)?.checked; };
   const preview = () => { // try it on a copy of the show, to say what will happen
     const { fixtures, scenes, chases, effects } = S.show, src = fixtures.find((f) => f.id === from.value);
-    const r = copyLooks(structuredClone({ fixtures, scenes, chases, effects }), src.id, to.id), any = r.looks + r.chases + r.effects > 0;
+    const r = copyLooks(structuredClone({ fixtures, scenes, chases, effects }), src.id, to.id), groups = groupsToJoin(S.show, src.id, to.id);
+    any = r.looks + r.chases + r.effects > 0;
     const lines = S.show.cues.filter((c) => (c.lightAuto || []).some((l) => l.target === `fx:${src.id}`)).length;
     const a = esc(src.name), b = esc(to.name);
     $('#copy-says', dlg).innerHTML = [
@@ -3472,9 +3476,11 @@ function openCopyLooks(id) {
       lines ? `${plural(lines, 'song has', 'songs have')} automation for ${a} alone. That isn't copied.` : '',
       any ? `Your other lights keep their settings. ${r.effects ? "In effects, the other lights' timing shifts to make room for it. " : ''}One Undo takes it all back.` : '',
     ].filter(Boolean).map((x, i) => `<p class="${i ? 'muted small' : ''}">${x}</p>`).join('');
-    $('#copy-go', dlg).disabled = !any;
+    $('#copy-groups', dlg).innerHTML = groups.length ? `<label class="tick"><input type="checkbox" checked /> <span>Also add ${b} to the light group${groups.length === 1 ? '' : 's'} ${a} is in: ${esc(listed(groups.map((g) => g.name)))}</span></label>` : '';
+    ready();
   };
   from.addEventListener('change', preview);
+  dlg.addEventListener('change', ready);
   preview();
   document.body.append(dlg);
   dlg.showModal();
@@ -3482,10 +3488,10 @@ function openCopyLooks(id) {
     dlg.remove();
     if (dlg.returnValue !== 'copy') return;
     if (S.show !== show) { toast('The show changed, so nothing was copied. Click Copy looks from… again.', 'error'); return; } // Undo, or another show
-    let r = null;
-    mutate(() => { r = copyLooks(S.show, from.value, id); }, { render: false });
+    let r = null, n = 0;
+    mutate(() => { r = copyLooks(S.show, from.value, id); if ($('#copy-groups input', dlg)?.checked) n = joinGroups(S.show, from.value, id); }, { render: false });
     renderPatch();
-    if (r) toast(`${to.name} joined ${copyText(r)}`);
+    if (r) toast(`${to.name} joined ${[any && copyText(r), n && plural(n, 'light group')].filter(Boolean).join(', and ')}`);
   }, { once: true });
 }
 
