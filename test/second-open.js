@@ -62,7 +62,8 @@ else {
     check('asks while a cue is playing, and Cancel keeps the show', asked === 1 && await js('window.__msp.S.runs.size') === 1 && path.basename(await openFile()) === 'Spaces & Ünicode.stageq', `asked ${asked}`);
     answer = 0;
     await again(third);
-    check('Open and Stop Playing opens it', asked === 2 && await reaches('Third Show.stageq'), `asked ${asked}`);
+    const opened = await reaches('Third Show.stageq'); // the question can come just after the second start has closed
+    check('Open and Stop Playing opens it', opened && asked === 2, `asked ${asked}`);
 
     app.exit(failed ? 1 : 0);
   }).catch((e) => { console.log('FAIL ran to the end', e); app.exit(1); });

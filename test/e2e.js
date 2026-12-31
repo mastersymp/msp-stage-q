@@ -1809,6 +1809,16 @@ app.whenReady().then(async () => {
     afMouse('mouseDown', await afCur()); await sleep(80);
     const held3 = await afPos(); afMouse('mouseMove', await afCur(-60)); await sleep(80); const held4 = await afPos(); afMouse('mouseUp', await afCur(-60)); await sleep(80);
     check('a new press on the playing song still jumps there, and dragging scrubs', held3.pos > 5.5 && held4.pos < held3.pos && held4.pos > 2, JSON.stringify([held3, held4]));
+    // The last cue fired by the one before it: the list is at its end, and one more GO mustn't play it again.
+    const afEnd = await js(`(async () => {
+      const m = window.__msp, S = m.S, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      m.stopAll(0); const L = (id, follow) => ({ id, number: id.slice(2), name: 'Cue ' + id, type: 'light', sceneId: '__blackout', fade: 0.1, follow, notes: '' });
+      S.show.cues = [L('ak1', 'follow'), { ...L('ak2', 'none'), fade: 5 }]; S.selectedCueId = 'ak1'; S.standbyEnd = false; m.renderAll(); m.go(); await wait(600);
+      const o = { header: document.querySelector('#standby-name').textContent, fired: S.lightSource.cueId };
+      S.lightSource = { type: 'static' }; m.go(); await wait(100); o.again = S.lightSource.type;
+      document.querySelector('#cuelist tr[data-id="ak2"] .c-name').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await wait(50); o.picked = document.querySelector('#standby-name').textContent; return o;
+    })()`);
+    check('after the last cue follows on, it shows end of list and GO does not fire it again', afEnd.fired === 'ak2' && /end of list/.test(afEnd.header) && afEnd.again === 'static' && /Cue ak2/.test(afEnd.picked), JSON.stringify(afEnd));
     // GO from the remote while a note is being typed: the note stays with its cue and typing carries on.
     await afSetup('info', false); await sleep(150);
     await afClick('#inspector [data-f=notes]'); await afKeys('a', 'b');
@@ -2215,15 +2225,17 @@ app.whenReady().then(async () => {
           chases: [{ id: 'ch', name: 'Run', color: '#f39c12', steps: [], bpm: 120, beatsPerStep: 1, fade: 0, mode: 'loop', change: 'both', lights: [{ fx: 'Old' }, { fx: 'Other' }], grid: [['#ff0000', null], [null, '#ff0000']], pattern: 'each', colors: ['#ff0000'], hi: 1, lo: 0 }],
           effects: [{ id: 'ef', name: 'Fade', type: 'rainbow', color: '#9b59b6', fixtures: ['Old'], bpm: 120, beats: 4, useTempo: false, colors: ['#ff0000', '#0000ff'], spread: 1, depth: 1, duty: 0.5, dimmerFull: true }], live: { bpm: 120, columns: 6, buttons: [{ id: 'clb', ref: 'cl1', label: 'Red', mode: 'toggle' }] }, settings: {}, stage: {} }, null);
         document.querySelector('#tabs [data-tab="patch"]').click(); await wait(300);
+        for (let i = 0; i < 100 && !m.S.show.fixtures.every((f) => f.stage); i++) await wait(50); // new lights get their place on the stage at the next drawn frame
         window.__was = JSON.stringify(m.S.show); window.__undo = m.S.undo.length;
         document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); await wait(300);
         const d = document.querySelector('#copy-looks'); return { from: d.querySelector('#copy-from').value, says: d.querySelector('#copy-says').textContent, same: JSON.stringify(m.S.show) === window.__was }; })()`);
       await win.webContents.capturePage().then((img) => fs.writeFileSync('/tmp/msp-e2e/copy-looks.png', img.toPNG()));
       check('copy looks: says what the light will join before anything changes', setup.from === 'Old' && setup.same && /New joins 1 look, 1 chase and 1 effect/.test(setup.says) && /1 song has automation for Old alone/.test(setup.says), JSON.stringify(setup));
-      const cancelled = await js(`(async () => { const m = window.__msp, wait = (n) => new Promise((r) => setTimeout(r, n)); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); const calm = !m.S.blackout; document.querySelector('#copy-looks [value=""]').click(); await wait(100); return calm && !document.querySelector('#copy-looks') && JSON.stringify(m.S.show) === window.__was && m.S.undo.length === window.__undo; })()`);
+      // a closed window leaves the page at the next drawn frame, which can take a while on a busy computer
+      const cancelled = await js(`(async () => { const m = window.__msp, wait = (n) => new Promise((r) => setTimeout(r, n)); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); const calm = !m.S.blackout; document.querySelector('#copy-looks [value=""]').click(); for (let i = 0; i < 100 && document.querySelector('#copy-looks'); i++) await wait(50); return calm && !document.querySelector('#copy-looks') && JSON.stringify(m.S.show) === window.__was && m.S.undo.length === window.__undo; })()`);
       check('copy looks: Esc does not panic, and Cancel changes nothing', cancelled);
       const copied = await js(`(async () => { const m = window.__msp, S = m.S, wait = (n) => new Promise((r) => setTimeout(r, n));
-        document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); document.querySelector('#copy-go').click(); await wait(200);
+        document.querySelector('#patch-panel tr[data-fx="New"] [data-act="copy-looks"]').click(); document.querySelector('#copy-go').click(); for (let i = 0; i < 100 && document.querySelector('#copy-looks'); i++) await wait(50);
         const now = JSON.stringify(S.show), steps = S.undo.length - window.__undo, x = JSON.parse(now); const mine = { look: x.scenes[0].values.New, lights: x.chases[0].lights.length, col: x.chases[0].grid.map((r) => r[2]), fx: [...x.effects[0].fixtures] };
         delete x.scenes[0].values.New; x.chases[0].lights.pop(); x.chases[0].grid.forEach((r) => r.pop()); x.chases[0].pattern = 'each'; x.effects[0].fixtures.pop();
         m.pressLive('clb'); await wait(2500); const lit = [...m.computeLook()].slice(20, 24); m.releaseAllLive(); await wait(300);

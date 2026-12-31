@@ -630,8 +630,10 @@ const waitLeft = (cueId, kind) => { const w = waits.get(`${kind}:${cueId}`); ret
 function fireNext(c) {
   const nxt = cues()[cueIndex(c.id) + 1];
   if (!nxt) return;
-  if (S.selectedCueId === nxt.id) {
-    S.selectedCueId = (cues()[cueIndex(nxt.id) + 1] || nxt).id;
+  if (S.selectedCueId === nxt.id && !S.standbyEnd) {
+    const after = cues()[cueIndex(nxt.id) + 1];
+    if (after) S.selectedCueId = after.id;
+    else S.standbyEnd = true; // the last cue is firing: as after a GO, the next GO mustn't fire it again
     renderStandbyMoved();
   }
   const post = Math.max(0, Number(c.postWait) || 0);
@@ -5818,8 +5820,10 @@ function wireEvents() {
     const tr = e.target.closest('tr[data-id]');
     if (!tr) return;
     S.focus = 'cues';
+    const wasEnd = S.standbyEnd;
     S.standbyEnd = false;
     if (S.selectedCueId !== tr.dataset.id) { S.selectedCueId = tr.dataset.id; S.selectedEventId = null; if (S.preview) setPreview(true); renderAll(); }
+    else if (wasEnd) renderStandby(); // the last cue again, after the end of the list
   });
   // drag a cue up or down the list
   makeSortable($('#cuelist tbody'), 'tr[data-id]', (from, to) => {
