@@ -1,6 +1,6 @@
 // 2D virtual stage: draws every patched fixture with the colour and intensity
 // it is receiving in the live DMX frame, as a front view with beams falling to the floor.
-import { dmxIndex, fixtureChannels, channelRanges, lightRole, outputChannels } from './engine.js';
+import { colourNames, dmxIndex, fixtureChannels, channelRanges, lightRole, outputChannels } from './engine.js';
 import { readPanTilt, isMover, fixturePos, beamDir, beamHit, beamHalfAngle, stageSize, panTiltDegrees, mountOf } from './aim.js';
 import { trussEnds, towerHeight } from './truss.js';
 import { drawFront } from './set-front.js';
@@ -24,7 +24,7 @@ const mkCanvas = () => document.createElement('canvas');
 
 // Colour + intensity a fixture is outputting, from its DMX channels.
 export function fixtureLight(fx, frame) {
-  const chs = fixtureChannels(fx);
+  const own = fixtureChannels(fx), chs = colourNames(own), reread = chs !== own;
   const get = (re) => { const i = chs.findIndex((n) => re.test(n)); return i < 0 ? null : frame[dmxIndex(fx, i)] ?? 0; };
   let r = get(/^red( ?1)?$/i), g = get(/^green( ?1)?$/i), b = get(/^blue( ?1)?$/i);
   const w = get(/^(white|warm ?white|cool ?white)$/i), a = get(/^amber$/i), uv = get(/^uv$/i);
@@ -38,7 +38,7 @@ export function fixtureLight(fx, frame) {
   if (a) { r += a; g += a * 0.6; }
   if (uv) { r += uv * 0.35; b += uv * 0.8; }
   const max = Math.max(r, g, b, 1);
-  let level = Math.min(1, max / 255);
+  let level = Math.min(1, (reread ? Math.max(r, g, b) : max) / 255);
   if (!hasColour) {
     level = 1; r = 255; g = 214; b = 170;
     if (dim === null) {
@@ -54,15 +54,17 @@ export function fixtureLight(fx, frame) {
     }
   }
   // cyan / magenta / yellow flags take colour out of a white lamp
-  const cmy = hasColour ? [] : [get(/^cyan$/i), get(/^magenta$/i), get(/^yellow$/i)];
+  const idx = (re) => chs.map((n, i) => (re.test(String(n).trim()) ? i : -1)).filter((i) => i >= 0);
+  const mean = (re) => { const at = idx(re); return at.length ? at.reduce((t, i) => t + (frame[dmxIndex(fx, i)] ?? 0), 0) / at.length : null; };
+  const cmy = hasColour ? [] : [mean(/^cyan$/i), mean(/^magenta$/i), mean(/^yellow$/i)];
   const flags = cmy.length > 0 && cmy.every((v) => v !== null) && cmy.some((v) => v > 0);
   if (flags) { [r, g, b] = cmy.map((v) => 255 - v); level *= Math.max(r, g, b) / 255; }
-  const idx = (re) => chs.map((n, i) => (re.test(String(n).trim()) ? i : -1)).filter((i) => i >= 0);
   const rs = idx(/^red( ?\d+)?$/i), gs = idx(/^green( ?\d+)?$/i), bs = idx(/^blue( ?\d+)?$/i);
   let cells = null;
   if (rs.length > 1) {
     const at = (i) => (i == null ? 0 : frame[dmxIndex(fx, i)] ?? 0);
-    const ws = idx(/^white( ?\d+)?$/i);
+    let ws = idx(/^white( ?\d+)?$/i);
+    if (reread && !ws.length) ws = idx(/^(warm|cool) white$/i);
     const hasW = ws.length === rs.length; // RGBW sections: each has its own white
     cells = rs.map((ri, k) => {
       const cw = hasW ? at(ws[k]) : 0;
@@ -71,7 +73,7 @@ export function fixtureLight(fx, frame) {
       return c.map((v) => v / over);
     });
     // the fixture's overall colour is its sections mixed, not just the first one
-    if (hasW || fx.layout) [r, g, b] = [0, 1, 2].map((c) => cells.reduce((sum, x) => sum + x[c], 0) / cells.length);
+    if (hasW || fx.layout || reread) [r, g, b] = [0, 1, 2].map((c) => cells.reduce((sum, x) => sum + x[c], 0) / cells.length);
   }
   const { pan, tilt } = readPanTilt(fx, frame);
   if (cells) level = Math.max(level, ...cells.map((c) => Math.max(c[0], c[1], c[2]) / 255));
@@ -131,7 +133,7 @@ export function sectionGroups(sections, max) {
 // How many separately coloured sections a fixture shows (0 = it's one colour).
 export function sectionCount(fx) {
   if (!fx.stage || (fx.stage.shape !== 'pixel' && !fx.layout) || fx.layout?.kind === 'single') return 0;
-  const n = fixtureChannels(fx).filter((c) => /^red( ?\d+)?$/i.test(c)).length;
+  const n = colourNames(fixtureChannels(fx)).filter((c) => /^red( ?\d+)?$/i.test(c)).length;
   return n > 1 ? n : 0;
 }
 

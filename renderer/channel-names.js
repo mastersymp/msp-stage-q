@@ -29,7 +29,7 @@ export function nameNote(name) {
   if (!n) return 'Type what this channel does.';
   if (menuName(n)) return `Works the same as ${menuName(n)} in the menu.`;
   if (COLOURS.includes(menuName(n.replace(/ ?\d+$/, '')))) return 'StageQ uses this as a colour.';
-  if (lightRole(n)) return "Blackout knows this name, but effects and the colour wheel may not. If it's in the menu, pick it there.";
+  if (lightRole(n)) return "Blackout knows this name, but effects and chases may not. If it's in the menu, pick it there.";
   return "StageQ won't treat this as brightness or colour.";
 }
 
@@ -51,7 +51,7 @@ const named = (f, same) => fixtureChannels(f).flatMap((n, i) => (same(n) ? [i] :
 // What a chase made from lights moves on one of them.
 function chased(f, ch) {
   if (ch.change === 'channel') return named(f, (n) => norm(n) === norm(ch.param));
-  const colour = colourFaders(fixtureChannels(f)), bright = masterChannels(f);
+  const colour = colourFaders(fixtureChannels(f), true), bright = masterChannels(f);
   return [...(ch.change === 'brightness' ? [] : colour), ...(ch.change === 'colour' ? [] : bright.length || fixtureChannels(f).length > 1 ? bright : [0])];
 }
 

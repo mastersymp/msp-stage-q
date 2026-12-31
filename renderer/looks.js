@@ -4,6 +4,8 @@
 // gobo's pattern), strobes flash, lasers draw thin lines, derbies throw many coloured rays,
 // LED / pixel bars show their cells, hazers make haze.
 
+import { colourNames } from './engine.js';
+
 // type -> label shown in "Type", the look it gets, and its default beam half-angle (radians).
 export const TYPES = {
   par:       { name: 'Par / wash',                 kind: 'wash',   half: 0.22 },
@@ -40,6 +42,7 @@ export function guessType(fx) {
   const cat = ((fx.model && fx.model.cat) || []).map((c) => String(c).toLowerCase());
   const name = `${(fx.model && fx.model.name) || ''} ${fx.name || ''}`.toLowerCase();
   const chs = (fx.channels || []).map((c) => String(c).toLowerCase());
+  const reds = () => colourNames(fx.channels || []).filter((c) => /^red( ?\d+)?$/i.test(c)).length;
   const has = (re) => chs.some((c) => re.test(c));
   const pan = has(/^pan$/) || has(/^tilt$/) || fx.profile === 'mover';
   const any = (...c) => c.some((x) => cat.includes(x));
@@ -61,7 +64,7 @@ export function guessType(fx) {
   if (any('blinder') || fx.profile === 'dimmer') return 'blinder';
   if (any('strobe')) return 'strobe';
   // a bar with a colour per section shows its sections
-  if (/\b(bar|batten)\b/.test(name)) return chs.filter((c) => /^red( ?\d+)?$/.test(c)).length > 1 ? 'pixel' : 'bar';
+  if (/\b(bar|batten)\b/.test(name)) return reds() > 1 ? 'pixel' : 'bar';
   if (/profile|ellipsoidal|leko|spot/.test(name)) return 'spot';
   return 'par';
 }

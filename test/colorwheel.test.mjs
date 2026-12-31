@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { colourNames, finalizeFrame, lightRole } from '../renderer/engine.js';
+import { fixtureLight, sectionCount } from '../renderer/stage.js';
+import { libraryLight } from '../renderer/light-models.js';
+import { liveSections } from '../renderer/live-parts.js';
+import { applyEffect, newEffect } from '../renderer/fx.js';
+import { applyLightSteps, canChase } from '../renderer/chase-lights.js';
+import { followNames } from '../renderer/channel-names.js';
+import { buildScenePreset } from '../renderer/presets.js';
 import { colourChannels, colourFaders, setColour, readColour, extraChannels, linkedChannels, hsToRgb, rgbToHs, pointToHs, hsToPoint, toHex, fromHex } from '../renderer/colorwheel.js';
-import { fixtureLight } from '../renderer/stage.js';
 
 const RGBW = ['Red', 'Green', 'Blue', 'White'];
 const BAR = ['Dimmer', 'Strobe', ...RGBW, ...RGBW, ...RGBW, ...RGBW]; // GM-12LM, 18 channels
@@ -100,4 +108,76 @@ test('one fader for all sections, or the picked ones', () => {
   assert.deepEqual(linkedChannels(BAR, 2, RGBW, new Set([1])), []); // ...but not one section
   const shared = ['Red', 'Green', 'Blue', 'Red', 'Green', 'Blue', 'White'];
   assert.equal(linkedChannels(shared, 6), null); assert.deepEqual(linkedChannels(BAR, 5, shared), [6]);
+});
+
+const lib = JSON.parse(fs.readFileSync(new URL('../renderer/fixtures/library.json', import.meta.url))).fixtures;
+
+// ---------------------------------------------------------------- "Red Master", "Red 1/4" and the like
+
+const libLight = (k, mode) => { const f = lib.find((x) => x.k === k); return { id: 'a', address: 1, ...libraryLight(f, f.modes.find((m) => m.n === mode)) }; };
+const shown = (fx, rgb, opts) => {
+  const v = {}, look = new Float32Array(512);
+  assert.ok(setColour(fx.channels, v, rgb, opts));
+  for (const [i, x] of Object.entries(v)) look[i] = x;
+  return { v, L: fixtureLight(fx, finalizeFrame(look, [fx], 1, false)) };
+};
+
+test('colours with longer names count when a light has no plain ones', () => {
+  assert.deepEqual(colourNames(['Dimmer Master', 'Red Master', 'Green All Zones', 'LED Blue', 'Emulated White Master', 'Red Master fine', 'Strobe']),
+    ['Dimmer', 'Red', 'Green', 'Blue', 'White', 'Red fine', 'Strobe']);
+  assert.deepEqual(colourNames(['Dimmer / Speed / Sensitivity', 'Red / Step Time', 'Green', 'Blue']), ['Dimmer', 'Red', 'Green', 'Blue']);
+  assert.deepEqual(colourNames(['Dimmer', 'Dimmer / Speed', 'Red Master', 'Green Master', 'Blue Master']), ['Dimmer', 'Dimmer / Speed', 'Red', 'Green', 'Blue']);
+  for (const same of [['Red', 'Green', 'Blue', 'Red Background', 'Dimmer Master'], ['Red 1', 'Green 1', 'Blue 1', 'White Master'], ['Red Master', 'Dimmer'], ['Red Gobo', 'Green Gobo', 'Blue Gobo'], ['Cyan', 'Magenta', 'Yellow', 'Red Master']]) {
+    assert.equal(colourNames(same), same);
+  }
+});
+
+test('backgrounds, layers and lasers are not sections', () => {
+  for (const [k, mode] of [['eurolite/multiflood-pro-ip-smd-rgbw', '15-channel'], ['glp/knv-arc', 'Multi-layer RGBW with FX'], ['chauvet-dj/gigbar-2', '11-channel']]) {
+    const c = colourChannels(libLight(k, mode).channels);
+    assert.deepEqual([c.mode, c.sections, ...c.prim.map((p) => p.length)], ['rgb', 1, 1, 1, 1], k);
+  }
+});
+
+test('every library light with a red, green and blue gets the wheel, and is drawn in the colour picked', () => {
+  let n = 0;
+  for (const f of lib) for (const m of f.modes) {
+    const ways = [['red', 'green', 'blue'], ['cyan', 'magenta', 'yellow']];
+    if (!ways.some((w) => w.every((c) => m.c.some((x) => /^(colour|cmy)$/.test(lightRole(x)) && x.toLowerCase().includes(c))))) continue;
+    assert.ok(colourChannels(m.c).mode, `${f.k} ${m.n}`);
+    if (colourNames(m.c) === m.c) continue;
+    n++;
+    const { rgb } = shown({ id: 'a', address: 1, ...libraryLight(f, m) }, [255, 0, 0]).L;
+    assert.ok(rgb[0] > 250 && rgb[1] < 5 && rgb[2] < 5, `${f.k} ${m.n}: ${rgb}`);
+  }
+  assert.ok(n > 240, String(n));
+});
+
+test('sections named "Red 1/4" are picked and drawn one by one', () => {
+  const fx = { ...libLight('astera/fp1-titan-tube', '17: RGB.RGB. 4pix'), stage: { shape: 'pixel' } };
+  assert.equal(colourChannels(fx.channels).sections, 4);
+  assert.equal(sectionCount(fx), 4);
+  assert.equal(liveSections(fx), 4);
+  const { v, L } = shown(fx, [0, 0, 255], { only: new Set([2]) });
+  assert.deepEqual(Object.keys(v).map((i) => fx.channels[i]).sort(), ['Blue 3/4', 'Green 3/4', 'Red 3/4']);
+  assert.deepEqual(L.cells, [[0, 0, 0], [0, 0, 0], [0, 0, 255], [0, 0, 0]]);
+  assert.deepEqual(L.rgb, [0, 0, 255]);
+});
+
+test('effects and chases send what they did before to lights with longer names', () => {
+  const fx = libLight('astera/fp1-titan-tube', '4: Dim RGB'), par = { ...fx, channels: ['Dimmer', 'Red Master', 'Green Master', 'Blue Master'] };
+  const base = () => new Float32Array(512).fill(100, 0, 4);
+  for (const f of [fx, par]) for (const type of ['rainbow', 'colorfade']) for (const path of ['', 'across']) {
+    assert.deepEqual(applyEffect(base(), { ...newEffect('e', 'e', type), path }, 0.4, 1, [f]), base());
+  }
+  assert.equal(canChase(fx, 'colour'), false);
+  const chase = { change: 'both', lights: [{ fx: 'a' }], grid: [['#ff0000']], hi: 1 };
+  assert.deepEqual([...applyLightSteps(base(), chase, { prev: 0, cur: 0, k: 1 }, 1, [par])].slice(0, 4), [255, 100, 100, 100]);
+  assert.deepEqual(followNames({ fixtures: [par], cues: [], chases: [{ ...chase, name: 'c' }] }, ['a'], ['Dimmer', 'x', 'y', 'z']).lost, []);
+});
+
+test('ready-made looks colour lights with longer names, section by section', () => {
+  const fx = { ...libLight('astera/fp2-helios-tube', '17: RGB.RGB.  2pix'), stage: { x: 0.5 } };
+  const sc = buildScenePreset('red-blue', { fixtures: [fx], uid: () => 's' });
+  assert.deepEqual([0, 1, 2, 4, 5, 6].map((i) => sc.values.a[i]), [255, 0, 0, 0, 0, 255]);
 });

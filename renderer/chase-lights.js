@@ -33,7 +33,7 @@ export function info(fx) {
   const key = chs.join('\n');
   let x = infoCache.get(key);
   if (!x) {
-    const c = colourChannels(chs);
+    const c = colourChannels(chs, true); // plain names only: see colourNames in engine.js
     x = { chs, dims: chs.map((n, i) => (DIM.test(n) ? i : -1)).filter((i) => i >= 0), mode: c.mode, sections: c.sections, prim: c.prim, extras: Object.keys(c.extras), c };
     if (infoCache.size > 500) infoCache.clear();
     infoCache.set(key, x);
@@ -76,7 +76,7 @@ export function chaseParams(fixtures) {
   const out = new Map();
   for (const fx of fixtures) {
     const x = info(fx);
-    const colour = new Set([...x.prim.flat(), ...x.extras.flatMap((n) => extraChannels(x.chs, n))]);
+    const colour = new Set([...x.prim.flat(), ...x.extras.flatMap((n) => extraChannels(x.chs, n, null, x.c))]);
     x.chs.forEach((n, i) => { if (!DIM.test(n) && !colour.has(i) && !/\bfine\b|unused/i.test(n) && !out.has(n.toLowerCase())) out.set(n.toLowerCase(), n); });
   }
   return [...out.values()];
