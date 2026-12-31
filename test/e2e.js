@@ -1792,6 +1792,23 @@ app.whenReady().then(async () => {
     const afVolTo = await afVol(16); afMouse('mouseMove', afVolTo); await sleep(60); afMouse('mouseUp', afVolTo); await sleep(200);
     const ag3 = await afNow();
     check('a volume line dragged while standby moves on changes its own song', ag3.db2 < 0 && ag3.db3 === 0 && /Song three/.test(ag3.title), JSON.stringify({ ...ag3, moved: Math.round(afVolTo.y - 16 - afVolAt.y) }));
+    // The cursor held on a song that then starts by itself: moving the mouse mustn't make the song jump.
+    const afCur = (dx = 0) => js(`(() => { const t = window.__msp.timeline, r = t.canvas.getBoundingClientRect(); return { x: r.left + t.w * 0.75 + ${dx}, y: r.top + t.volY(-30) }; })()`);
+    const afPos = () => js(`(() => { const m = window.__msp, S = m.S, r = S.runs.get('ag2'); return { pos: r ? Math.round(m.audio.position(r) * 10) / 10 : null, runs: [...S.runs.keys()].join(), cursor: S.cursor.get('ag2') || 0, dur: m.timeline.duration }; })()`);
+    const afHold = async (change) => { // presses on cue 2's timeline, lets cue 2 start, then moves 3 pixels
+      await afSetup('wave'); await js(`(() => { const m = window.__msp, S = m.S; S.cursor.delete('ag2'); ${change} m.renderAll(); })()`); await sleep(150);
+      afMouse('mouseDown', await afCur());
+      for (let i = 0; i < 40 && !(await js(`window.__msp.S.runs.has('ag2')`)); i++) await sleep(50);
+      await sleep(250); afMouse('mouseMove', await afCur(3)); await sleep(150);
+      const o = await afPos(); afMouse('mouseUp', await afCur(3)); await sleep(100); return o;
+    };
+    const held1 = await afHold(`Object.assign(S.show.cues[1], { endAt: 3, follow: 'follow' });`);
+    check('a cursor held while its song starts by itself only moves the cursor', held1.runs === 'ag2' && held1.pos < 2 && held1.cursor > 5, JSON.stringify(held1));
+    const held2 = await afHold(`S.show.cues.length = 2;`); // standby stays on the last cue
+    check('the same for the last cue in the list', held2.runs === 'ag2' && held2.pos < 2 && held2.cursor > 5, JSON.stringify(held2));
+    afMouse('mouseDown', await afCur()); await sleep(80);
+    const held3 = await afPos(); afMouse('mouseMove', await afCur(-60)); await sleep(80); const held4 = await afPos(); afMouse('mouseUp', await afCur(-60)); await sleep(80);
+    check('a new press on the playing song still jumps there, and dragging scrubs', held3.pos > 5.5 && held4.pos < held3.pos && held4.pos > 2, JSON.stringify([held3, held4]));
     // GO from the remote while a note is being typed: the note stays with its cue and typing carries on.
     await afSetup('info', false); await sleep(150);
     await afClick('#inspector [data-f=notes]'); await afKeys('a', 'b');
