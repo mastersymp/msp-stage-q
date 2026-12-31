@@ -1753,14 +1753,71 @@ app.whenReady().then(async () => {
     let af = {};
     for (let i = 0; i < 40; i++) { await sleep(100); if (await js(`window.__msp.S.selectedCueId === 'af4'`)) break; }
     await sleep(400); // the remote is told 8 times a second
-    af = await js(`(() => { const q = (s) => document.querySelector(s), S = window.__msp.S; return { sel: S.selectedCueId, header: q('#standby-name').textContent, row: q('#cuelist tr.sel').dataset.id, perform: q('#perform-panel').textContent, typing: q('#inspector').contains(document.activeElement), info: q('#inspector').dataset.cue }; })()`);
+    af = await js(`(() => { const q = (s) => document.querySelector(s), S = window.__msp.S; return { sel: S.selectedCueId, header: q('#standby-name').textContent, row: q('#cuelist tr.sel').dataset.id, perform: q('#perform-panel').textContent, typing: q('#inspector').contains(document.activeElement), info: q('#inspector .cname').value }; })()`);
     af.remote = await tjs(`document.querySelector('#standby-name').textContent`);
     check('after auto-follow, the header, cue list, Perform and remote show the real standby cue', af.sel === 'af4' && af.header === '4  Four' && af.row === 'af4' && af.perform.includes('4  Four') && af.remote === '4  Four', JSON.stringify(af));
     await js(`(() => { const n = document.querySelector('#inspector [data-f=notes]'); n.dispatchEvent(new Event('change', { bubbles: true })); n.blur(); })()`);
     await sleep(100);
-    const af2 = await js(`(() => { const m = window.__msp, S = m.S; const o = { notes: S.show.cues.map((c) => c.notes).join('|'), info: document.querySelector('#inspector').dataset.cue }; m.go(); o.fired = S.lightSource.cueId; return o; })()`);
-    check('typing in Cue info carries on through an auto-follow and stays with its own cue', af.typing && af.info === 'af2' && af2.notes === '|Typed for two|||' && af2.info === 'af4', JSON.stringify({ af, af2 }));
+    const af2 = await js(`(() => { const m = window.__msp, S = m.S; const o = { notes: S.show.cues.map((c) => c.notes).join('|'), info: document.querySelector('#inspector .cname').value }; m.go(); o.fired = S.lightSource.cueId; return o; })()`);
+    check('typing in Cue info carries on through an auto-follow and stays with its own cue', af.typing && af.info === 'Two' && af2.notes === '|Typed for two|||' && af2.info === 'Four', JSON.stringify({ af, af2 }));
     check('the next GO fires the cue shown on standby', af2.fired === af.row, `${af2.fired} fired, ${af.row} shown`);
+    // The same while you're part-way through a change under the waveform, with real keys and clicks.
+    // Cue 1 (light) follows on to cue 2 (a song with one look), so standby moves on to cue 3.
+    const afKeys = async (...codes) => { for (const keyCode of codes) { win.webContents.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode.length === 1) win.webContents.sendInputEvent({ type: 'char', keyCode }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode }); } await sleep(80); };
+    const afMouse = (type, p) => win.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1, ...(type === 'mouseMove' ? { modifiers: ['leftButtonDown'] } : {}) });
+    const afClick = async (sel) => { const p = await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`); afMouse('mouseDown', p); await sleep(60); afMouse('mouseUp', p); await sleep(120); };
+    const afSetup = (view, go = true) => js(`(async () => {
+      const m = window.__msp, S = m.S, song = window.__af.cues.find((c) => c.type === 'audio');
+      m.stopAll(0); S.lightSource = { type: 'static' };
+      const A = (id, name) => ({ ...JSON.parse(JSON.stringify(song)), id, number: id.slice(2), name, notes: '', follow: 'none', loop: false, startAt: 0, endAt: 0, fadeIn: 0, fadeOut: 0, volumeDb: 0, volAuto: [], lightAuto: [], events: [{ id: 'ev' + id, time: 1, sceneId: '__blackout', fade: 0.5 }] });
+      S.show.cues = [{ id: 'ag1', number: '1', name: 'One', type: 'light', sceneId: '__blackout', fade: 0.9, follow: 'follow', notes: '' }, A('ag2', 'Song two'), A('ag3', 'Song three'), A('ag4', 'Song four')];
+      S.selectedCueId = 'ag1'; S.selectedEventId = null; S.standbyEnd = false; m.setTlView('${view}'); m.renderAll(); await m.audio.load(song.file); ${go ? 'm.go();' : "S.selectedCueId = 'ag2'; m.renderAll();"}
+    })()`);
+    const afMoved = async () => { for (let i = 0; i < 40; i++) { if (await js(`window.__msp.S.selectedCueId === 'ag3'`)) break; await sleep(100); } await sleep(250); };
+    const afNow = () => js(`(() => { const S = window.__msp.S, q = (s) => document.querySelector(s), c = (id) => S.show.cues.find((x) => x.id === id) || {}, d = document.activeElement.dataset; return { cues: S.show.cues.length, runs: [...S.runs.keys()].join(), sel: S.selectedCueId, header: q('#standby-name').textContent, title: q('#tl-title').textContent, info: q('#inspector .cname')?.value, box: d.ef || d.f || document.activeElement.id, fade2: c('ag2').events?.[0].fade, fade3: c('ag3').events?.[0].fade, db2: c('ag2').volumeDb, db3: c('ag3').volumeDb, notes: S.show.cues.map((x) => x.notes).join('|') }; })()`);
+    const afSong = '#tl-events tr[data-ev="evag2"] [data-ef="fade"]';
+    await afSetup('wave'); await sleep(150);
+    await afClick(afSong); await js(`document.activeElement.select()`); await afKeys('2');
+    await afMoved(); await afKeys('Space', 'Backspace'); await afKeys('3');
+    const ag1 = await afNow();
+    check('typing in the lighting list while standby moves on: no GO, nothing deleted, the box stays', ag1.box === 'fade' && ag1.cues === 4 && ag1.runs === 'ag2' && ag1.sel === 'ag3' && /Song three/.test(ag1.header) && /Song two/.test(ag1.title), JSON.stringify(ag1));
+    await js(`document.activeElement.blur()`); await sleep(150);
+    const ag2 = await afNow();
+    check('what was typed goes to the cue it was typed for, then the timeline catches up', ag2.fade2 === 3 && ag2.fade3 === 0.5 && /Song three/.test(ag2.title) && ag2.info === 'Song three', JSON.stringify(ag2));
+    // A handle on the waveform (the volume line), dragged while standby moves on.
+    await afSetup('wave'); await sleep(150);
+    const afVol = (dy) => js(`(() => { const t = window.__msp.timeline, r = t.canvas.getBoundingClientRect(); return { x: r.left + t.w / 2, y: r.top + t.volY(0) + ${dy} }; })()`); // asked again each time: the toolbar can grow when a song starts
+    const afVolAt = await afVol(0);
+    afMouse('mouseDown', afVolAt); await sleep(60); afMouse('mouseMove', await afVol(8)); await afMoved();
+    const afVolTo = await afVol(16); afMouse('mouseMove', afVolTo); await sleep(60); afMouse('mouseUp', afVolTo); await sleep(200);
+    const ag3 = await afNow();
+    check('a volume line dragged while standby moves on changes its own song', ag3.db2 < 0 && ag3.db3 === 0 && /Song three/.test(ag3.title), JSON.stringify({ ...ag3, moved: Math.round(afVolTo.y - 16 - afVolAt.y) }));
+    // GO from the remote while a note is being typed: the note stays with its cue and typing carries on.
+    await afSetup('info', false); await sleep(150);
+    await afClick('#inspector [data-f=notes]'); await afKeys('a', 'b');
+    await tjs(`document.querySelector('#go').click()`); await afMoved(); await afKeys('c');
+    const ag4 = await afNow();
+    check('GO from the remote leaves the note you are typing alone', ag4.box === 'notes' && ag4.runs === 'ag2' && ag4.sel === 'ag3' && ag4.info === 'Song two' && /Song three/.test(ag4.header), JSON.stringify(ag4));
+    await afClick('#cuelist tr[data-id="ag4"] .c-name'); await sleep(100); // straight to another cue
+    const ag5 = await afNow();
+    check('then picking another cue saves the note to the cue it was typed for', ag5.notes === '|abc||' && ag5.sel === 'ag4' && ag5.info === 'Song four', JSON.stringify(ag5));
+    // The Length box of a lighting cue, the same way.
+    await afSetup('wave', false);
+    await js(`(() => { const m = window.__msp, S = m.S; S.show.cues[1] = { id: 'ag2', number: '2', name: 'Song two', type: 'light', sceneId: '__blackout', fade: 0, length: 20, follow: 'none', notes: '', events: [] }; S.show.cues[2] = { ...S.show.cues[1], id: 'ag3', number: '3', name: 'Song three', length: 30 }; m.renderAll(); })()`);
+    await afClick('#tl-length'); await js(`document.activeElement.select()`); await afKeys('9');
+    await tjs(`document.querySelector('#go').click()`); await afMoved(); await afKeys('Enter'); await sleep(150);
+    const ag6 = await js(`window.__msp.S.show.cues.map((c) => c.length || 0).join()`);
+    check('the Length box changes the cue it shows', ag6.startsWith('0,9,30'), ag6);
+    // A long list with cues that all start together: drawn once, not once per cue.
+    const ag7 = await js(`(async () => {
+      const m = window.__msp, S = m.S, list = document.querySelector('#cuelist tbody'); m.stopAll(0);
+      S.show.cues = Array.from({ length: 200 }, (_, i) => ({ id: 'ah' + i, number: String(i + 1), name: 'Cue ' + (i + 1), type: 'light', sceneId: '__blackout', fade: 0, follow: i < 10 ? 'continue' : 'none', notes: '' }));
+      S.selectedCueId = 'ah0'; m.renderAll(); await new Promise((r) => setTimeout(r, 100));
+      let draws = 0; const mo = new MutationObserver((l) => { draws += l.filter((x) => x.addedNodes.length > 100).length; }); mo.observe(list, { childList: true });
+      const t = performance.now(); m.go(); const ms = Math.round(performance.now() - t); await new Promise((r) => setTimeout(r, 300)); mo.disconnect();
+      return { draws, ms, row: document.querySelector('#cuelist tr.sel').dataset.id, sel: S.selectedCueId };
+    })()`);
+    check('eleven cues starting together draw the cue list once', ag7.draws === 1 && ag7.row === 'ah11' && ag7.sel === 'ah11', JSON.stringify(ag7));
     await js(`(() => { const m = window.__msp, S = m.S; m.stopAll(0); S.lightSource = { type: 'static' }; S.show.cues = window.__af.cues; m.prefs.goGuardMs = window.__af.guard; S.selectedCueId = S.show.cues[0].id; S.standbyEnd = false; m.setTlView('wave'); m.renderAll(); document.querySelector('#tabs button[data-tab="' + window.__af.tab + '"]').click(); })()`);
     // Lighting cues say what they do; the Stage tab draws the live stage with StageQ's own code.
     await js(`(() => { const m = window.__msp; const sc = m.S.show.scenes[0]; m.S.show.cues.push({ id: 'rlc', number: '77', name: 'Remote look', type: 'light', sceneId: sc ? sc.id : '__blackout', fade: 3, follow: 'none' }); m.renderAll(); })()`);
