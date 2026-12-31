@@ -5735,12 +5735,15 @@ function wireEvents() {
   });
 
   // timeline
+  let scrubRun = null; // the song that was playing when the press began
   timeline = new Timeline($('#tl-canvas'), {
-    onScrub: (t) => {
+    onScrub: (t, press) => {
       const c = editedCue(); if (!c) return;
       S.focus = 'timeline';
       const run = S.runs.get(c.id);
-      if (run) {
+      if (press) scrubRun = run;
+      // Holding the cursor while the song starts by itself still only moves the cursor: it mustn't make it jump.
+      if (run && run === scrubRun) {
         audio.seek(run, t);
         // seeking a cue makes its timeline drive the lights again
         if (hasLights(c) && !(S.lightSource.type === 'timeline' && S.lightSource.cueId === c.id)) {
