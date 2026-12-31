@@ -619,10 +619,24 @@ const waitLeft = (cueId, kind) => { const w = waits.get(`${kind}:${cueId}`); ret
 function fireNext(c) {
   const nxt = cues()[cueIndex(c.id) + 1];
   if (!nxt) return;
-  if (S.selectedCueId === nxt.id) S.selectedCueId = (cues()[cueIndex(nxt.id) + 1] || nxt).id;
+  if (S.selectedCueId === nxt.id) {
+    S.selectedCueId = (cues()[cueIndex(nxt.id) + 1] || nxt).id;
+    renderStandbyMoved();
+  }
   const post = Math.max(0, Number(c.postWait) || 0);
   if (post > 0) startWait(c.id, 'post', post, () => fireCue(nxt));
   else fireCue(nxt);
+}
+
+// Standby moved on by itself: show it everywhere, or the next GO fires a cue that isn't the one on
+// screen. The cue info waits while you're typing in it (it catches up when you leave the field).
+function renderStandbyMoved() {
+  renderCueList();
+  if (!S.performing) {
+    if (!typingInInspector()) renderInspector();
+    renderTimelinePanel();
+  }
+  preloadAround();
 }
 
 async function fireCue(c, fromPos) {
@@ -1505,9 +1519,15 @@ function syncInspectorTrim(c) {
   set('endAt', c.endAt ? formatTime(c.endAt) : '');
 }
 
+// The cue the info panel shows, which is what its fields change. It's the standby cue, except while
+// you're typing and an auto-follow moves standby on.
+const inspectorCue = () => cueById($('#inspector').dataset.cue);
+const typingInInspector = () => !!document.activeElement && document.activeElement.matches('#inspector :is(input, select, textarea)');
+
 function renderInspector() {
   const el = $('#inspector');
   const c = selectedCue();
+  el.dataset.cue = c ? c.id : '';
   if (!c) { el.innerHTML = '<div class="empty">Select a cue</div>'; return; }
   const followSel = `<label>Then <select data-f="follow">
       <option value="none" ${c.follow === 'none' ? 'selected' : ''}>Wait for GO</option>
@@ -1598,7 +1618,7 @@ function setPath(obj, path, value) {
 function onInspectorChange(e) {
   const t = e.target;
   const f = t.dataset.f;
-  const c = selectedCue();
+  const c = inspectorCue();
   if (!f || !c) return;
   let v;
   if (t.type === 'checkbox') v = t.checked;
@@ -5641,13 +5661,16 @@ function wireEvents() {
   // inspector
   $('#inspector').addEventListener('change', onInspectorChange);
   $('#inspector').addEventListener('input', (e) => {
-    const c = selectedCue();
+    const c = inspectorCue();
     if (e.target.dataset.f !== 'notes' || !c || c.id !== S.selectedCueId) return;
     const prev = c.notes; c.notes = e.target.value; renderStandbyNote(); c.notes = prev;
   });
+  $('#inspector').addEventListener('focusout', () => setTimeout(() => {
+    if (!S.performing && !typingInInspector() && $('#inspector').dataset.cue !== (S.selectedCueId || '')) renderInspector();
+  }));
   $('#inspector').addEventListener('click', async (e) => {
     const act = e.target.dataset.act;
-    const c = selectedCue();
+    const c = inspectorCue();
     if (!c) return;
     if (act === 'reveal') window.msp.reveal(c.file);
     if (act === 'dup-cue') duplicateCue(c);

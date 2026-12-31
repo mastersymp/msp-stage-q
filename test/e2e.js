@@ -1740,6 +1740,28 @@ app.whenReady().then(async () => {
     await tjs(`document.querySelector('[data-cmd="panic"]').click()`);
     await sleep(400);
     check('PANIC on the remote stops the audio', (await js(`window.__msp.S.runs.size`)) === 0);
+    // Cues that follow on by themselves move standby on: everything shows the cue the next GO fires.
+    await js(`(() => {
+      const m = window.__msp, S = m.S, L = (id, name, follow, fade) => ({ id, number: id.slice(2), name, type: 'light', sceneId: '__blackout', fade, follow, notes: '' });
+      window.__af = { cues: S.show.cues, guard: m.prefs.goGuardMs, tab: document.querySelector('#tabs button.active').dataset.tab };
+      document.querySelector('#tabs button[data-tab="show"]').click();
+      m.prefs.goGuardMs = 0;
+      S.show.cues = [L('af1', 'One', 'follow', 0.2), { id: 'af2', number: '2', name: 'Two', type: 'stop', target: 'none', fade: 0.6, follow: 'follow', notes: '' }, L('af3', 'Three', 'none', 0), L('af4', 'Four', 'none', 5), L('af5', 'Five', 'none', 0)];
+      S.selectedCueId = 'af1'; S.standbyEnd = false; m.setTlView('info'); m.renderAll(); m.go();
+      const n = document.querySelector('#inspector [data-f=notes]'); n.focus(); n.value = 'Typed for two'; // cue 2 is on standby
+    })()`);
+    let af = {};
+    for (let i = 0; i < 40; i++) { await sleep(100); if (await js(`window.__msp.S.selectedCueId === 'af4'`)) break; }
+    await sleep(400); // the remote is told 8 times a second
+    af = await js(`(() => { const q = (s) => document.querySelector(s), S = window.__msp.S; return { sel: S.selectedCueId, header: q('#standby-name').textContent, row: q('#cuelist tr.sel').dataset.id, perform: q('#perform-panel').textContent, typing: q('#inspector').contains(document.activeElement), info: q('#inspector').dataset.cue }; })()`);
+    af.remote = await tjs(`document.querySelector('#standby-name').textContent`);
+    check('after auto-follow, the header, cue list, Perform and remote show the real standby cue', af.sel === 'af4' && af.header === '4  Four' && af.row === 'af4' && af.perform.includes('4  Four') && af.remote === '4  Four', JSON.stringify(af));
+    await js(`(() => { const n = document.querySelector('#inspector [data-f=notes]'); n.dispatchEvent(new Event('change', { bubbles: true })); n.blur(); })()`);
+    await sleep(100);
+    const af2 = await js(`(() => { const m = window.__msp, S = m.S; const o = { notes: S.show.cues.map((c) => c.notes).join('|'), info: document.querySelector('#inspector').dataset.cue }; m.go(); o.fired = S.lightSource.cueId; return o; })()`);
+    check('typing in Cue info carries on through an auto-follow and stays with its own cue', af.typing && af.info === 'af2' && af2.notes === '|Typed for two|||' && af2.info === 'af4', JSON.stringify({ af, af2 }));
+    check('the next GO fires the cue shown on standby', af2.fired === af.row, `${af2.fired} fired, ${af.row} shown`);
+    await js(`(() => { const m = window.__msp, S = m.S; m.stopAll(0); S.lightSource = { type: 'static' }; S.show.cues = window.__af.cues; m.prefs.goGuardMs = window.__af.guard; S.selectedCueId = S.show.cues[0].id; S.standbyEnd = false; m.setTlView('wave'); m.renderAll(); document.querySelector('#tabs button[data-tab="' + window.__af.tab + '"]').click(); })()`);
     // Lighting cues say what they do; the Stage tab draws the live stage with StageQ's own code.
     await js(`(() => { const m = window.__msp; const sc = m.S.show.scenes[0]; m.S.show.cues.push({ id: 'rlc', number: '77', name: 'Remote look', type: 'light', sceneId: sc ? sc.id : '__blackout', fade: 3, follow: 'none' }); m.renderAll(); })()`);
     let lt = '';
