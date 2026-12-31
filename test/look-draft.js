@@ -114,23 +114,6 @@ app.whenReady().then(async () => {
     await js('window.__msp.undo()'); await sleep(100); s = await st();
     check('Delete, then Undo, brings back the look and its unsaved changes', deleted === 'Check: green 0' && s.looks === AS_WAS && s.pending && s.shown === 0, { deleted, s });
 
-    // Saving the show, backups, the sandbox, a crash and closing.
-    const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8')).scenes.map((x) => `${x.name} ${x.values.b1[1]}`).join();
-    await load(); await red(0);
-    js(`window.__msp.onMenu('save')`); await sleep(300); await answer(''); const kept = onDisk();
-    js(`window.__msp.onMenu('save')`); await sleep(300); await answer('new'); await sleep(500);
-    check('Save asks; Keep editing writes nothing', kept === AS_WAS && onDisk() === 'Check: red 255,Check: red copy 0,Check: green 0', { kept, now: onDisk() });
-    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), scenes: JSON.parse(fs.readFileSync(file, 'utf8')).scenes.filter((x) => !/copy/.test(x.name)) }));
-    await load(); await js('window.__msp.enterSandbox()'); await red(0); await click('#look-save'); const inBox = (await st()).looks; await red(9);
-    await js('window.__msp.leaveSandbox(false)'); await sleep(100); s = await st();
-    check('Throw away in the sandbox takes saved and unsaved look changes with it', inBox === 'Check: red 0,Check: green 0' && s.looks === AS_WAS && !s.pending && !s.dirty, { inBox, s });
-
-    await load(); await red(3); await js(`window.__msp.backupNow('test')`); await sleep(300);
-    const found = fs.readdirSync(dir, { recursive: true }).filter((f) => /backup/i.test(f) && /\.stageq$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
-    check('a backup holds the look as it was and the unsaved changes beside it', found.some((t) => { const x = JSON.parse(t).scenes; return x[0].values.b1[1] === 255 && /unsaved changes/.test(x[1].name) && x[1].values.b1[1] === 3; }), found.length);
-    await sleep(700); win.webContents.reload(); await sleep(5000); s = await st();
-    check('after a crash the changes come back unsaved, and the look is as it was', s.pending && s.shown === 3 && s.looks === AS_WAS && s.tab === 'scenes' && s.bar && !s.dirty, s);
-
     // Undo keeps 100 steps, however a look is changed: each step is a copy of the whole show.
     const rigFile = path.join(dir, 'Rig.stageq');
     fs.writeFileSync(rigFile, JSON.stringify({ format: 'msp-show', version: 1, chases: [], effects: [], cues: [],
@@ -160,7 +143,23 @@ app.whenReady().then(async () => {
     check('after 120 fader moves Undo goes back 100 of them, and Redo comes all the way forward', kept100 === 100 && oldest === 20 && s.shown === 120, { kept100, oldest, now: s.shown });
     await load(); await fill(); await js('window.__msp.enterSandbox()'); await red(7); await red(8); await js('window.__msp.leaveSandbox(false); window.__msp.undo()'); s = await st();
     check('with a full history, Undo after Throw away does not bring a sandbox change back', s.shown === 255 && await js('window.__msp.S.undo.length') === 99, s);
-    await load();
+
+    // Saving the show, backups, the sandbox, a crash and closing.
+    const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8')).scenes.map((x) => `${x.name} ${x.values.b1[1]}`).join();
+    await load(); await red(0);
+    js(`window.__msp.onMenu('save')`); await sleep(300); await answer(''); const kept = onDisk();
+    js(`window.__msp.onMenu('save')`); await sleep(300); await answer('new'); await sleep(500);
+    check('Save asks; Keep editing writes nothing', kept === AS_WAS && onDisk() === 'Check: red 255,Check: red copy 0,Check: green 0', { kept, now: onDisk() });
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), scenes: JSON.parse(fs.readFileSync(file, 'utf8')).scenes.filter((x) => !/copy/.test(x.name)) }));
+    await load(); await js('window.__msp.enterSandbox()'); await red(0); await click('#look-save'); const inBox = (await st()).looks; await red(9);
+    await js('window.__msp.leaveSandbox(false)'); await sleep(100); s = await st();
+    check('Throw away in the sandbox takes saved and unsaved look changes with it', inBox === 'Check: red 0,Check: green 0' && s.looks === AS_WAS && !s.pending && !s.dirty, { inBox, s });
+
+    await load(); await red(3); await js(`window.__msp.backupNow('test')`); await sleep(300);
+    const found = fs.readdirSync(dir, { recursive: true }).filter((f) => /backup/i.test(f) && /\.stageq$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+    check('a backup holds the look as it was and the unsaved changes beside it', found.some((t) => { const x = JSON.parse(t).scenes; return x[0].values.b1[1] === 255 && /unsaved changes/.test(x[1].name) && x[1].values.b1[1] === 3; }), found.length);
+    await sleep(700); win.webContents.reload(); await sleep(5000); s = await st();
+    check('after a crash the changes come back unsaved, and the look is as it was', s.pending && s.shown === 3 && s.looks === AS_WAS && s.tab === 'scenes' && s.bar && !s.dirty, s);
 
     let quit = false; dialog.showMessageBox = async () => ({ response: 1 }); // Don't Save
     win.on('closed', () => { quit = true; });
