@@ -24,6 +24,16 @@ COLOR_NAMES = {
     'Yellow': 'Yellow', 'Lime': 'Lime', 'Indigo': 'Indigo',
 }
 
+# Beam types ('type', a key of TYPES in renderer/looks.js) for modes with separately coloured sections,
+# each checked against the light's manual. A second Red, Green and Blue is often not a section but a
+# layer (a colour behind a pattern) or a colour an effect uses, so only list a light here once its manual
+# says where each section sits. These are in one straight row, so they need no beam layout.
+MODE_TYPES = {
+    'astera/fp1-titan-tube': {'41: RGB.RGB. 16pix': 'pixel', '49: RGB.RGBS 16pix': 'pixel'},
+    'astera/fp2-helios-tube': {'41: RGB.RGB. 8pix': 'pixel', '49: RGB.RGBS 8pix': 'pixel'},
+    'astera/fp3-hyperion-tube': {'41: RGB.RGB. 32pix': 'pixel', '49: RGB.RGBS 32pix': 'pixel'},
+}
+
 def caps(ch):
     if 'capability' in ch: return [ch['capability']]
     return ch.get('capabilities', [])
@@ -137,6 +147,15 @@ def add_extras(lib, extras):
         lib.insert(at, f)
     return lib
 
+def add_types(lib):
+    for k, types in MODE_TYPES.items():
+        f = next((x for x in lib if x['k'] == k), None)
+        for name, t in types.items():
+            m = next((m for m in f['modes'] if m['n'] == name), None) if f else None
+            if not m: sys.exit(f'{k} "{name}" has a beam type in MODE_TYPES but is not in the library any more')
+            m['type'] = t
+    return lib
+
 def build(ofl):
     mans = json.load(open(os.path.join(ofl, 'fixtures', 'manufacturers.json')))
     out = []
@@ -191,6 +210,7 @@ if __name__ == '__main__':
     ofl = sys.argv[1]
     lib, skipped = build(ofl)
     lib = add_extras(lib, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extra-fixtures.json'))))
+    lib = add_types(lib)
     dest = os.path.join(os.path.dirname(__file__), '..', 'renderer', 'fixtures', 'library.json')
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     json.dump({'source': 'Open Fixture Library (MIT), https://open-fixture-library.org', 'count': len(lib), 'fixtures': lib}, open(dest, 'w'), separators=(',', ':'))

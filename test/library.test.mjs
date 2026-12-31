@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { fixtureLight } from '../renderer/stage.js';
+import { fixtureLight, sectionCount } from '../renderer/stage.js';
+import { colourChannels } from '../renderer/colorwheel.js';
+import { libraryLight } from '../renderer/light-models.js';
+import { useModeType } from '../renderer/my-lights.js';
 import { guessType } from '../renderer/looks.js';
 import { finalizeFrame, fixtureChannels, masterChannels } from '../renderer/engine.js';
 
@@ -64,4 +67,23 @@ test('a bar with RGBW sections shows each section, white included', () => {
   assert.equal(L.intensity, 1);
   assert.ok(L.rgb[0] === 255 && L.rgb[1] > 0);
   assert.deepEqual(masterChannels(bar(2)).length, 16); // no dimmer: GM and Blackout scale every colour
+});
+
+test('library modes with sections in a row say their beam type, and only those', () => {
+  const typed = lib.flatMap((f) => f.modes.filter((m) => m.type || m.layout).map((m) => ({ f, m })));
+  assert.deepEqual(typed.map(({ f, m }) => [f.k, m.n, m.type, colourChannels(m.c).sections]), [
+    ['astera/fp1-titan-tube', '41: RGB.RGB. 16pix', 'pixel', 16], ['astera/fp1-titan-tube', '49: RGB.RGBS 16pix', 'pixel', 16],
+    ['astera/fp2-helios-tube', '41: RGB.RGB. 8pix', 'pixel', 8], ['astera/fp2-helios-tube', '49: RGB.RGBS 8pix', 'pixel', 8],
+    ['astera/fp3-hyperion-tube', '41: RGB.RGB. 32pix', 'pixel', 32], ['astera/fp3-hyperion-tube', '49: RGB.RGBS 32pix', 'pixel', 32],
+    ['mczaithum/gm-12lm', '16-channel (4 sections)', 'pixel', 4], ['mczaithum/gm-12lm', '18-channel (4 sections)', 'pixel', 4],
+  ]);
+  // whatever the light is called when it's added, and without touching its DMX
+  for (const { f, m } of typed) {
+    const fx = { name: 'Back beam 1', ...libraryLight(f, m) };
+    assert.equal(guessType(fx), 'beam');
+    fx.stage = { shape: guessType(fx) };
+    useModeType(fx, m);
+    assert.equal(sectionCount(fx), colourChannels(m.c).sections);
+    assert.deepEqual(libraryLight(f, m), libraryLight(f, { ...m, type: undefined }));
+  }
 });
