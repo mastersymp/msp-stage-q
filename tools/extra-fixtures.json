@@ -131,7 +131,8 @@
      "Green",
      "Blue",
      "White"
-    ]
+    ],
+    "type": "pixel"
    },
    {
     "n": "18-channel (4 sections)",
@@ -155,7 +156,8 @@
      "Green",
      "Blue",
      "White"
-    ]
+    ],
+    "type": "pixel"
    }
   ],
   "rt": [
