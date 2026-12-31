@@ -6550,7 +6550,7 @@ function renderStageProps() {
   const size = stageSize(st);
   if (!fx) {
     el.innerHTML = `<div class="muted">Click a fixture to set its type, aim and beam width.</div>
-      ${st.set ? `<h3>From StageM</h3><p class="muted small"><b>${esc(st.set.name || 'Stage plot')}</b>: ${esc(describeSet(st.set))}. To change it, edit the plot in StageM and open it here again.</p><button data-set="remove">Remove the stage set</button>` : ''}
+      ${st.set ? `<h3>${st.set.from === 'MSP StageQ' ? 'Stage set' : 'From StageM'}</h3><p class="muted small"><b>${esc(st.set.name || 'Stage plot')}</b>: ${esc(describeSet(st.set))}. ${st.set.from === 'MSP StageQ' ? 'It comes with this show. To use your own stage, draw it in StageM and open the plot here.' : 'To change it, edit the plot in StageM and open it here again.'}</p><button data-set="remove">Remove the stage set</button>` : ''}
       <h3>Stage size</h3>
       <div class="grid col">
         <label>Width <span><input data-ss="w" type="number" min="2" max="60" step="0.5" value="${size.w}" class="num" /> m</span></label>
