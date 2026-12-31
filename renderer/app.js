@@ -321,16 +321,20 @@ function fromSnapshot(json) {
   return show;
 }
 
+// Every new undo step goes through here, so the history keeps the last 100 and no more: a step is a whole copy of the show.
+const UNDO_STEPS = 100;
+function pushUndo() {
+  S.undo.push(snapshot());
+  if (S.undo.length > UNDO_STEPS) S.undo.shift();
+  S.redo = [];
+}
+
 // opts.perform: something you ride during a show (tempo, speed knobs), so it works in Perform too.
 // opts.look: a change to the look, chase or effect being edited, which stays out of the show until it's saved.
 function mutate(fn, opts = {}) {
   if (S.performing && !opts.perform) { lockedToast(); return; }
   if (!opts.look && !lookPending()) S.draft = null; // an untouched copy, which this may make out of date
-  if (!opts.noUndo) {
-    S.undo.push(snapshot());
-    if (S.undo.length > 100) S.undo.shift();
-    S.redo = [];
-  }
+  if (!opts.noUndo) pushUndo();
   fn();
   if (opts.look) markLookEdit();
   else { S.sceneCache.clear(); markDirty(); }
@@ -1231,7 +1235,7 @@ function aimScene(fx, target, phase) {
   if (!sc) { if (phase === 'start') toast('Select a scene to aim movers in it'); return; }
   if (phase === 'end') { aimUndoPushed = false; renderSceneEditor(); return; }
   if (!target) return;
-  if (!aimUndoPushed) { S.undo.push(snapshot()); S.redo = []; aimUndoPushed = true; }
+  if (!aimUndoPushed) { pushUndo(); aimUndoPushed = true; }
   // every selected mover points at the same spot
   for (const t of sceneMovers(fx)) {
     const cur = scenePanTilt(sc, t);
@@ -1340,7 +1344,7 @@ const sentAt = () => (houseAmount() >= 0.999 ? { master: 1, blackout: false } : 
 
 function enterSandbox() {
   if (S.sandbox) return;
-  S.sandbox = { snapshot: snapshot(), held: Uint8Array.from(S.lastFrame), heldAt: sentAt(), toRig: false, dirty: S.dirty, undoLen: S.undo.length };
+  S.sandbox = { snapshot: snapshot(), held: Uint8Array.from(S.lastFrame), heldAt: sentAt(), toRig: false, dirty: S.dirty, undo: [...S.undo] };
   $('#sandbox-rig').checked = false;
   updateSandboxUi();
   toast('Sandbox on: the rig is held, and nothing is kept unless you choose Keep changes');
@@ -1354,7 +1358,7 @@ function leaveSandbox(keep) {
     releaseAllLive();
     S.layers.clear();
     S.show = fromSnapshot(sb.snapshot);
-    S.undo.length = Math.min(S.undo.length, sb.undoLen);
+    S.undo = sb.undo; // the steps from before the sandbox: a full history has dropped some of them since
     S.redo = [];
     S.sceneCache.clear();
     S.sceneLive = false;
@@ -2150,8 +2154,7 @@ function asksFirst(then) {
 let faderUndoPushed = false;
 function dragStep() {
   if (faderUndoPushed) return;
-  S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true;
-  if (S.undo.length > 100) S.undo.shift();
+  pushUndo(); faderUndoPushed = true;
 }
 
 // ---------------------------------------------------------------- UI: chases & effects
@@ -6003,7 +6006,7 @@ function wireEvents() {
     const pad = e.target.closest('.pos-pad'); if (!pad || S.looksMode !== 'scenes') return;
     const fx = S.show.fixtures.find((f) => f.id === pad.dataset.fx); if (!fx) return;
     e.preventDefault();
-    S.undo.push(snapshot()); S.redo = [];
+    pushUndo();
     padDrag = { pad, fx };
     try { pad.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
     padSet(e);
@@ -6030,7 +6033,7 @@ function wireEvents() {
     const wheel = e.target.closest('.cw-wheel'); if (!wheel || e.button || S.looksMode !== 'scenes') return;
     e.preventDefault();
     if (!sectionsIn(tickedFixtures())) { toast(S.selectedFixtures.size ? "The ticked fixtures don't mix colours" : 'Tick some fixtures first'); return; }
-    S.undo.push(snapshot()); S.redo = [];
+    pushUndo();
     wheelDrag = wheel; wheel.focus();
     try { wheel.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
     wheelSet(e);
@@ -6082,23 +6085,23 @@ function wireEvents() {
     const card = t.closest('.fx-card');
     if (t.type === 'range' && card && t.dataset.ch !== undefined) {
       const fx = S.show.fixtures.find((f) => f.id === card.dataset.fx);
-      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      dragStep();
       setSceneChannel(sc, fx, Number(t.dataset.ch), Number(t.value));
       markLookEdit();
       // update labels of affected faders without a full re-render (keeps drag smooth)
       refreshFaderLabels(sc);
     } else if (t.classList.contains('fx-color') && card) {
       const fx = S.show.fixtures.find((f) => f.id === card.dataset.fx);
-      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      dragStep();
       const list = S.selectedFixtures.has(fx.id) ? S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)) : [fx];
       applyColorToFixtures(sc, list, fromHex(t.value));
       markLookEdit(); refreshFaderLabels(sc);
     } else if (t.id === 'sel-int') {
-      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      dragStep();
       setIntensity(sc, S.show.fixtures.filter((f) => S.selectedFixtures.has(f.id)), pctToDmx(t.value));
       markLookEdit(); refreshFaderLabels(sc);
     } else if (t.classList.contains('cw-x')) {
-      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      dragStep();
       sc.values = sc.values || {};
       for (const fx of tickedFixtures()) {
         const at = tickedExtra(fx, t.dataset.x);
@@ -6106,7 +6109,7 @@ function wireEvents() {
       }
       markLookEdit(); refreshFaderLabels(sc);
     } else if (t.id === 'scene-color') {
-      if (!faderUndoPushed) { S.undo.push(snapshot()); S.redo = []; faderUndoPushed = true; }
+      dragStep();
       sc.color = t.value; markLookEdit();
     }
   });
