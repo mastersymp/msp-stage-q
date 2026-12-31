@@ -8,6 +8,8 @@ import { canChase, isLightChase, sectionCount } from '../renderer/chase-lights.j
 import { fixtureChannels, patchConflicts } from '../renderer/engine.js';
 import { assignTouchGroups, touchGroupOf } from '../renderer/livegrid.js';
 import { tidyShow } from '../renderer/show-data.js';
+import { tidyLayout } from '../renderer/beam-layout.js';
+import { describeSet, tidySet } from '../renderer/stage-set.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEMO = path.join(ROOT, 'demo');
@@ -113,4 +115,30 @@ test('on the demo Live page, a chase or effect runs over a look instead of takin
   const looks = buttons.filter((b) => b.row === 0).map((b) => b.id);
   assert.ok(looks.length >= 5);
   for (const b of buttons.filter((x) => x.row > 0)) assert.deepEqual(touchGroupOf(buttons, b.id).filter((id) => looks.includes(id)), [], b.id);
+});
+
+test('the panel light has a beam layout, and chases and effects follow it', () => {
+  const panel = show.fixtures.find((f) => f.layout);
+  assert.deepEqual(panel.layout, { kind: 'grid', cols: 5 });
+  assert.equal(sectionCount(panel), 25);
+  assert.deepEqual(tidyLayout(panel.layout, 25), panel.layout);
+  const played = new Set(show.cues.flatMap((c) => (c.events || []).map((e) => e.refId)));
+  const rings = show.chases.filter((c) => c.pattern === 'ringsout');
+  assert.ok(rings.some((c) => played.has(c.id)));
+  // the middle square, then the 8 around it, then the 16 at the edge
+  for (const c of rings) assert.deepEqual(c.grid.slice(0, 3).map((row) => row.filter(Boolean).length), [1, 8, 16], c.name);
+  assert.ok(show.effects.some((e) => e.path === 'out' && e.fixtures.includes(panel.id) && played.has(e.id)));
+});
+
+test('the demo has a full stage, saved the way the app reads it', () => {
+  const { set } = show.stage;
+  assert.deepEqual(tidySet(set), set); // or the demo opens as edited
+  const kinds = new Set(set.items.map((o) => o.kind));
+  for (const k of ['kit', 'riser', 'flown', 'sub', 'ledwall']) assert.ok(kinds.has(k), k);
+  assert.match(describeSet(set), /drum kit.*riser.*speaker.*LED wall/);
+});
+
+test('the notes point out the newer tools, by the names the app uses', () => {
+  const notes = show.cues.map((c) => c.notes || '').join(' ');
+  for (const words of ['Save changes', 'Discard', 'Stage preview', 'colour picker', 'click section 2']) assert.ok(notes.includes(words), words);
 });
