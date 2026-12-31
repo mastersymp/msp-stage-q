@@ -364,7 +364,7 @@ export class Timeline {
     } else {
       const t = Math.max(0, Math.min(this.duration, this.xt(this.evtX(e).x)));
       this.drag = { type: 'scrub' };
-      this.cb.onScrub && this.cb.onScrub(t);
+      this.cb.onScrub && this.cb.onScrub(t, true);
     }
     this.draw();
   }
