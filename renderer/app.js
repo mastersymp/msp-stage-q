@@ -538,8 +538,14 @@ async function ensureLoaded(cue) {
   } finally {
     S.loadingCues.delete(cue.id);
     renderCueList();
-    if (S.selectedCueId === cue.id && !S.performing) renderTimelinePanel();
+    renderLoadedCue(cue);
   }
+}
+
+// A song's waveform or length has just been read.
+function renderLoadedCue(cue) {
+  if (S.performing || editedCue()?.id !== cue.id) return;
+  if (editingCue()) panelsHeld = true; else renderTimelinePanel();
 }
 
 // Keep the selected cue and the next two audio cues decoded so GO is instant. One file at a
@@ -572,7 +578,7 @@ async function loadCachedWaveforms() {
   for (const c of cues()) {
     if (c.type !== 'audio' || !c.file || audio.peaks.has(c.file)) continue;
     const p = await audio.loadCachedPeaks(c.file);
-    if (p && S.selectedCueId === c.id) renderTimelinePanel();
+    if (p) renderLoadedCue(c);
   }
 }
 
@@ -599,7 +605,7 @@ async function go() {
   const next = cues()[i + 1];
   if (next) S.selectedCueId = next.id;
   else S.standbyEnd = true; // don't re-fire the last cue on a second GO
-  renderAll();
+  renderAll({ hold: true });
   await fireCue(c);
 }
 
@@ -619,10 +625,26 @@ const waitLeft = (cueId, kind) => { const w = waits.get(`${kind}:${cueId}`); ret
 function fireNext(c) {
   const nxt = cues()[cueIndex(c.id) + 1];
   if (!nxt) return;
-  if (S.selectedCueId === nxt.id) S.selectedCueId = (cues()[cueIndex(nxt.id) + 1] || nxt).id;
+  if (S.selectedCueId === nxt.id) {
+    S.selectedCueId = (cues()[cueIndex(nxt.id) + 1] || nxt).id;
+    renderStandbyMoved();
+  }
   const post = Math.max(0, Number(c.postWait) || 0);
   if (post > 0) startWait(c.id, 'post', post, () => fireCue(nxt));
   else fireCue(nxt);
+}
+
+// Standby moved on by itself: show it everywhere, or the next GO fires a cue that isn't the one on
+// screen. Drawn once after a whole chain of cues has fired, so the cues and their lights come first.
+let standbyDraw = 0;
+function renderStandbyMoved() {
+  if (standbyDraw) return;
+  standbyDraw = setTimeout(() => {
+    standbyDraw = 0;
+    renderStandby();
+    renderCuePanels(true);
+    preloadAround();
+  });
 }
 
 async function fireCue(c, fromPos) {
@@ -1395,11 +1417,22 @@ function renderCueList() {
   }).join('');
   $('#drop-hint').style.display = cues().length ? 'none' : 'block';
   if (numEdit && cueById(numEdit.id)) editCueNumber(cueById(numEdit.id), numEdit); else numEdit = null;
+  renderStandby();
+  renderCueListStatus();
+}
+
+// Which cue is on standby: the marker in the cue list, the header and the Perform panel.
+function renderStandby() {
+  for (const tr of $$('#cuelist tbody tr')) {
+    const sel = tr.dataset.id === S.selectedCueId;
+    if (tr.classList.contains('sel') === sel) continue;
+    tr.classList.toggle('sel', sel);
+    $('.c-sb', tr).textContent = sel ? '▶' : '';
+  }
   const sc = selectedCue();
   $('#standby-name').textContent = sc && !S.standbyEnd ? `${sc.number}  ${sc.name}` : '— end of list —';
   if (performPanel) performPanel.standby(S.standbyEnd ? null : sc);
   renderStandbyNote();
-  renderCueListStatus();
   const selRow = $(`#cuelist tr.sel`);
   if (selRow) selRow.scrollIntoView({ block: 'nearest' });
 }
@@ -1505,9 +1538,48 @@ function syncInspectorTrim(c) {
   set('endAt', c.endAt ? formatTime(c.endAt) : '');
 }
 
+// The cue in Cue info and the timeline is the standby cue, but standby can move while you're part-way
+// through a change there (an auto-follow, or GO from the remote or MIDI). They then keep the cue they
+// show until you're done: the change goes to that cue, and the keys you type don't turn into shortcuts.
+let shownCueId = null;   // the cue drawn there
+let panelsHeld = false;  // true: there's something newer to draw
+let pointerHeld = false;
+let finishingEdit = false;
+const editedCue = () => (panelsHeld ? cueById(shownCueId) : selectedCue());
+function editingCue() {
+  if (timeline.drag || !$('#ctxmenu').classList.contains('hidden')) return true;
+  const el = document.activeElement;
+  return !!el && el.matches('#inspector :is(input, select, textarea), #tl-events :is(input, select), #tl-length, #tl-value input') && el.getClientRects().length > 0;
+}
+// hold: standby moved without you choosing a cue here, so wait if you're in the middle of something.
+function renderCuePanels(hold) {
+  // In Perform the cue info and timeline aren't on screen (they're redrawn when you go back to Edit).
+  if (S.performing) { panelsHeld = false; return; }
+  if (finishingEdit) return; // drawn below, once what was typed is in
+  if (hold && editingCue()) { panelsHeld = true; return; }
+  if (shownCueId !== S.selectedCueId && editingCue()) {
+    panelsHeld = true; // what you were typing belongs to the cue it was typed for
+    finishingEdit = true;
+    try { document.activeElement?.blur(); } finally { finishingEdit = false; }
+  }
+  panelsHeld = false;
+  renderInspector();
+  renderTimelinePanel();
+}
+// Done with a change: draw what was waiting. After the current click, so a button you press still gets it.
+function catchUpPanels() {
+  if (panelsHeld) setTimeout(() => { if (panelsHeld && !pointerHeld && !editingCue()) renderCuePanels(); });
+}
+function wireCuePanels() {
+  window.addEventListener('pointerdown', () => { pointerHeld = true; }, true);
+  for (const ev of ['pointerup', 'pointercancel', 'change']) window.addEventListener(ev, () => { pointerHeld = false; catchUpPanels(); }, true);
+  window.addEventListener('focusout', catchUpPanels, true);
+}
+
 function renderInspector() {
   const el = $('#inspector');
-  const c = selectedCue();
+  const c = editedCue();
+  shownCueId = c ? c.id : null;
   if (!c) { el.innerHTML = '<div class="empty">Select a cue</div>'; return; }
   const followSel = `<label>Then <select data-f="follow">
       <option value="none" ${c.follow === 'none' ? 'selected' : ''}>Wait for GO</option>
@@ -1598,7 +1670,7 @@ function setPath(obj, path, value) {
 function onInspectorChange(e) {
   const t = e.target;
   const f = t.dataset.f;
-  const c = selectedCue();
+  const c = editedCue();
   if (!f || !c) return;
   let v;
   if (t.type === 'checkbox') v = t.checked;
@@ -1629,7 +1701,8 @@ function onInspectorChange(e) {
 // ---------------------------------------------------------------- UI: timeline panel
 
 function renderTimelinePanel() {
-  const c = selectedCue();
+  const c = editedCue();
+  shownCueId = c ? c.id : null;
   const panel = $('#timeline-panel');
   const timed = isTimed(c), isAudio = timed || (c && c.type === 'audio'); // has a timeline to edit
   panel.classList.toggle('disabled', !isAudio);
@@ -1694,7 +1767,7 @@ function editedLane(c) {
   return l ? { ...l, label: laneName(l, S.show.fixtures), color: laneColor(l) } : null;
 }
 function renderAutoList() {
-  const c = selectedCue();
+  const c = editedCue();
   if (!hasTimeline(c) || IS_WEB) return;
   const cur = timeline.lane ? timeline.lane.id : 'volume';
   const row = (id, name, color, n) => `<div class="al-row ${id === cur ? 'on' : ''}" data-lane="${esc(id)}"><button class="al-pick" title="${esc(name)}"><span class="swatch" style="background:${color};margin:0"></span><span class="nm">${esc(name)}</span><span class="n">${n || ''}</span></button>${id === 'volume' ? '' : '<button class="al-del" title="Delete this line">✕</button>'}</div>`;
@@ -1714,7 +1787,7 @@ function addLaneMenu(x, y, at) {
 }
 // Show the line for these lights and this parameter, making it if this song hasn't got one. `at`: a first point there.
 function openLane(target, param, at) {
-  const c = selectedCue(); if (!hasTimeline(c)) return;
+  const c = editedCue(); if (!hasTimeline(c)) return;
   let l = (c.lightAuto || []).find((o) => o.target === target && o.param === param);
   if (!l || (at != null && !l.points.length)) {
     mutate(() => {
@@ -1733,13 +1806,13 @@ function laneStartValue(l) {
   return i < 0 ? 0 : Math.max(0, Math.min(255, S.look[dmxIndex(fx, i)] || 0)) / 255;
 }
 function deleteLane(id) {
-  const c = selectedCue(), l = laneById(c, id); if (!l) return;
+  const c = editedCue(), l = laneById(c, id); if (!l) return;
   mutate(() => { c.lightAuto = c.lightAuto.filter((x) => x.id !== id); });
   toast(`Deleted "${laneName(l, S.show.fixtures)}" (Undo brings it back)`);
 }
 // Put new points on the line being edited (one undo step) and on the song if it's playing.
 function setPoints(points, { volumeDb } = {}) {
-  const c = selectedCue(); if (!c) return;
+  const c = editedCue(); if (!c) return;
   const lane = timeline.lane && laneById(c, timeline.lane.id);
   if (!lane && isTimed(c)) return; // a lighting cue has no volume line
   mutate(() => {
@@ -1769,7 +1842,7 @@ function addAutoPoint(p) {
   const pts = timeline.points.map((q) => ({ ...q }));
   let volumeDb;
   // From a cue that's silent: its volume goes to 0 dB with the new point holding it silent.
-  if (!timeline.lane && !(selectedCue().volumeDb > -60)) { volumeDb = 0; p = { ...p, db: SILENT }; }
+  if (!timeline.lane && !(editedCue().volumeDb > -60)) { volumeDb = 0; p = { ...p, db: SILENT }; }
   const i = addPoint(pts, p);
   setPoints(pts, { volumeDb });
   timeline.selPoint = i; S.selectedEventId = null; S.focus = 'timeline';
@@ -1782,7 +1855,7 @@ function setPointValue(i, val) { setPoints(timeline.points.map((q, k) => (k === 
 // Type an exact value for a point, in a small box beside it.
 function typePointValue(i) {
   const p = timeline.points[i]; if (!p) return;
-  const lane = timeline.lane, base = Number(selectedCue().volumeDb) || 0;
+  const lane = timeline.lane, base = Number(editedCue().volumeDb) || 0;
   const max = !lane ? 12 : lane.param === 'bright' ? 100 : 255;
   let host = $('#tl-value'); if (host) host.remove();
   host = document.createElement('span'); host.id = 'tl-value';
@@ -1797,7 +1870,7 @@ function typePointValue(i) {
 }
 
 function pointMenu(i, at) {
-  const lane = timeline.lane, base = Number(selectedCue().volumeDb) || 0;
+  const lane = timeline.lane, base = Number(editedCue().volumeDb) || 0;
   const presets = !lane ? [['0 dB', { db: -base }], ['Silent', { db: SILENT }]]
     : lane.param === 'bright' ? [['100%', { v: 1 }], ['50%', { v: 0.5 }], ['0%', { v: 0 }]] : [['255', { v: 1 }], ['0', { v: 0 }]];
   openMenu(at.x, at.y, [
@@ -1810,7 +1883,7 @@ function pointMenu(i, at) {
 }
 // Right-click on the line (or, on a lighting line, anywhere over the waveform).
 function lineMenu(p, at) {
-  const c = selectedCue(), lane = timeline.lane, pts = timeline.points;
+  const c = editedCue(), lane = timeline.lane, pts = timeline.points;
   if (!lane && isTimed(c)) {
     openMenu(at.x, at.y, [
       { header: 'Lighting' },
@@ -1848,7 +1921,7 @@ function eventMenu(ev, at) {
 }
 
 function applyTimelineSnap() {
-  const c = selectedCue();
+  const c = editedCue();
   const g = S.tlGrid;
   let step = 0;
   if (S.tlSnap) {
@@ -1869,7 +1942,7 @@ function toggleFadeLink(ev) {
 }
 
 function renderEventTable() {
-  const c = selectedCue();
+  const c = editedCue();
   if (!hasTimeline(c)) return;
   const evs = [...(c.events || [])].sort((a, b) => a.time - b.time);
   // no lighting on this cue yet: no empty table under the waveform
@@ -1907,7 +1980,7 @@ function setEventRef(ev, ref, cue) {
 }
 
 function addEventAt(time, ref) {
-  const c = selectedCue();
+  const c = editedCue();
   if (!hasTimeline(c)) return;
   const r = ref || S.tlScene || (S.show.scenes[0] && S.show.scenes[0].id);
   if (!r || (!refExists(r))) { toast('Create a look in the Scenes & FX tab first', 'error'); return; }
@@ -1928,7 +2001,7 @@ function currentTimeForCue(c) {
 }
 
 function deleteEvent(id) {
-  const c = selectedCue();
+  const c = editedCue();
   if (!c) return;
   mutate(() => { c.events = (c.events || []).filter((e) => e.id !== id); if (S.selectedEventId === id) S.selectedEventId = null; }, { render: false });
   renderTimelinePanel(); renderCueList();
@@ -1937,7 +2010,7 @@ function deleteEvent(id) {
 function setPreview(on) {
   S.preview = on;
   $('#tl-preview').checked = on;
-  const c = selectedCue();
+  const c = editedCue();
   if (on && hasTimeline(c) && !S.runs.size) {
     S.lightSource = { type: 'preview', cueId: c.id, base: new Float32Array(S.look.length) };
   } else if (!on && S.lightSource.type === 'preview') {
@@ -4030,11 +4103,10 @@ function wireDmxMenu() {
 
 // ---------------------------------------------------------------- render all
 
-function renderAll() {
+function renderAll({ hold = false } = {}) {
   stageNudge();
   renderCueList();
-  // In Perform the cue info and timeline aren't on screen (they're redrawn when you go back to Edit).
-  if (!S.performing) { renderInspector(); renderTimelinePanel(); }
+  renderCuePanels(hold);
   if ($('#tab-scenes').classList.contains('active')) renderScenes();
   if ($('#tab-patch').classList.contains('active')) renderPatch();
   if ($('#tab-live').classList.contains('active')) renderLive();
@@ -4129,7 +4201,7 @@ function handleMsc(m) {
     if (!c) { go(); return; }
     const nxt = cues()[cueIndex(c.id) + 1];
     S.selectedCueId = nxt ? nxt.id : c.id; S.standbyEnd = !nxt;
-    renderAll(); fireCue(c);
+    renderAll({ hold: true }); fireCue(c);
   } else if (m.command === 'stop') {
     if (c) { const r = S.runs.get(c.id); if (r) audio.stop(r, 0.05); }
     else for (const r of S.runs.values()) audio.pause(r);
@@ -4262,10 +4334,10 @@ function onRemoteCommand(c, from, remoteId) {
     case 'releaseLive': releaseAllLive(); break;
     case 'standbyUp': case 'standbyDown': {
       const i = (S.standbyEnd ? cues().length : cueIndex(S.selectedCueId)) + (c.cmd === 'standbyUp' ? -1 : 1);
-      if (cues()[i]) { S.selectedCueId = cues()[i].id; S.standbyEnd = false; S.selectedEventId = null; renderAll(); }
+      if (cues()[i]) { S.selectedCueId = cues()[i].id; S.standbyEnd = false; S.selectedEventId = null; renderAll({ hold: true }); }
       break;
     }
-    case 'standby': if (cue) { S.selectedCueId = cue.id; S.standbyEnd = false; S.selectedEventId = null; renderAll(); } break;
+    case 'standby': if (cue) { S.selectedCueId = cue.id; S.standbyEnd = false; S.selectedEventId = null; renderAll({ hold: true }); } break;
     case 'fire': if (cue) fireCue(cue); break;
     case 'stop': if (cue) stopCue(cue); break;
     case 'pauseCue': if (cue) togglePauseCue(cue); else pauseOneCue(); break;
@@ -4633,7 +4705,7 @@ function watchDeviceLists() {
 function uiLoop() {
   // clock + timeline playhead
   let shown = null;
-  const sel = selectedCue();
+  const sel = editedCue(); // whose timeline is on screen
   // Prefer the timeline-driving cue, else most recent run.
   const runs = [...S.runs.values()];
   if (S.lightSource.type === 'timeline' && S.runs.get(S.lightSource.cueId)) shown = S.runs.get(S.lightSource.cueId);
@@ -5380,7 +5452,7 @@ function runAction(id, e) {
   switch (id) {
     case 'standbyUp': case 'standbyDown': {
       const i = cueIndex(S.selectedCueId) + (id === 'standbyUp' ? -1 : 1);
-      if (cues()[i]) { S.selectedCueId = cues()[i].id; S.standbyEnd = false; S.selectedEventId = null; S.focus = 'cues'; renderAll(); }
+      if (cues()[i]) { S.selectedCueId = cues()[i].id; S.standbyEnd = false; S.selectedEventId = null; S.focus = 'cues'; renderAll({ hold: true }); }
       return true;
     }
     case 'nudgeLeft': case 'nudgeRight': case 'nudgeLeftBig': case 'nudgeRightBig': {
@@ -5639,15 +5711,16 @@ function wireEvents() {
   });
 
   // inspector
+  wireCuePanels();
   $('#inspector').addEventListener('change', onInspectorChange);
   $('#inspector').addEventListener('input', (e) => {
-    const c = selectedCue();
+    const c = editedCue();
     if (e.target.dataset.f !== 'notes' || !c || c.id !== S.selectedCueId) return;
     const prev = c.notes; c.notes = e.target.value; renderStandbyNote(); c.notes = prev;
   });
   $('#inspector').addEventListener('click', async (e) => {
-    const act = e.target.dataset.act;
-    const c = selectedCue();
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    const c = editedCue();
     if (!c) return;
     if (act === 'reveal') window.msp.reveal(c.file);
     if (act === 'dup-cue') duplicateCue(c);
@@ -5664,7 +5737,7 @@ function wireEvents() {
   // timeline
   timeline = new Timeline($('#tl-canvas'), {
     onScrub: (t) => {
-      const c = selectedCue(); if (!c) return;
+      const c = editedCue(); if (!c) return;
       S.focus = 'timeline';
       const run = S.runs.get(c.id);
       if (run) {
@@ -5689,17 +5762,17 @@ function wireEvents() {
     },
     // Start / end / fade / volume handles on the waveform: live while dragging, one undo step at the end.
     onTrimming: (v, what) => {
-      const c = selectedCue(); if (!c || c.type !== 'audio') return;
+      const c = editedCue(); if (!c || c.type !== 'audio') return;
       Object.assign(c, v);
       const run = S.runs.get(c.id);
       if (run) {
         if (what === 'vol' || v.volumeDb !== run.lastDb) { audio.setVolume(run, v.volumeDb); run.lastDb = v.volumeDb; }
         if (what === 'fadeIn' || what === 'fadeOut') audio.setEnvelope(run, { fadeIn: v.fadeIn, fadeOut: v.fadeOut });
       }
-      if (c.id === S.selectedCueId) syncInspectorTrim(c);
+      syncInspectorTrim(c);
     },
     onTrimCommit: (v, before) => {
-      const c = selectedCue(); if (!c) return;
+      const c = editedCue(); if (!c) return;
       Object.assign(c, before);
       mutate(() => { Object.assign(c, v); });
       const run = S.runs.get(c.id);
@@ -5720,18 +5793,18 @@ function wireEvents() {
     onEditPoint: (i) => typePointValue(i),
     onSelectPoint: () => { S.selectedEventId = null; S.focus = 'timeline'; renderEventTable(); },
     onPointsLive: (pts) => {
-      const c = selectedCue(); if (!c) return;
+      const c = editedCue(); if (!c) return;
       if (timeline.lane) { const l = laneById(c, timeline.lane.id); if (l) l.points = pts; return; }
       c.volAuto = pts;
       const run = S.runs.get(c.id); if (run) audio.setAutomation(run, pts);
     },
     onPointsCommit: (pts, before) => {
-      const c = selectedCue(); if (!c) return;
+      const c = editedCue(); if (!c) return;
       if (timeline.lane) { const l = laneById(c, timeline.lane.id); if (l) l.points = before; } else c.volAuto = before; // so undo records the line before the drag
       setPoints(pts);
     },
     onAddAt: (t, e) => {
-      if (tlView === 'auto' && isTimed(selectedCue())) addLaneMenu(e.clientX, e.clientY, t); // no line yet: pick one
+      if (tlView === 'auto' && isTimed(editedCue())) addLaneMenu(e.clientX, e.clientY, t); // no line yet: pick one
       else addEventAt(t);
     },
     onEditEvent: (id) => { S.selectedEventId = id; renderEventTable(); const inp = $(`#tl-events tr[data-ev="${id}"] select`); inp && inp.focus(); },
@@ -5746,19 +5819,19 @@ function wireEvents() {
     S.autoLane = row.dataset.lane; renderTimelinePanel();
   });
   const setLength = (v) => {
-    const c = selectedCue(); if (!c || c.type !== 'light') return;
+    const c = editedCue(); if (!c || c.type !== 'light') return;
     mutate(() => { c.length = Math.min(86400, v); });
     syncRunLength(c);
   };
   $('#tl-give-length').addEventListener('click', () => {
-    const c = selectedCue(); if (!c || c.type !== 'light') return;
+    const c = editedCue(); if (!c || c.type !== 'light') return;
     setLength(Math.max(30, Math.ceil((Number(c.fade) || 0) * 2)));
     if (tlView === 'info') return;
     $('#tl-length').focus(); $('#tl-length').select();
   });
   $('#tl-length').addEventListener('change', (e) => {
     const v = e.target.value.trim() === '' ? 0 : parseTime(e.target.value);
-    if (isNaN(v)) { toast('Use m:ss.xx or seconds', 'error'); e.target.value = formatTime(selectedCue().length); return; }
+    if (isNaN(v)) { toast('Use m:ss.xx or seconds', 'error'); e.target.value = formatTime(editedCue().length); return; }
     setLength(v);
     if (v) e.target.value = formatTime(v);
   });
@@ -5774,17 +5847,17 @@ function wireEvents() {
     if (!S.tlSnap) { S.tlSnap = true; localStorage.setItem('msp-tl-snap', '1'); }
     applyTimelineSnap(); timeline.draw();
   });
-  $('#tl-add').addEventListener('click', () => { const c = selectedCue(); if (c) addEventAt(currentTimeForCue(c)); });
+  $('#tl-add').addEventListener('click', () => { const c = editedCue(); if (c) addEventAt(currentTimeForCue(c)); });
   $('#tl-record').addEventListener('click', () => { S.record = !S.record; toast(S.record ? 'Record armed: press 1-9 to drop looks at the playhead' : 'Record off'); });
   $('#tl-preview').addEventListener('change', (e) => setPreview(e.target.checked));
-  $('#tl-play-cursor').addEventListener('click', () => { const c = selectedCue(); if (hasTimeline(c)) fireCue(c, S.cursor.get(c.id) || 0); });
+  $('#tl-play-cursor').addEventListener('click', () => { const c = editedCue(); if (hasTimeline(c)) fireCue(c, S.cursor.get(c.id) || 0); });
   $('#tl-zoom-in').addEventListener('click', () => timeline.zoom(1 / 1.5, timeline.playhead ?? undefined));
   $('#tl-zoom-out').addEventListener('click', () => timeline.zoom(1.5, timeline.playhead ?? undefined));
   $('#tl-fit').addEventListener('click', () => timeline.fit());
   $('#tl-fade').value = S.show.settings.defaultFade;
 
   $('#tl-events').addEventListener('change', (e) => {
-    const tr = e.target.closest('tr[data-ev]'); const c = selectedCue();
+    const tr = e.target.closest('tr[data-ev]'); const c = editedCue();
     if (!tr || !c) return;
     const ev = (c.events || []).find((x) => x.id === tr.dataset.ev);
     let f = e.target.dataset.ef;
@@ -5799,7 +5872,7 @@ function wireEvents() {
     renderTimelinePanel(); renderCueList();
   });
   $('#tl-events').addEventListener('click', (e) => {
-    const tr = e.target.closest('tr[data-ev]'); const c = selectedCue();
+    const tr = e.target.closest('tr[data-ev]'); const c = editedCue();
     if (!tr || !c) return;
     S.selectedEventId = tr.dataset.ev; S.focus = 'timeline';
     const ev = (c.events || []).find((x) => x.id === tr.dataset.ev);
@@ -5885,7 +5958,7 @@ function wireEvents() {
   });
   // drag to reorder: looks, chases and effects (whichever the list shows), and a chase's steps
   makeSortable($('#auto-list'), '.al-row:not([data-lane="volume"])', (from, to) => {
-    const c = selectedCue(); if (!c) return;
+    const c = editedCue(); if (!c) return;
     mutate(() => { moveItem(c.lightAuto, from, to); }, { render: false });
     renderAutoList();
   }, { ignore: '.al-del' });
@@ -7035,7 +7108,7 @@ function openMenu(x, y, items) {
     items[Number(b.dataset.i)].run();
   };
 }
-function closeMenu() { $('#ctxmenu').classList.add('hidden'); }
+function closeMenu() { $('#ctxmenu').classList.add('hidden'); catchUpPanels(); }
 
 function duplicateCue(c) {
   mutate(() => {
