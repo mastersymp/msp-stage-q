@@ -142,3 +142,24 @@ test('the notes point out the newer tools, by the names the app uses', () => {
   const notes = show.cues.map((c) => c.notes || '').join(' ');
   for (const words of ['Save changes', 'Discard', 'Stage preview', 'colour picker', 'click section 2']) assert.ok(notes.includes(words), words);
 });
+
+test('Shy King is lit in gold, wood, brick and leaf green, with no pink or purple', () => {
+  const n = show.cues.filter((c) => c.type === 'audio').findIndex((c) => c.name === 'Shy King') + 1;
+  const warm = (r, g, b, what) => assert.ok(b <= g || b <= 5, `${what}: ${r}, ${g}, ${b}`); // more blue than green turns red pink
+  for (const sc of show.scenes.filter((x) => x.id.startsWith(`s${n}-`))) {
+    for (const [id, v] of Object.entries(sc.values)) {
+      const names = fixtureChannels(show.fixtures.find((f) => f.id === id));
+      names.forEach((name, i) => { if (/^Red/.test(name) && v[i] != null) warm(v[i], v[i + 1], v[i + 2], `${sc.name}, ${id}`); });
+    }
+  }
+  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  for (const x of [...show.chases, ...show.effects].filter((c) => c.id.startsWith(`s${n}-`))) for (const c of x.colors) warm(...hex(c), x.name);
+});
+
+test('no look in the demo is stopped short by the next one', () => {
+  // the next look freezes a fade where it is, which once left a whole song dark
+  for (const c of show.cues) {
+    const looks = (c.events || []).filter((e) => !e.kind);
+    looks.forEach((e, i) => { if (looks[i + 1] && e.fade > 0) assert.ok((looks[i + 1].time - e.time) / e.fade > 0.7, `${c.name}: ${e.sceneId} at ${e.time}`); });
+  }
+});
