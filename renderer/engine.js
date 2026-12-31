@@ -126,6 +126,48 @@ export function lightRole(name) {
   return r;
 }
 
+// The channel names as the colour wheel, Live's sections and the stage views read them. Many library lights
+// call their colours "Red Master", "Red 1/4", "Red Zone 2" or "Red / Step Time". When that's the only Red,
+// Green and Blue (or Cyan, Magenta and Yellow) a light has, they come back as plain "Red", once for each
+// section, and "Dimmer Master" as "Dimmer". Everything else, and every light with plain names, is unchanged.
+// A background or a second layer isn't a section, and a laser isn't part of the colour: they keep their names.
+//
+// Effects, chases, brightness lines and House lights don't use this: they send DMX while a show runs, so
+// reading more names there would change what shows made earlier send.
+const RGB = ['Red', 'Green', 'Blue'], CMY = ['Cyan', 'Magenta', 'Yellow'];
+const NOT_A_SECTION = /\b(background|lasers?|layer ?([2-9]|\d\d+))\b/i;
+const FINE_HALF = / fine( \d+)?( \/ .*)?$/i;
+const plainColour = (name) => {
+  const c = name.toLowerCase().match(COLOUR)[0].replace(/ ?white$/, ' white').replace('cold', 'cool').trim();
+  return c === 'uv' ? 'UV' : c.replace(/\b[a-z]/g, (x) => x.toUpperCase());
+};
+const readings = new Map(); // channel names -> how they're read; the stage views ask on every frame
+export function colourNames(chs) {
+  const key = chs.join('\n');
+  let out = readings.get(key);
+  if (out === undefined) {
+    if (readings.size > 500) readings.clear();
+    readings.set(key, out = readColours(chs));
+  }
+  return out || chs;
+}
+function readColours(chs) {
+  const names = chs.map((n) => shortName(n).trim());
+  const has = (list, set) => set.every((c) => list.some((n) => new RegExp(`^${c}( ?\\d+)?$`, 'i').test(n)));
+  if (has(names, RGB) || has(names, CMY)) return null;
+  const isColour = (n) => /^(colour|cmy)$/.test(lightRole(n) || '') && !NOT_A_SECTION.test(n);
+  const out = chs.map((n, i) => {
+    const whole = names[i].replace(FINE_HALF, '');
+    return !isColour(whole) ? n : whole === names[i] ? plainColour(whole) : `${plainColour(whole)} fine`;
+  });
+  if (!has(out, RGB) && !has(out, CMY)) return null;
+  if (!names.some((n) => INTENSITY.test(n))) {
+    const roles = names.map(lightRole), role = roles.includes('dimmer') ? 'dimmer' : 'shared';
+    roles.forEach((r, i) => { if (r === role) out[i] = 'Dimmer'; });
+  }
+  return out;
+}
+
 // Shutters and the like that turn the light off at 0, going by what the fixture says 0 does. Channels
 // that pick a mode or a programme are left alone even when their 0 is off.
 function closesAtZero(fx, name, i) {

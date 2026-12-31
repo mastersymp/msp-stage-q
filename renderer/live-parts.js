@@ -4,7 +4,7 @@
 // A pick is a Map of fixture id -> null (the whole light) or a Set of sections (from 0).
 // A layer has two of them: `only` (what was picked when its button was pressed; missing = every
 // light) and `except` (what other buttons have taken over since).
-import { dmxIndex, fixtureChannels } from './engine.js';
+import { colourNames, dmxIndex, fixtureChannels } from './engine.js';
 import { colourChannels } from './colorwheel.js';
 
 const DIM = /^(dimmer|intensity|master)$/i, DIM_N = /^(dimmer|intensity|master) ?\d+$/i;
@@ -16,14 +16,14 @@ function info(fx) {
   let x = cache.get(key);
   if (x) return x;
   const c = colourChannels(chs), n = c.sections;
-  const at = (re) => chs.map((name, i) => (re.test(name) ? i : -1)).filter((i) => i >= 0);
+  const names = colourNames(chs), at = (re) => names.map((name, i) => (re.test(name) ? i : -1)).filter((i) => i >= 0);
   const exact = at(DIM), numbered = at(DIM_N);
   const own = Array.from({ length: n }, () => []); // each section's channels
   const colours = [...c.prim.flat(), ...Object.values(c.extras).flat()];
   let shared = exact, level = colours; // level: what sets how bright each part is, under the shared dimmer
   if (n > 1) {
     const fine = new Map();
-    for (const i of at(FINE)) { const k = chs[i].toLowerCase().replace(/ \d+$/, ''); fine.set(k, [...(fine.get(k) || []), i]); }
+    for (const i of at(FINE)) { const k = names[i].toLowerCase().replace(/ \d+$/, ''); fine.set(k, [...(fine.get(k) || []), i]); }
     const groups = [...c.prim, ...Object.values(c.extras), ...fine.values()].filter((g) => g.length >= n);
     if (numbered.length === n) groups.push(level = numbered);
     else if (exact.length === n) { groups.push(exact); shared = []; }

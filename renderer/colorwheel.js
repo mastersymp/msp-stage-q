@@ -6,8 +6,11 @@
 //   - A white LED does the pale part of a colour: pink is red + white, not red + green + blue.
 //   - The strongest LED is always at the picked level, so pale colours aren't dimmer than pure ones.
 //   - Lights that mix with cyan / magenta / yellow flags get the same colour the other way round.
+//   - "Red Master", "Red 1/4" and the like count as Red on a light with no plain Red (colourNames in engine.js).
 //   - Amber, UV, lime and so on have their own sliders. The wheel leaves them where they are, or
 //     puts them at 0 if the look doesn't set them yet, so the colour is the one that was picked.
+
+import { colourNames } from './engine.js';
 
 const nth = (name) => new RegExp(`^${name}( ?\\d+)?$`, 'i');
 const RGB = ['red', 'green', 'blue'].map(nth);
@@ -19,7 +22,9 @@ const DIMMER = /^(dimmer|intensity|master)$/i;
 const find = (chs, re) => chs.map((n, i) => (re.test(String(n || '').trim()) ? i : -1)).filter((i) => i >= 0);
 
 // { mode: 'rgb' | 'cmy' | null, sections, prim: [[...], [...], [...]], extras: { White: [...], Amber: [...] } }
-export function colourChannels(chs) {
+// plainOnly: just the names Red, Red 2 and so on, which is all that chases and effects go by.
+export function colourChannels(chs, plainOnly = false) {
+  if (!plainOnly) chs = colourNames(chs);
   let mode = 'rgb', prim = RGB.map((re) => find(chs, re));
   if (prim.some((p) => !p.length)) { mode = 'cmy'; prim = CMY.map((re) => find(chs, re)); }
   if (prim.some((p) => !p.length)) { mode = null; prim = [[], [], []]; }
@@ -29,8 +34,8 @@ export function colourChannels(chs) {
 }
 
 // Every channel index the wheel and its sliders cover.
-export function colourFaders(chs) {
-  const c = colourChannels(chs);
+export function colourFaders(chs, plainOnly = false) {
+  const c = colourChannels(chs, plainOnly);
   return [...c.prim.flat(), ...Object.values(c.extras).flat()].sort((a, b) => a - b);
 }
 
@@ -41,7 +46,7 @@ const picked = (n, only) => (!only ? Array.from({ length: n }, (_, k) => k) : n 
 // keepLevel: a light with no dimmer stays as bright as it is now (the wheel picks colour, not brightness).
 // c: what colourChannels(chs) says, and dimmers, for callers that already have them.
 // Returns false when the light can't mix colours or has none of those sections.
-export function setColour(chs, v, rgb, { only = null, keepLevel = false, c = colourChannels(chs), dimmers = find(chs, DIMMER) } = {}) {
+export function setColour(chs, v, rgb, { only = null, keepLevel = false, c = colourChannels(chs), dimmers = find(colourNames(chs), DIMMER) } = {}) {
   const secs = picked(c.sections, only);
   if (!secs.length) return false;
   const top = Math.max(...rgb);

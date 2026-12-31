@@ -29,9 +29,9 @@ COLOR_NAMES = {
 # layer (a colour behind a pattern) or a colour an effect uses, so only list a light here once its manual
 # says where each section sits. These are in one straight row, so they need no beam layout.
 MODE_TYPES = {
-    'astera/fp1-titan-tube': {'41: RGB.RGB. 16pix': 'pixel', '49: RGB.RGBS 16pix': 'pixel'},
-    'astera/fp2-helios-tube': {'41: RGB.RGB. 8pix': 'pixel', '49: RGB.RGBS 8pix': 'pixel'},
-    'astera/fp3-hyperion-tube': {'41: RGB.RGB. 32pix': 'pixel', '49: RGB.RGBS 32pix': 'pixel'},
+    'astera/fp1-titan-tube': {'17: RGB.RGB. 4pix': 'pixel', '25: RGB.RGBS 4pix': 'pixel', '41: RGB.RGB. 16pix': 'pixel', '49: RGB.RGBS 16pix': 'pixel'},
+    'astera/fp2-helios-tube': {'17: RGB.RGB.  2pix': 'pixel', '25: RGB.RGBS  2pix': 'pixel', '41: RGB.RGB. 8pix': 'pixel', '49: RGB.RGBS 8pix': 'pixel'},
+    'astera/fp3-hyperion-tube': {'17: RGB.RGB. 8pix': 'pixel', '25: RGB.RGBS 8pix': 'pixel', '41: RGB.RGB. 32pix': 'pixel', '49: RGB.RGBS 32pix': 'pixel'},
 }
 
 def caps(ch):

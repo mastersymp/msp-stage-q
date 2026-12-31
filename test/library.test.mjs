@@ -72,8 +72,11 @@ test('a bar with RGBW sections shows each section, white included', () => {
 test('library modes with sections in a row say their beam type, and only those', () => {
   const typed = lib.flatMap((f) => f.modes.filter((m) => m.type || m.layout).map((m) => ({ f, m })));
   assert.deepEqual(typed.map(({ f, m }) => [f.k, m.n, m.type, colourChannels(m.c).sections]), [
+    ['astera/fp1-titan-tube', '17: RGB.RGB. 4pix', 'pixel', 4], ['astera/fp1-titan-tube', '25: RGB.RGBS 4pix', 'pixel', 4],
     ['astera/fp1-titan-tube', '41: RGB.RGB. 16pix', 'pixel', 16], ['astera/fp1-titan-tube', '49: RGB.RGBS 16pix', 'pixel', 16],
+    ['astera/fp2-helios-tube', '17: RGB.RGB.  2pix', 'pixel', 2], ['astera/fp2-helios-tube', '25: RGB.RGBS  2pix', 'pixel', 2],
     ['astera/fp2-helios-tube', '41: RGB.RGB. 8pix', 'pixel', 8], ['astera/fp2-helios-tube', '49: RGB.RGBS 8pix', 'pixel', 8],
+    ['astera/fp3-hyperion-tube', '17: RGB.RGB. 8pix', 'pixel', 8], ['astera/fp3-hyperion-tube', '25: RGB.RGBS 8pix', 'pixel', 8],
     ['astera/fp3-hyperion-tube', '41: RGB.RGB. 32pix', 'pixel', 32], ['astera/fp3-hyperion-tube', '49: RGB.RGBS 32pix', 'pixel', 32],
     ['mczaithum/gm-12lm', '16-channel (4 sections)', 'pixel', 4], ['mczaithum/gm-12lm', '18-channel (4 sections)', 'pixel', 4],
   ]);

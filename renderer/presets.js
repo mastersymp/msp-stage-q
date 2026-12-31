@@ -1,8 +1,8 @@
 // Ready-made looks, chases and effects. Effects work on any rig straight away; looks and
 // chases are made for the lights that are patched when you add them.
 import { newEffect } from './fx.js';
-import { lightsFor, newLightChase, splitByDefault } from './chase-lights.js';
-import { fixtureChannels } from './engine.js';
+import { canChase, leftToRight, lightsFor, newLightChase, splitByDefault } from './chase-lights.js';
+import { colourNames, fixtureChannels } from './engine.js';
 import { colourChannels, fromHex, setColour } from './colorwheel.js';
 
 // Presets follow how Live stacks (see app.js applyLiveLayers): a COLOUR preset only sets colour,
@@ -133,7 +133,10 @@ export const SCENE_PRESETS = [
 export function buildScenePreset(key, { fixtures, uid }) {
   const p = SCENE_PRESETS.find((s) => s.key === key);
   if (!p) return null;
-  const lights = lightsFor(fixtures, 'both', { split: true });
+  // Every light a chase could light up, and the ones only the colour wheel can (see colourNames in engine.js).
+  const sectionsOf = (f) => Math.max(1, colourChannels(fixtureChannels(f)).sections);
+  const lights = leftToRight(fixtures.filter((f) => canChase(f, 'both') || colourChannels(fixtureChannels(f)).mode))
+    .flatMap((f) => { const n = sectionsOf(f); return n > 1 ? Array.from({ length: n }, (_, sec) => ({ fx: f.id, sec })) : [{ fx: f.id }]; });
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const values = {}, brightest = {};
   lights.forEach((L, i) => {
@@ -141,7 +144,7 @@ export function buildScenePreset(key, { fixtures, uid }) {
     const v = (values[fx.id] = values[fx.id] || {});
     const x = lights.length > 1 ? i / (lights.length - 1) : 0.5;
     const level = typeof p.level === 'function' ? p.level(x) : p.level ?? 1;
-    const dims = chs.map((n, j) => (/^(dimmer|intensity|master)$/i.test(n) ? j : -1)).filter((j) => j >= 0);
+    const dims = colourNames(chs).map((n, j) => (/^(dimmer|intensity|master)$/i.test(n) ? j : -1)).filter((j) => j >= 0);
     const own = L.sec === undefined && dims.length > 0; // a dimmer of its own sets the level, otherwise the colour does
     if (colourChannels(chs).mode) setColour(chs, v, p.colour(x, i).map((c) => (own ? c : c * level)), { only: L.sec === undefined ? null : new Set([L.sec]) });
     else if (!dims.length) v[0] = Math.round(255 * level); // a plain one-channel dimmer

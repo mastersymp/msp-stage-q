@@ -2,7 +2,7 @@ import { tidyShow } from './show-data.js';
 import {
   PROFILES, fixtureChannels, fixtureFootprint, timelineLook, fadeLook, targetFor, finalizeFrame,
   patchConflicts, nextFreeAddress, formatTime, parseTime, uid, applyTarget, fixtureTypeName,
-  channelRanges, rangeAt, rangeValue, masterChannels, litInBlackout, outputChannels,
+  channelRanges, rangeAt, rangeValue, colourNames, masterChannels, litInBlackout, outputChannels,
   MAX_UNIVERSES, universeOf, dmxIndex, resizeLevels, channelsUsed, nextFreeSlot, planAddresses,
 } from './engine.js';
 import { AudioEngine } from './audio.js';
@@ -2715,7 +2715,7 @@ const atLevel = (c) => c.rgb.map((x) => Math.round((x * c.level) / 255));
 // Dimmer slider position: the first ticked fixture's dimmer, or its brightest colour if it has none.
 function wheelDimmer(sc, list) {
   for (const fx of list) {
-    const chs = fixtureChannels(fx), v = lookValues(sc, fx);
+    const chs = colourNames(fixtureChannels(fx)), v = lookValues(sc, fx);
     const dim = chs.findIndex(isDimmerChannel);
     const at = dim >= 0 ? [dim] : colourChannels(chs).mode === 'rgb' ? colourFaders(chs) : [];
     const set = at.filter((i) => v[i] !== undefined);
@@ -2737,7 +2737,7 @@ const colourTargets = (list) => list.filter(colourSections).map((f) => {
 function tickTools() {
   const list = tickedFixtures(), n = list.length;
   // with only the clicked lights showing, offer to remove only what they have
-  const has = (attr) => !S.fxFocus || list.some((f) => fixtureChannels(f).some((c) => ATTR_RE[attr].test(c.trim())));
+  const has = (attr) => !S.fxFocus || list.some((f) => colourNames(fixtureChannels(f)).some((c) => ATTR_RE[attr].test(c.trim())));
   const rm = (attr, label) => (has(attr) ? `<button data-rm="${attr}">${label}</button>` : '');
   return `<div id="tick-tools" class="cw-row">
       ${S.fxFocus ? `<button id="fx-show-all" title="Go back to the cards of every light (or click an empty part of the preview)">← All lights</button>
@@ -2760,7 +2760,7 @@ function colourPanel(sc) {
   const extras = ['White', 'Amber', 'UV', 'Lime', 'Warm white', 'Cool white'].filter((x) => list.some((f) => tickedExtra(f, x).length));
   const targets = colourTargets(list), off = mixers ? '' : 'disabled';
   // With only the clicked lights showing, leave out what none of them has.
-  const dims = extras.length || list.some((f) => { const chs = fixtureChannels(f); return chs.some(isDimmerChannel) || colourFaders(chs).length; });
+  const dims = extras.length || list.some((f) => { const chs = colourNames(fixtureChannels(f)); return chs.some(isDimmerChannel) || colourFaders(chs).length; });
   const shape = !S.fxFocus || mixers ? '' : dims ? 'no-wheel' : 'hidden';
   const note = shape ? '' : !list.length ? 'Tick the fixtures you want to colour, below.'
     : !mixers ? `${list.length === 1 ? "This light doesn't" : "These lights don't"} mix colours, so the wheel is off.`
@@ -2936,7 +2936,7 @@ function colourTicked(sc, rgb, opts) {
 // its colour's hue and gets brighter / darker (white if it has no colour in the look yet).
 function setIntensity(sc, fxList, val) {
   for (const fx of fxList) {
-    const chs = fixtureChannels(fx);
+    const chs = colourNames(fixtureChannels(fx));
     sc.values = sc.values || {};
     const v = (sc.values[fx.id] = sc.values[fx.id] || {});
     const hasDim = chs.some((c) => isDimmerChannel(c));
@@ -2954,7 +2954,7 @@ function removeAttribute(sc, fxList, attr) {
   for (const fx of fxList) {
     const v = sc.values && sc.values[fx.id]; if (!v) continue;
     if (attr === 'all') { delete sc.values[fx.id]; continue; }
-    fixtureChannels(fx).forEach((n, i) => { if (ATTR_RE[attr].test(n.trim())) delete v[i]; });
+    colourNames(fixtureChannels(fx)).forEach((n, i) => { if (ATTR_RE[attr].test(n.trim())) delete v[i]; });
     if (!Object.keys(v).length) delete sc.values[fx.id];
   }
 }
@@ -6732,7 +6732,7 @@ function renderStageProps() {
       <label>Tilt toward audience <input data-sp="pitch" type="range" min="-60" max="80" data-default="0" value="${s.pitch || 0}" /> <span>${s.pitch || 0}°</span></label>`}
       <label>Beam width <input data-sp="beam" type="range" min="20" max="250" data-default="100" data-unit="%" value="${Math.round((s.beam || 1) * 100)}" /></label>
     </div>
-    ${sectionCount(fx) > 1 ? `${layoutControls(fx.layout, sectionCount(fx))}
+    ${colourSections(fx) > 1 ? `${layoutControls(fx.layout, colourSections(fx))}
     ${sameTypeAs(fx).some((f) => JSON.stringify(f.layout) !== JSON.stringify(fx.layout)) ? `<button data-bl-all title="Gives every light of this model and mode the same beam layout">Use on all ${sameTypeAs(fx).length} of these lights</button>` : ''}` : ''}
     <p class="muted small">${mover ? 'Moving heads aim with their Pan and Tilt channels. If one moves the wrong way on the real rig, tick Invert or change which way it faces. Aim them by dragging them (or their target ring) in the Scenes & FX preview or on the Live page.' : 'Fixed fixtures point straight down (or up, on the floor) until you lean or tilt them.'}</p>`;
 }
@@ -7061,7 +7061,7 @@ function wireStage() {
     const k = e.target.dataset.sp;
     if (fx && e.target.dataset.bl) {
       const key = e.target.dataset.bl;
-      setBeamLayout([fx], readLayout(fx.layout, sectionCount(fx), e.target));
+      setBeamLayout([fx], readLayout(fx.layout, colourSections(fx), e.target));
       $(`#stage-props [data-bl="${key}"]`)?.focus();
       return;
     }
